@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vaulty/services/analytics.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/adaptive.dart';
 import 'package:vaulty/widgets/common.dart';
@@ -220,7 +221,10 @@ void main() {
     );
 
     testWidgets('open as a sheet on iOS and close whole from a later step', (tester) async {
-      await pumpButton(tester, (context) => presentFlow<void>(context, (_) => step('scan', next: step('edit'))));
+      await pumpButton(
+        tester,
+        (context) => presentFlow<void>(context, AppScreen.scan, (_) => step('scan', next: step('edit'))),
+      );
       expect(find.byType(CupertinoSheetTransition), findsWidgets);
       await tester.tap(find.text('next'));
       await tester.pumpAndSettle();
@@ -236,6 +240,7 @@ void main() {
         tester,
         (context) => presentFlow<void>(
           context,
+          AppScreen.editor,
           (_) => const DismissGuard(
             locked: true,
             child: Scaffold(body: SizedBox.expand(child: Text('editing'))),
@@ -251,7 +256,11 @@ void main() {
     testWidgets('without a guard, a swipe down dismisses it', (tester) async {
       await pumpButton(
         tester,
-        (context) => presentFlow<void>(context, (_) => const Scaffold(body: SizedBox.expand(child: Text('reading')))),
+        (context) => presentFlow<void>(
+          context,
+          AppScreen.scan,
+          (_) => const Scaffold(body: SizedBox.expand(child: Text('reading'))),
+        ),
       );
       await tester.fling(find.text('reading'), const Offset(0, 500), 2000);
       await tester.pumpAndSettle();
@@ -259,7 +268,10 @@ void main() {
     }, variant: ios);
 
     testWidgets('are plain pages on Android', (tester) async {
-      await pumpButton(tester, (context) => presentFlow<void>(context, (_) => step('scan', next: step('edit'))));
+      await pumpButton(
+        tester,
+        (context) => presentFlow<void>(context, AppScreen.scan, (_) => step('scan', next: step('edit'))),
+      );
       expect(find.byType(CupertinoSheetTransition), findsNothing);
       await tester.tap(find.text('next'));
       await tester.pumpAndSettle();

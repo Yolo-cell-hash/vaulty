@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "483402433543",
+    "project_id": "vaulty-e33af",
+    "storage_bucket": "vaulty-e33af.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:483402433543:android:08aa06e7e99b8b6cd996a2",
+        "android_client_info": {
+          "package_name": "com.apex.vaulty.vaulty"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBlGf0wUggKip5puBBRQkMXVkNyiqYAF5Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

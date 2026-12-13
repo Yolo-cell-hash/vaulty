@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart' show timeLabel;
+import '../services/analytics.dart';
 import '../services/calendar_service.dart';
 import '../state/calendar_state.dart';
 import '../theme/app_theme.dart';
@@ -84,6 +85,7 @@ class _EventRow extends ConsumerWidget {
   final CalendarOccurrence event;
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
+    Analytics.track(UsageEvent.calendarEventOpened());
     final toast = toaster(context);
     final opened = await CalendarService.open(event).catchError((Object _) => false);
     if (!opened) toast('Couldn’t open that event', icon: G.calendar);

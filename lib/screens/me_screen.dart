@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/vault_database.dart';
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
 import '../services/notification_service.dart';
@@ -13,6 +14,7 @@ import '../services/review_service.dart';
 import '../services/settings.dart';
 import '../services/update_service.dart';
 import '../state/calendar_state.dart';
+import '../state/usage_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -44,7 +46,7 @@ class MeScreen extends ConsumerWidget {
     final biometric = ref.watch(biometricProvider).value ?? Biometric.faceId;
     final version = ref.watch(packageInfoProvider).value?.version;
     final calendarAccess = ref.watch(calendarAccessProvider).value ?? true;
-    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    void push(AppScreen screen, Widget page) => Navigator.of(context).push(screenRoute<void>(screen, (_) => page));
 
     return ListView(
       padding:
@@ -90,7 +92,7 @@ class MeScreen extends ConsumerWidget {
               const _Check('AES-256 encrypted vault'),
               _Check('Keys held by ${Platform.isIOS ? 'the iOS Keychain' : 'Android Keystore'}'),
               const _Check('Reading, search and reminders run on this phone'),
-              const _Check('No account, no cloud, no trackers'),
+              const _Check('No account, no cloud, no ads'),
               if (!VaultDatabase.ftsAvailable)
                 const _Check('Full-text index unavailable, using basic search', ok: false),
             ],
@@ -127,7 +129,7 @@ class MeScreen extends ConsumerWidget {
               title: 'Backup',
               subtitle: settings.lastBackup == null ? 'No backup yet' : 'Last one ${_since(settings.lastBackup!)}',
               glyph: G.upload,
-              onTap: () => push(const BackupScreen()),
+              onTap: () => push(AppScreen.backup, const BackupScreen()),
             ),
           ],
         ),
@@ -135,8 +137,16 @@ class MeScreen extends ConsumerWidget {
         ListGroup(
           header: 'Vault',
           children: [
-            ListRow(title: 'People & tags', glyph: G.people, onTap: () => push(const ManageTagsScreen())),
-            ListRow(title: 'Archived', glyph: G.archive, onTap: () => push(const _ArchivedScreen())),
+            ListRow(
+              title: 'People & tags',
+              glyph: G.people,
+              onTap: () => push(AppScreen.peopleAndTags, const ManageTagsScreen()),
+            ),
+            ListRow(
+              title: 'Archived',
+              glyph: G.archive,
+              onTap: () => push(AppScreen.archived, const _ArchivedScreen()),
+            ),
             ListRow(
               title: 'Reminders',
               subtitle:
@@ -193,7 +203,7 @@ class MeScreen extends ConsumerWidget {
               title: 'Import from calendar',
               subtitle: 'Birthdays, renewals and deadlines you already have',
               glyph: G.download,
-              onTap: () => push(const CalendarImportScreen()),
+              onTap: () => push(AppScreen.calendarImport, const CalendarImportScreen()),
             ),
           ],
         ),
@@ -228,6 +238,7 @@ class MeScreen extends ConsumerWidget {
               subtitle: 'A review helps other people find it',
               glyph: G.star,
               onTap: () async {
+                Analytics.track(UsageEvent.rateTapped());
                 final toast = toaster(context);
                 final opened = await ReviewService.openStorePage(learnedAppStoreId: settings.appStoreId);
                 if (!opened) toast('Ratings open once Vaulty is in the App Store', icon: G.star);
@@ -237,7 +248,20 @@ class MeScreen extends ConsumerWidget {
               title: 'Check for updates',
               subtitle: version == null ? null : 'You have version $version',
               glyph: G.download,
-              onTap: () => checkForUpdate(context, ref, manual: true),
+              onTap: () {
+                Analytics.track(UsageEvent.updateCheckTapped());
+                checkForUpdate(context, ref, manual: true);
+              },
+            ),
+            ListRow(
+              title: 'Share usage data',
+              subtitle: 'Screens, taps and rough counts. Never what you save',
+              glyph: G.sparkle,
+              chevron: false,
+              trailing: Switch.adaptive(
+                value: ref.watch(usageAllowedProvider) ?? false,
+                onChanged: (on) => notifier.change((s) => s.copyWith(analytics: on)),
+              ),
             ),
           ],
         ),
@@ -258,7 +282,7 @@ class MeScreen extends ConsumerWidget {
         const SizedBox(height: 6),
         Center(
           child: Text(
-            '${version == null ? '' : 'Version $version  ·  '}made without servers',
+            '${version == null ? '' : 'Version $version  ·  '}your vault stays on this phone',
             style: context.type.caption.copyWith(color: c.inkFaint),
           ),
         ),
@@ -328,6 +352,7 @@ class MeScreen extends ConsumerWidget {
   /// Asks for calendar access, or points to Settings once it's been refused.
   static Future<bool> _calendarAccess(Toast toast) async {
     final granted = await CalendarService.requestAccess().catchError((Object _) => false);
+    Analytics.track(UsageEvent.calendarAccess(granted: granted));
     if (!granted) {
       toast(
         'Allow calendar access for Vaulty in Settings',

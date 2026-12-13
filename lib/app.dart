@@ -11,11 +11,13 @@ import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
 import 'screens/memory_detail_screen.dart';
 import 'screens/onboarding/onboarding_flow.dart';
+import 'services/analytics.dart';
 import 'services/attachment_store.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 import 'services/settings.dart';
 import 'state/calendar_state.dart';
+import 'state/usage_state.dart';
 import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
 import 'widgets/common.dart';
@@ -33,6 +35,7 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 class _VaultyAppState extends ConsumerState<VaultyApp> {
   late final AppLifecycleListener _lifecycle;
+  final _screens = ScreenObserver();
   StreamSubscription<String>? _taps;
   bool _obscured = false;
   DateTime? _hiddenAt;
@@ -74,13 +77,14 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
       if (nav == null) return;
       // Back from the item lands on home, not on whatever was open before.
       nav.popUntil((r) => r.isFirst);
+      final backup = payload == NotificationService.backupPayload;
       nav.push(
-        MaterialPageRoute(
-          builder: (_) => payload == NotificationService.backupPayload
-              ? const BackupScreen()
-              : MemoryDetailScreen(memoryId: payload),
+        screenRoute<void>(
+          backup ? AppScreen.backup : AppScreen.item,
+          (_) => backup ? const BackupScreen() : MemoryDetailScreen(memoryId: payload),
         ),
       );
+      Analytics.track(UsageEvent.notificationOpened(backup ? NudgeKind.backup : NudgeKind.item));
     });
   }
 
@@ -119,9 +123,11 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     final unlocked = ref.watch(unlockedProvider);
     final locked = settings.onboarded && settings.lockEnabled && !unlocked;
     final introDone = ref.watch(splashDoneProvider);
+    ref.watch(usageProvider);
 
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
+      navigatorObservers: [_screens],
       title: 'Vaulty',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.build(Brightness.light),

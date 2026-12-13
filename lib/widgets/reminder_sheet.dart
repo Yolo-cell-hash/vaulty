@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
 import 'common.dart';
@@ -37,6 +38,7 @@ Future<ReminderChoice?> showReminderSheet(
       forDefaults: forDefaults,
     ),
     isScrollControlled: true,
+    screen: AppScreen.reminders,
   );
 }
 

@@ -13,10 +13,20 @@ class Goals {
   static const all = [expiries, sizes, documents, subscriptions, people, lookups, privacy];
 }
 
+enum TemplateKind { passport, carInsurance, shoeSize, paintColor, subscription, birthday, wifi }
+
 /// A starting point on the capture sheet.
 class Template {
-  const Template(this.label, this.category, this.keys, {this.sensitive = false, this.recurrence = Recurrence.none});
+  const Template(
+    this.kind,
+    this.label,
+    this.category,
+    this.keys, {
+    this.sensitive = false,
+    this.recurrence = Recurrence.none,
+  });
 
+  final TemplateKind kind;
   final String label;
   final MemoryCategory category;
   final List<String> keys;
@@ -25,16 +35,25 @@ class Template {
 }
 
 const _templates = {
-  'Passport': Template('Passport', MemoryCategory.expiryDoc, ['Passport #'], sensitive: true),
-  'Car insurance': Template('Car insurance', MemoryCategory.expiryDoc, ['Policy #', 'Insurer']),
-  'Shoe size': Template('Shoe size', MemoryCategory.measurement, ['Size', 'Brand']),
-  'Paint color': Template('Paint color', MemoryCategory.staticFact, ['Brand', 'Color', 'Finish']),
-  'Subscription': Template('Subscription', MemoryCategory.subscription, [
+  'Passport': Template(TemplateKind.passport, 'Passport', MemoryCategory.expiryDoc, ['Passport #'], sensitive: true),
+  'Car insurance': Template(TemplateKind.carInsurance, 'Car insurance', MemoryCategory.expiryDoc, [
+    'Policy #',
+    'Insurer',
+  ]),
+  'Shoe size': Template(TemplateKind.shoeSize, 'Shoe size', MemoryCategory.measurement, ['Size', 'Brand']),
+  'Paint color': Template(TemplateKind.paintColor, 'Paint color', MemoryCategory.staticFact, [
+    'Brand',
+    'Color',
+    'Finish',
+  ]),
+  'Subscription': Template(TemplateKind.subscription, 'Subscription', MemoryCategory.subscription, [
     'Price',
     'Plan',
   ], recurrence: Recurrence.monthly),
-  'Birthday': Template('Birthday', MemoryCategory.other, ['Gift ideas'], recurrence: Recurrence.yearly),
-  'Wi-Fi': Template('Wi-Fi', MemoryCategory.staticFact, ['Network', 'Password'], sensitive: true),
+  'Birthday': Template(TemplateKind.birthday, 'Birthday', MemoryCategory.other, [
+    'Gift ideas',
+  ], recurrence: Recurrence.yearly),
+  'Wi-Fi': Template(TemplateKind.wifi, 'Wi-Fi', MemoryCategory.staticFact, ['Network', 'Password'], sensitive: true),
 };
 
 const _templatesForGoal = {

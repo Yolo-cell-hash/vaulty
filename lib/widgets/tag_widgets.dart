@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/memory.dart';
 import '../screens/capture/draft.dart';
 import '../screens/tag_screen.dart';
+import '../services/analytics.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
@@ -12,7 +13,7 @@ import 'common.dart';
 import 'glyphs.dart';
 
 void openTag(BuildContext context, Tag tag) {
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => TagScreen(tagId: tag.id)));
+  Navigator.of(context).push(screenRoute<void>(AppScreen.person, (_) => TagScreen(tagId: tag.id)));
 }
 
 /// Pill for a person (mini monogram) or a tag (hash glyph).

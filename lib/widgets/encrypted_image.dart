@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
@@ -57,6 +58,7 @@ void openImageViewer(BuildContext context, Attachment a) {
   final ios = context.isCupertino;
   Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
+      settings: RouteSettings(name: AppScreen.photo.name),
       opaque: false,
       barrierColor: ios ? null : Colors.black87,
       pageBuilder: (context, _, _) => _ImageViewer(attachment: a, dragToDismiss: ios),

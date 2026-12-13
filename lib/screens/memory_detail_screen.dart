@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/auth_service.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
@@ -47,11 +48,13 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     if (ok) {
       Haptics.success();
       setState(() => _revealed = true);
+      Analytics.track(UsageEvent.secretRevealed());
     }
   }
 
   void _copy(String value) {
     Clipboard.setData(ClipboardData(text: value));
+    Analytics.track(UsageEvent.detailCopied());
     showToast(context, 'Copied', icon: G.copy);
   }
 
@@ -142,7 +145,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
                 await _reveal();
                 if (!_revealed || !context.mounted) return;
               }
-              presentFlow<void>(context, (_) => MemoryEditorScreen(initial: m));
+              presentFlow<void>(context, AppScreen.editor, (_) => MemoryEditorScreen(initial: m));
             },
           ),
           MenuButton(

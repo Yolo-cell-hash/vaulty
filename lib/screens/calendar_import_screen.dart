@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/calendar_service.dart';
 import '../services/settings.dart';
 import '../state/vault_state.dart';
@@ -59,6 +60,7 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
 
   Future<void> _ask() async {
     final granted = await CalendarService.requestAccess().catchError((Object _) => false);
+    Analytics.track(UsageEvent.calendarAccess(granted: granted));
     if (!mounted) return;
     if (granted) return _load();
     setState(() => _stage = _Stage.refused);
@@ -108,6 +110,7 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
     if (memories.isEmpty) return;
     setState(() => _busy = true);
     await ref.read(vaultProvider.notifier).saveAll(memories);
+    Analytics.track(UsageEvent.calendarImported(picked: memories.length));
     if (!mounted) return;
     Haptics.success();
     final toast = toaster(context);
@@ -155,7 +158,7 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
             _Stage.ask => [
               const EmptyState(
                 title: 'Let Vaulty look',
-                subtitle: 'It reads your calendars on this phone to find dates. Nothing is sent anywhere.',
+                subtitle: 'It reads your calendars on this phone to find dates. Your events are never sent anywhere.',
                 prop: MascotProp.magnifier,
                 size: 100,
               ),

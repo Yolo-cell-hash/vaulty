@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
 import '../services/backup_reminder.dart';
@@ -115,12 +116,15 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   Future<void> setArchived(String id, bool archived) async {
     await repository.setArchived(id, archived);
+    Analytics.track(UsageEvent.itemArchived(archived: archived));
     await _reload();
   }
 
   /// Sets a new date on a one-off item ("Renewed it!").
-  Future<void> renew(Memory memory, DateTime newDate) =>
-      save(memory.copyWith(expiryDate: DateTime(newDate.year, newDate.month, newDate.day)));
+  Future<void> renew(Memory memory, DateTime newDate) async {
+    await save(memory.copyWith(expiryDate: DateTime(newDate.year, newDate.month, newDate.day)));
+    Analytics.track(UsageEvent.itemRenewed());
+  }
 
   final _pendingDeletes = <String, Timer>{};
 
@@ -131,12 +135,14 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     await repository.softDelete(memory.id);
     _pendingDeletes.remove(memory.id)?.cancel();
     _pendingDeletes[memory.id] = Timer(VaultDatabase.undoWindow, () => _finishDelete(memory));
+    Analytics.track(UsageEvent.itemDeleted());
     await _reload();
   }
 
   Future<void> undoDelete(String id) async {
     _pendingDeletes.remove(id)?.cancel();
     await repository.undoDelete(id);
+    Analytics.track(UsageEvent.deleteUndone());
     await _reload();
   }
 
@@ -155,12 +161,14 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Renames or re-emojis a person/tag; renaming onto an existing name merges.
   Future<String> updateTag(Tag tag) async {
     final survivor = await repository.updateTag(tag);
+    Analytics.track(UsageEvent.personRenamed());
     await _reload();
     return survivor;
   }
 
   Future<void> deleteTag(String tagId) async {
     await repository.deleteTag(tagId);
+    Analytics.track(UsageEvent.personRemoved());
     await _reload();
   }
 
@@ -195,6 +203,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
     await _reload();
     ref.invalidate(archivedProvider);
+    Analytics.track(UsageEvent.backupRestored(restored: added + updated));
     return RestoreSummary(added: added, updated: updated, skipped: skipped);
   }
 
@@ -210,6 +219,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
     await AttachmentStore.wipe();
     await VaultDatabase.destroy();
+    Analytics.track(UsageEvent.vaultErased());
     state = const AsyncData([]);
   }
 }

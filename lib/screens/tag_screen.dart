@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -153,13 +154,18 @@ class _TagScreenState extends ConsumerState<TagScreen> {
             child: VButton(
               label: tag.isPerson ? 'Add something for ${tag.name}' : 'Add to ${tag.label}',
               icon: G.plus,
-              onPressed: () => presentFlow<void>(
-                context,
-                (_) => QuickCaptureScreen(
-                  initialText: tag.isPerson ? "${tag.name}'s " : ' #${tag.name}',
-                  cursorAtStart: !tag.isPerson,
-                ),
-              ),
+              onPressed: () {
+                Analytics.track(UsageEvent.captureStarted(CaptureSource.personPage));
+                presentFlow<void>(
+                  context,
+                  AppScreen.quickCapture,
+                  (_) => QuickCaptureScreen(
+                    initialText: tag.isPerson ? "${tag.name}'s " : ' #${tag.name}',
+                    cursorAtStart: !tag.isPerson,
+                    source: CaptureSource.personPage,
+                  ),
+                );
+              },
             ),
           ),
         ],
