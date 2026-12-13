@@ -1,7 +1,15 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/capture/draft.dart';
+import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/services/calendar_service.dart';
+import 'package:vaulty/state/calendar_state.dart';
+import 'package:vaulty/state/vault_state.dart';
+import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/calendar_events.dart';
 
 /// What goes into Vaulty's calendar, and what comes out of the phone's. The
 /// calendar reads and writes themselves are native (CalendarBridge).
@@ -64,6 +72,22 @@ void main() {
           CalendarEntry.of(item('Passport', date: DateTime(2031, 3, 15), recurrence: Recurrence.yearly)).fingerprint,
         ),
       );
+    });
+
+    test('repeats that skipped short months are rewritten once after an update', () {
+      CalendarEntry entry(DateTime d, Recurrence r) => CalendarEntry.of(item('Rent', date: d, recurrence: r));
+      for (final late in [
+        entry(DateTime(2026, 1, 29), Recurrence.monthly),
+        entry(DateTime(2026, 1, 31), Recurrence.monthly),
+        entry(DateTime(2024, 2, 29), Recurrence.yearly),
+      ]) {
+        expect(late.fallsBackToMonthEnd, isTrue, reason: late.fingerprint);
+        expect(late.fingerprint, endsWith('|month-end'));
+      }
+      // Everything else keeps the fingerprint it was first written with.
+      expect(entry(DateTime(2026, 1, 28), Recurrence.monthly).fingerprint, 'Rent renews|2026-1-28|MONTHLY');
+      expect(entry(DateTime(2026, 1, 31), Recurrence.yearly).fallsBackToMonthEnd, isFalse);
+      expect(entry(DateTime(2028, 2, 29), Recurrence.none).fallsBackToMonthEnd, isFalse);
     });
   });
 
@@ -182,4 +206,129 @@ void main() {
       expect(CalendarEvent.fromMap({'id': '2', 'date': '2027-01-26', 'kind': 'mystery'}).kind, CalendarKind.regular);
     });
   });
+
+  group('events on the Radar', () {
+    const channel = MethodChannel('vaulty/calendar');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Map<String, Object?> row(String title, DateTime start, DateTime end, {bool allDay = false}) => {
+      'id': title,
+      'title': title,
+      'date': start.toIso8601String().substring(0, 10),
+      'calendar': 'Work',
+      'kind': 'regular',
+      'recurrence': 'NONE',
+      'allDay': allDay,
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+      'startMillis': start.millisecondsSinceEpoch,
+      'endMillis': end.millisecondsSinceEpoch,
+      'location': '',
+    };
+
+    CalendarOccurrence occurrence(String title, DateTime start, [Duration length = const Duration(minutes: 30)]) =>
+        CalendarOccurrence(
+          id: title,
+          title: title,
+          date: DateUtils.dateOnly(start),
+          start: start,
+          end: start.add(length),
+        );
+
+    test('trims to what is still ahead in the next 7 days, by the local day', () async {
+      final at = DateTime(2026, 3, 10, 2);
+      DateTime d(int day, [int hour = 0]) => DateTime(2026, 3, day, hour);
+      late Map<Object?, Object?> asked;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        asked = call.arguments as Map<Object?, Object?>;
+        return [
+          row('Next week', d(16, 9), d(16, 10)),
+          row('Yesterday, all day', d(9), d(10), allDay: true),
+          row('Today, all day', d(10), d(11), allDay: true),
+          row('Over', d(10), d(10, 1)),
+          row('Under way', d(9, 23), d(10, 3)),
+          row('Too far', d(17), d(18), allDay: true),
+        ];
+      });
+      final events = await CalendarService.upcoming(exclude: '7', now: at);
+      expect(events.map((e) => e.title), ['Under way', 'Today, all day', 'Next week']);
+      expect(asked['exclude'], '7');
+      expect(asked['occurrences'], isTrue);
+      // Android's all-day events sit at UTC midnight, so it asks a day wider.
+      expect(asked['from'], d(9).millisecondsSinceEpoch);
+      expect(asked['to'], d(18).millisecondsSinceEpoch);
+    });
+
+    test('opens the occurrence that was tapped, and says if it can’t', () async {
+      late Map<Object?, Object?> asked;
+      var found = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        asked = call.arguments as Map<Object?, Object?>;
+        return found;
+      });
+      final event = CalendarOccurrence.fromMap(row('Standup', DateTime(2026, 3, 10, 9), DateTime(2026, 3, 10, 9, 15)));
+      expect(await CalendarService.open(event), isTrue);
+      expect(asked, {'id': 'Standup', 'start': event.startMillis, 'end': event.endMillis});
+      found = false;
+      expect(await CalendarService.open(event), isFalse);
+    });
+
+    test('times read naturally', () {
+      final at = DateTime(2026, 3, 10, 9);
+      expect(eventTime(occurrence('x', DateTime(2026, 3, 10, 9, 30)), at), '09:30 – 10:00');
+      final allDay = CalendarOccurrence.fromMap(row('x', DateTime(2026, 3, 10), DateTime(2026, 3, 10), allDay: true));
+      expect(allDay.end, DateTime(2026, 3, 11));
+      expect(eventTime(allDay, at), 'All day');
+      final overnight = occurrence('x', DateTime(2026, 3, 9, 22), const Duration(hours: 13));
+      expect(eventTime(overnight, at), 'Until 11:00');
+      expect(eventDay(overnight, at), DateTime(2026, 3, 10));
+    });
+
+    testWidgets('folds busy weeks, and leaves out dates the vault already has', (tester) async {
+      final tomorrow = DateTime(today.year, today.month, today.day + 1);
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            vaultProvider.overrideWith(() => _Vault([item('Car insurance', date: tomorrow)])),
+            upcomingEventsProvider.overrideWith(
+              (ref) async => [
+                occurrence('Car insurance', tomorrow),
+                for (var i = 0; i < 8; i++) occurrence('Meeting $i', tomorrow.add(Duration(hours: 9 + i))),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light),
+            home: const Scaffold(body: RadarScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Car insurance', skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('Meeting ', skipOffstage: false), findsNWidgets(CalendarEventList.folded));
+      await tester.ensureVisible(find.text('Show all 8'));
+      await tester.pump();
+      await tester.tap(find.text('Show all 8'));
+      await tester.pump();
+      expect(find.textContaining('Meeting ', skipOffstage: false), findsNWidgets(8));
+
+      // Vo's blink, from before the vault loads, waits on a plain delay.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+}
+
+class _Vault extends VaultNotifier {
+  _Vault(this._seed);
+
+  final List<Memory> _seed;
+
+  @override
+  Future<List<Memory>> build() async => _seed;
 }

@@ -20,7 +20,7 @@ Re-check both after any dependency change. `flutter build apk --release`, then c
 - `POST_NOTIFICATIONS`
 - `VIBRATE`
 - `ACCESS_NETWORK_STATE`
-- `READ_CALENDAR` and `WRITE_CALENDAR` (added October 2026: calendar import and the optional Vaulty calendar)
+- `READ_CALENDAR` and `WRITE_CALENDAR` (added October 2026: calendar import, events on the Radar and the optional Vaulty calendar)
 
 `ACCESS_NETWORK_STATE` comes from ML Kit's transport library. It only lets code ask whether a network exists. It cannot send anything, and it is left in so that library doesn't throw.
 
@@ -86,7 +86,7 @@ Other Play Console items:
   - `USE_BIOMETRIC`: app lock.
   - `POST_NOTIFICATIONS`: reminders.
   - `RECEIVE_BOOT_COMPLETED`: re-arms reminders after a reboot.
-  - `READ_CALENDAR` / `WRITE_CALENDAR`: importing dates, and the optional Vaulty calendar, which lives in a local account and never syncs.
+  - `READ_CALENDAR` / `WRITE_CALENDAR`: importing dates, showing events on the Radar, and the optional Vaulty calendar, which lives in a local account and never syncs.
   - None of these are restricted permissions.
 - **Target audience:** 13+ (see "Children" in the policy).
 
@@ -99,5 +99,5 @@ Other Play Console items:
 | Preferences (name, goals, reminder defaults) | Never. Stored in the Keychain or Keystore. |
 | Notifications | Local scheduler only. They show titles, never field values. |
 | ML Kit diagnostics | Android: never, because there is no network. iOS: sent to Google, anonymous. |
-| Calendar events | Read on the phone when importing. The Vaulty calendar holds titles and dates only: on Android it's local to the phone; on iOS it syncs only if the user's calendars do, and the app says so first. |
+| Calendar events | Read on the phone when importing or showing them on the Radar, and not saved unless imported. The Vaulty calendar holds titles and dates only: on Android it's local to the phone; on iOS it syncs only if the user's calendars do, and the app says so first. |
 | Update check | Android: through the Play Store app. iOS: a lookup to Apple with the app's identifier and store country, nothing else. |

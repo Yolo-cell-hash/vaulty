@@ -41,7 +41,9 @@ leaves the phone.
   ones (birthdays, renewals, documents, yearly dates) and copies the picked titles and days in. *Show dates in my
   calendar* keeps a calendar called Vaulty with one all-day event per dated item, titles and dates only, updated as
   the vault changes. On Android it's a local calendar that never syncs. On iOS it goes where new events go, and the
-  app says so before turning it on if that's iCloud or another account.
+  app says so before turning it on if that's iCloud or another account. *Show events on the Radar* lists the next
+  7 days from every calendar on the phone, read fresh each time and never saved. Tapping one opens it in the phone's
+  own calendar screen.
 - **Updates**: Android uses Google Play's in-app updates (through the Play Store, so no `INTERNET` permission).
   iOS asks the App Store lookup and offers the listing. Both run about once a day after unlock, and on demand
   under You → Check for updates.
@@ -137,9 +139,9 @@ database upgrades without data loss, migrations are safe to re-run, and soft del
 a flow sheet closes whole and holds unsaved changes, and that swipe actions fire.
 `test/backup_reminder_test.dart` and `test/backup_card_test.dart` cover when a backup is due, when the nudge fires,
 and the home screen card.
-`test/calendar_test.dart` covers what goes into the Vaulty calendar (never details) and how imported events become
-memories. The calendar reads and writes are native (`CalendarBridge.kt`, `CalendarBridge.swift`), so check them on a
-device.
+`test/calendar_test.dart` covers what goes into the Vaulty calendar (never details), how imported events become
+memories, and which events the Radar shows. The calendar reads and writes are native (`CalendarBridge.kt`,
+`CalendarBridge.swift`), so check them on a device.
 `test/store_test.dart` covers version comparison and the update and rating timing rules.
 
 ## Database upgrades
@@ -188,8 +190,8 @@ device.
 - OCR uses Google ML Kit's bundled on-device model on both platforms. It is not Apple Vision.
 - Voice capture relies on the keyboard's dictation mic. No speech SDK is bundled, because some of them
   use the network.
-- Calendar repeats follow the calendar's rules, not Vaulty's: a monthly item on the 29th–31st skips short months
-  there, and a 29 February birthday shows only in leap years. Vaulty's own countdowns and reminders clamp to the
-  month's last day.
+- A monthly item on the 29th–31st, or a 29 February birthday, falls on the last day of a shorter month. iOS's calendar
+  does the same with a plain repeat. Android's skips the month, so `rule` in `CalendarBridge.kt` spells it out. Android
+  doesn't read every standard repeat rule, so check changes to it against a real calendar.
 - In-app updates and the rating prompt only work in builds installed from Google Play (internal testing counts) or
   the App Store. TestFlight never shows the rating prompt.

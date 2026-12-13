@@ -12,6 +12,7 @@ import '../services/notification_service.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
 import '../services/update_service.dart';
+import '../state/calendar_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -42,6 +43,7 @@ class MeScreen extends ConsumerWidget {
     final ios = context.isCupertino;
     final biometric = ref.watch(biometricProvider).value ?? Biometric.faceId;
     final version = ref.watch(packageInfoProvider).value?.version;
+    final calendarAccess = ref.watch(calendarAccessProvider).value ?? true;
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
     return ListView(
@@ -176,6 +178,18 @@ class MeScreen extends ConsumerWidget {
               ),
             ),
             ListRow(
+              title: 'Show events on the Radar',
+              subtitle: settings.showCalendarEvents && !calendarAccess
+                  ? 'Needs calendar access. Turn it on in Settings'
+                  : 'The next ${CalendarService.lookAhead} days, read on this phone',
+              glyph: G.radar,
+              chevron: false,
+              trailing: Switch.adaptive(
+                value: settings.showCalendarEvents,
+                onChanged: (on) => _setCalendarEvents(context, ref, on),
+              ),
+            ),
+            ListRow(
               title: 'Import from calendar',
               subtitle: 'Birthdays, renewals and deadlines you already have',
               glyph: G.download,
@@ -272,14 +286,7 @@ class MeScreen extends ConsumerWidget {
       }
       return;
     }
-    if (!await CalendarService.requestAccess().catchError((Object _) => false)) {
-      toast(
-        'Allow calendar access for Vaulty in Settings',
-        icon: G.calendar,
-        action: const ToastAction('Settings', CalendarService.openSettings),
-      );
-      return;
-    }
+    if (!await _calendarAccess(toast)) return;
     final home = await CalendarService.home();
     if (!home.local) {
       if (!context.mounted) return;
@@ -307,6 +314,28 @@ class MeScreen extends ConsumerWidget {
       await settings.change((s) => s.copyWith(calendarSync: false));
       toast('Couldn’t set up the calendar: $e', icon: G.warning);
     }
+  }
+
+  Future<void> _setCalendarEvents(BuildContext context, WidgetRef ref, bool on) async {
+    final toast = toaster(context);
+    final settings = ref.read(settingsProvider.notifier);
+    if (on && !await _calendarAccess(toast)) return;
+    if (!context.mounted) return;
+    ref.invalidate(calendarAccessProvider);
+    await settings.change((s) => s.copyWith(showCalendarEvents: on));
+  }
+
+  /// Asks for calendar access, or points to Settings once it's been refused.
+  static Future<bool> _calendarAccess(Toast toast) async {
+    final granted = await CalendarService.requestAccess().catchError((Object _) => false);
+    if (!granted) {
+      toast(
+        'Allow calendar access for Vaulty in Settings',
+        icon: G.calendar,
+        action: const ToastAction('Settings', CalendarService.openSettings),
+      );
+    }
+    return granted;
   }
 
   Future<void> _editName(BuildContext context, WidgetRef ref, String current) async {
