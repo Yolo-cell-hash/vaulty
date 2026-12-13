@@ -89,7 +89,7 @@ Future<void> _viaPlay(Toast toast, SettingsNotifier notifier, AppSettings settin
 void _offerRestart(Toast toast) => toast(
   'The new version is ready',
   icon: G.download,
-  action: ToastAction('Restart', () => InAppUpdate.completeFlexibleUpdate().catchError((Object _) {})),
+  action: ToastAction('Restart', () => InAppUpdate.completeFlexibleUpdate().catchError((Object _) {}), stays: true),
 );
 
 Future<void> _viaAppStore(
