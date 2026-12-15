@@ -804,11 +804,18 @@ class Spinner extends StatelessWidget {
 
 /// A button on a toast ("Undo").
 class ToastAction {
-  const ToastAction(this.label, this.onPressed);
+  const ToastAction(this.label, this.onPressed, {this.stays = false});
 
   final String label;
   final VoidCallback onPressed;
+
+  /// Keeps the toast up until it's tapped or swiped away, for something that
+  /// waits on the user. Otherwise it closes after [_toastTime].
+  final bool stays;
 }
+
+/// Long enough to read, and longer when there's a button to reach.
+Duration _toastTime(ToastAction? action) => Duration(milliseconds: action == null ? 2200 : 5000);
 
 typedef Toast = void Function(String message, {G icon, ToastAction? action});
 
@@ -840,7 +847,10 @@ Toast toaster(BuildContext context) {
           ],
         ),
         action: action == null ? null : SnackBarAction(label: action.label, onPressed: action.onPressed),
-        duration: const Duration(milliseconds: 2200),
+        duration: _toastTime(action),
+        // Left alone, a snackbar with a button never closes. Screen reader
+        // users still get as long as they need to reach it.
+        persist: action != null && (action.stays || MediaQuery.accessibleNavigationOf(m.context)),
       ),
     );
   };
@@ -893,8 +903,8 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
   @override
   void initState() {
     super.initState();
-    // Leave an Undo up long enough to reach the top of the screen for it.
-    _timer = Timer(Duration(milliseconds: widget.action == null ? 2200 : 5000), _hide);
+    if (widget.action?.stays ?? false) return;
+    _timer = Timer(_toastTime(widget.action), _hide);
   }
 
   @override

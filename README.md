@@ -23,8 +23,8 @@ leaves the phone.
   shows "turns 28". A subscription with a date and no stated cadence is assumed to repeat monthly.
 - **"Renewed it"**: when a passport or policy is renewed, tap *Renewed it* on the item (or swipe it right on
   the Radar) and pick +1 month to +10 years or an exact date. The countdown and reminders reset.
-- **Undo delete**: deleting shows an Undo toast for 8 seconds. The row is soft-deleted first, and anything
-  still pending when the app is killed is purged, photos included, on the next launch.
+- **Undo delete**: deleting shows an Undo toast for 5 seconds. The row is soft-deleted first and removed for good
+  after 8. Anything still pending when the app is killed is purged, photos included, on the next launch.
 - **Personalised start**: onboarding goals order the capture templates and the "Try saying" examples.
 - **People & tags**: "Mom's shoe size" links to Mom automatically, and `#car` becomes a tag. Each person
   and tag has its own page, and you can rename, merge or remove them.

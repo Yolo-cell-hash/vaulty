@@ -13,6 +13,7 @@ import 'package:vaulty/widgets/swipe_actions.dart';
 void main() {
   final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
   final android = TargetPlatformVariant.only(TargetPlatform.android);
+  const both = TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS});
 
   /// Pumps a page with one button that runs [onTap] with a live context.
   Future<void> pumpButton(WidgetTester tester, void Function(BuildContext) onTap) async {
@@ -141,6 +142,38 @@ void main() {
   }, variant: ios);
 
   group('toasts', () {
+    testWidgets('with a button close on their own', (tester) async {
+      await pumpButton(tester, (context) => showToast(context, 'Deleted', action: ToastAction('Undo', () {})));
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Undo'), findsOneWidget, reason: 'leaves time to reach the button');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+    }, variant: both);
+
+    testWidgets('that wait on the user stay up', (tester) async {
+      await pumpButton(
+        tester,
+        (context) => showToast(context, 'Update ready', action: ToastAction('Restart', () {}, stays: true)),
+      );
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restart'));
+      await tester.pumpAndSettle();
+      expect(find.text('Restart'), findsNothing);
+    }, variant: both);
+
+    testWidgets('with a button wait for screen reader users on Android', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        accessibleNavigation: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await pumpButton(tester, (context) => showToast(context, 'Deleted', action: ToastAction('Undo', () {})));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+    }, variant: android);
+
     testWidgets('drop in from the top on iOS, with a working action', (tester) async {
       var undone = false;
       await pumpButton(tester, (context) {
