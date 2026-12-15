@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/memory.dart';
-import 'firebase_ios.dart';
+import 'account_service.dart' show SignInMethod;
+import 'firebase_app.dart';
 import 'personalization.dart';
 
 /// Every screen, as it's named in reports.
@@ -32,6 +32,8 @@ enum AppScreen {
   backup,
   calendarImport,
   update,
+  account,
+  signIn,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,
@@ -165,6 +167,12 @@ final class UsageEvent {
 
   UsageEvent.vaultErased() : this._('vault_erased');
 
+  UsageEvent.signedIn(SignInMethod method) : this._('signed_in', {'method': method});
+
+  UsageEvent.signedOut() : this._('signed_out');
+
+  UsageEvent.accountDeleted() : this._('account_deleted');
+
   UsageEvent.rateTapped() : this._('rate_tapped');
 
   UsageEvent.updateCheckTapped() : this._('update_check_tapped');
@@ -214,7 +222,7 @@ class FirebaseSink implements UsageSink {
   static bool get _onIos => defaultTargetPlatform == TargetPlatform.iOS;
 
   Future<FirebaseAnalytics> _analytics() async {
-    if (_instance == null) await Firebase.initializeApp(options: _onIos ? firebaseIos : null);
+    if (_instance == null) await startFirebase();
     return _instance ??= FirebaseAnalytics.instance;
   }
 

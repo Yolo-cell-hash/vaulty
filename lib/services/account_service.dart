@@ -1,0 +1,192 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import 'firebase_app.dart';
+import 'firebase_ios.dart';
+import 'secure_keys.dart';
+
+/// How someone signed in. The names are what usage data reports.
+enum SignInMethod {
+  apple('Apple'),
+  google('Google');
+
+  const SignInMethod(this.label);
+  final String label;
+}
+
+/// Who is signed in. Holds no secrets: sign-in only proves who someone is,
+/// and never unlocks a vault on its own.
+@immutable
+class Account {
+  const Account({required this.uid, required this.method, this.email, this.name});
+
+  final String uid;
+  final SignInMethod method;
+  final String? email;
+  final String? name;
+
+  /// What to show for this account: the email, else the name.
+  String get display => (email?.isNotEmpty ?? false)
+      ? email!
+      : (name?.isNotEmpty ?? false)
+      ? name!
+      : 'Your account';
+}
+
+/// A sign-in step that failed for a reason worth telling the person.
+class AccountError implements Exception {
+  const AccountError(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Sign-in with Apple or Google through Firebase Authentication.
+///
+/// Firebase starts only once someone signs in, or at launch for someone who
+/// already has, so people without an account never touch it.
+abstract final class AccountService {
+  /// Accounts stay hidden until backup and sync ship with them. Turn them on
+  /// in a build with `--dart-define=ACCOUNTS=true`.
+  static const enabled = bool.fromEnvironment('ACCOUNTS');
+
+  /// The web OAuth client of the Firebase project, which Google sign-in on
+  /// Android needs for an ID token. Not secret. Copied from
+  /// google-services.json (`oauth_client` with `client_type` 3).
+  static const googleWebClientId = '483402433543-ckom4or4voobdvh9uisujsk7ljdbfl8q.apps.googleusercontent.com';
+
+  /// Apple sign-in on Android needs a Services ID set up with Apple first.
+  static bool get appleAvailable => defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Google on iPhone also needs the iOS OAuth client ID in firebase_ios.dart
+  /// (`CLIENT_ID` in Firebase's GoogleService-Info.plist) and its reversed
+  /// form as a URL scheme in Info.plist.
+  static bool get googleAvailable =>
+      googleWebClientId.isNotEmpty &&
+      (defaultTargetPlatform != TargetPlatform.iOS || (firebaseIos.iosClientId ?? '').isNotEmpty);
+
+  static const _methodKey = 'account_method';
+  static bool _googleReady = false;
+
+  /// The account on this phone, if someone signed in before.
+  static Future<Account?> current() async {
+    final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
+    if (method == null) return null;
+    await startFirebase();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      // Signed out elsewhere, or the session was revoked.
+      await SecureKeys.write(_methodKey, null);
+      return null;
+    }
+    return _account(user, method);
+  }
+
+  /// Null when the person backs out.
+  static Future<Account?> signIn(SignInMethod method) async {
+    await startFirebase();
+    try {
+      final credential = switch (method) {
+        SignInMethod.apple => await FirebaseAuth.instance.signInWithProvider(_apple()),
+        SignInMethod.google => await _signInWithGoogle(),
+      };
+      final user = credential?.user;
+      if (user == null) return null;
+      await SecureKeys.write(_methodKey, method.name);
+      return _account(user, method);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return null;
+      debugPrint('google sign-in failed: $e');
+      throw const AccountError('Google sign-in didn’t work. Try again in a moment.');
+    } on FirebaseAuthException catch (e) {
+      if (_cancelled(e)) return null;
+      debugPrint('sign-in failed: ${e.code} ${e.message}');
+      throw AccountError(_explain(e));
+    }
+  }
+
+  static Future<void> signOut() async {
+    await FirebaseAuth.instance.signOut();
+    if (_googleReady) await GoogleSignIn.instance.signOut();
+    await SecureKeys.write(_methodKey, null);
+  }
+
+  /// Deletes the account. Items on this phone stay. Asks the person to sign in
+  /// again first, which Firebase needs for a deletion, and Apple needs so its
+  /// sign-in can be revoked as well. Returns false when they back out.
+  static Future<bool> deleteAccount() async {
+    final user = FirebaseAuth.instance.currentUser;
+    final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
+    if (user == null || method == null) {
+      await SecureKeys.write(_methodKey, null);
+      return true;
+    }
+    try {
+      switch (method) {
+        case SignInMethod.apple:
+          final again = await user.reauthenticateWithProvider(_apple());
+          final code = again.additionalUserInfo?.authorizationCode;
+          if (code != null) await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+        case SignInMethod.google:
+          final again = await _googleCredential();
+          if (again == null) return false;
+          await user.reauthenticateWithCredential(again);
+      }
+      await user.delete();
+      if (_googleReady) await GoogleSignIn.instance.disconnect();
+      await SecureKeys.write(_methodKey, null);
+      return true;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return false;
+      throw const AccountError('Couldn’t confirm it’s you. Try again in a moment.');
+    } on FirebaseAuthException catch (e) {
+      if (_cancelled(e)) return false;
+      debugPrint('delete failed: ${e.code} ${e.message}');
+      throw AccountError(_explain(e));
+    }
+  }
+
+  static AppleAuthProvider _apple() => AppleAuthProvider()
+    ..addScope('email')
+    ..addScope('name');
+
+  static Future<UserCredential?> _signInWithGoogle() async {
+    final credential = await _googleCredential();
+    return credential == null ? null : FirebaseAuth.instance.signInWithCredential(credential);
+  }
+
+  static Future<OAuthCredential?> _googleCredential() async {
+    final iosClient = firebaseIos.iosClientId ?? '';
+    if (!googleAvailable) {
+      throw const AccountError('Google sign-in isn’t set up in this build yet.');
+    }
+    if (!_googleReady) {
+      await GoogleSignIn.instance.initialize(
+        clientId: defaultTargetPlatform == TargetPlatform.iOS ? iosClient : null,
+        serverClientId: googleWebClientId,
+      );
+      _googleReady = true;
+    }
+    final account = await GoogleSignIn.instance.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null) throw const AccountError('Google didn’t confirm the account. Try again.');
+    return GoogleAuthProvider.credential(idToken: idToken);
+  }
+
+  static Account _account(User user, SignInMethod method) =>
+      Account(uid: user.uid, method: method, email: user.email, name: user.displayName);
+
+  static bool _cancelled(FirebaseAuthException e) =>
+      e.code.contains('cancel') || e.code == 'web-context-canceled' || e.code == 'user-cancelled';
+
+  static String _explain(FirebaseAuthException e) => switch (e.code) {
+    'network-request-failed' => 'No connection. Check your internet and try again.',
+    'account-exists-with-different-credential' =>
+      'This email already has an account with another sign-in. Use that one instead.',
+    'user-disabled' => 'This account has been turned off.',
+    'too-many-requests' => 'Too many tries. Wait a minute and try again.',
+    _ => 'Sign-in didn’t work. Try again in a moment.',
+  };
+}
