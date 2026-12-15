@@ -98,6 +98,9 @@ adb shell setprop debug.firebase.analytics.app com.apex.vaulty.vaulty
 On iOS, add the launch argument `-FIRDebugEnabled` in Xcode's scheme. Set the Android property to `.none.`, or launch
 iOS once with `-FIRDebugDisabled`, to stop.
 
+In the iOS Simulator, uploads after the first failed on iOS 18.4 (`-1005` and `-1017` network errors) and all worked on
+18.3, with the same build. Prefer a real phone, or an older simulator.
+
 ## The setup files
 
 `android/app/google-services.json` and [firebase_ios.dart](lib/services/firebase_ios.dart) say which Firebase project to
