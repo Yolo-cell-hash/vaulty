@@ -18,6 +18,10 @@ flutter run --dart-define=ACCOUNTS=true
 - **Deleting an account** asks the person to confirm with Apple or Google first, as Firebase requires. For Apple it
   also revokes Vaulty's Apple sign-in, which App Review checks.
 - **Usage data**: `signed_in` (with `method`), `signed_out`, `account_deleted`.
+- **Vault key** ([KEYS.md](KEYS.md)): the first sign-in on a phone makes the account's vault key and a recovery key,
+  keeps the vault key on the phone and in iCloud Keychain, and shows the recovery key once, asking for its last group
+  back. A later sign-in on iPhone restores the key from iCloud Keychain. You → Account → New recovery key replaces a
+  lost one. Signing out forgets the phone's copy; deleting the account forgets every copy.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
 [sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart).
@@ -44,4 +48,7 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
    STORE_PRIVACY.md before turning accounts on.
 6. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
-7. The key, recovery and encrypted backup work from the architecture plan, which is what makes signing in useful.
+7. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
+8. **Server side:** upload the sealed recovery box (kept on the phone until then), check for an existing vault before
+   making a new one on a second device, approve new devices, and encrypted backup of items.
+9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.

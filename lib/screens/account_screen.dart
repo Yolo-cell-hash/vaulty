@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/account_service.dart';
+import '../services/analytics.dart';
+import '../services/vault_keys.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
+import 'recovery_key_screen.dart';
 
 /// Who is signed in, with signing out and deleting the account.
 class AccountScreen extends ConsumerStatefulWidget {
@@ -49,6 +52,25 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     }, 'Signed out');
   }
 
+  Future<void> _newRecoveryKey() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Make a new recovery key?',
+      message: 'Your old recovery key stops working. You’ll see the new one once, so have somewhere ready to save it.',
+      confirm: 'Make new key',
+    );
+    if (!ok || !mounted) return;
+    final nav = Navigator.of(context);
+    final recovery = await ref.read(accountProvider.notifier).newRecoveryKey();
+    await nav.push(
+      screenRoute<bool>(
+        AppScreen.recoveryKey,
+        (_) => RecoveryKeyScreen(recovery: recovery, keychainCopy: VaultKeyStore.keychainCopyAvailable),
+        fullscreenDialog: true,
+      ),
+    );
+  }
+
   Future<void> _delete(Account account) async {
     final ok = await confirmDialog(
       context,
@@ -84,6 +106,12 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             const SizedBox(height: 28),
             ListGroup(
               children: [
+                ListRow(
+                  title: 'New recovery key',
+                  subtitle: 'If you’ve lost the one you saved',
+                  glyph: G.key,
+                  onTap: _busy ? null : _newRecoveryKey,
+                ),
                 ListRow(title: 'Sign out', glyph: G.arrowRight, chevron: false, onTap: _busy ? null : _signOut),
                 ListRow(
                   title: 'Delete account',

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../screens/onboarding/onboarding_widgets.dart';
+import '../screens/recovery_key_screen.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
+import '../services/vault_keys.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
@@ -29,9 +31,21 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
   Future<void> _signIn(SignInMethod method) async {
     setState(() => _busy = method);
     final toast = toaster(context);
+    final nav = Navigator.of(context);
     try {
       final done = await ref.read(accountProvider.notifier).signIn(method);
-      if (done && mounted) Navigator.pop(context, true);
+      if (done == null || !mounted) return;
+      nav.pop(true);
+      final recovery = done.newRecoveryKey;
+      if (recovery != null) {
+        await nav.push(
+          screenRoute<bool>(
+            AppScreen.recoveryKey,
+            (_) => RecoveryKeyScreen(recovery: recovery, keychainCopy: VaultKeyStore.keychainCopyAvailable),
+            fullscreenDialog: true,
+          ),
+        );
+      }
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
     } finally {
