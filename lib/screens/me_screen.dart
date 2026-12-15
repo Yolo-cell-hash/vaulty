@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/vault_database.dart';
 import '../models/memory.dart';
+import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
@@ -13,6 +14,7 @@ import '../services/notification_service.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
 import '../services/update_service.dart';
+import '../state/account_state.dart';
 import '../state/calendar_state.dart';
 import '../state/usage_state.dart';
 import '../state/vault_state.dart';
@@ -24,7 +26,9 @@ import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/reminder_sheet.dart';
+import '../widgets/sign_in_sheet.dart';
 import '../widgets/update_prompt.dart';
+import 'account_screen.dart';
 import 'backup_screen.dart';
 import 'calendar_import_screen.dart';
 import 'tag_screen.dart';
@@ -46,6 +50,7 @@ class MeScreen extends ConsumerWidget {
     final biometric = ref.watch(biometricProvider).value ?? Biometric.faceId;
     final version = ref.watch(packageInfoProvider).value?.version;
     final calendarAccess = ref.watch(calendarAccessProvider).value ?? true;
+    final account = ref.watch(accountProvider).value;
     void push(AppScreen screen, Widget page) => Navigator.of(context).push(screenRoute<void>(screen, (_) => page));
 
     return ListView(
@@ -92,13 +97,35 @@ class MeScreen extends ConsumerWidget {
               const _Check('AES-256 encrypted vault'),
               _Check('Keys held by ${Platform.isIOS ? 'the iOS Keychain' : 'Android Keystore'}'),
               const _Check('Reading, search and reminders run on this phone'),
-              const _Check('No account, no cloud, no ads'),
+              _Check(account == null ? 'No account, no cloud, no ads' : 'No ads, and nothing from your vault uploaded'),
               if (!VaultDatabase.ftsAvailable)
                 const _Check('Full-text index unavailable, using basic search', ok: false),
             ],
           ),
         ),
         const SizedBox(height: 28),
+        if (AccountService.enabled) ...[
+          ListGroup(
+            header: 'Account',
+            children: [
+              if (account == null)
+                ListRow(
+                  title: 'Sign in',
+                  subtitle: 'Back up and use Vaulty on more devices',
+                  glyph: G.profile,
+                  onTap: () => showSignIn(context),
+                )
+              else
+                ListRow(
+                  title: account.display,
+                  subtitle: 'Signed in with ${account.method.label}',
+                  glyph: G.profile,
+                  onTap: () => push(AppScreen.account, const AccountScreen()),
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+        ],
         ListGroup(
           header: 'Security',
           children: [

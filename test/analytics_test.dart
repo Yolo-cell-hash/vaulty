@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/analytics.dart';
 import 'package:vaulty/services/consent_region.dart';
 import 'package:vaulty/services/firebase_ios.dart';
@@ -106,6 +107,9 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.backupNudges(on: false),
   UsageEvent.backupRestored(restored: 200),
   UsageEvent.vaultErased(),
+  for (final m in SignInMethod.values) UsageEvent.signedIn(m),
+  UsageEvent.signedOut(),
+  UsageEvent.accountDeleted(),
   UsageEvent.rateTapped(),
   UsageEvent.updateCheckTapped(),
   UsageEvent.updatePutOff(),

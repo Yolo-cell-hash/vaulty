@@ -207,9 +207,10 @@ class VButton extends StatelessWidget {
       semanticLabel: label,
       dimWhenDisabled: !busy,
       child: Container(
-        height: height,
+        // At least [height]; taller when large text needs a second line.
+        constraints: BoxConstraints(minHeight: height),
         width: expand ? double.infinity : null,
-        padding: EdgeInsets.symmetric(horizontal: expand ? 0 : 22),
+        padding: EdgeInsets.symmetric(horizontal: expand ? 16 : 22, vertical: 6),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(height),
@@ -222,7 +223,15 @@ class VButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[VIcon(icon!, size: 19, color: fg), const SizedBox(width: 9)],
-                  Text(label, style: context.type.button.copyWith(color: fg)),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: context.type.button.copyWith(color: fg),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
       ),
