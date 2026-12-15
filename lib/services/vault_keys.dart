@@ -152,6 +152,78 @@ abstract final class VaultCrypto {
   }
 }
 
+/// Handing the vault key to a new phone (KEYS.md, device approval).
+///
+/// The new phone makes a throwaway X25519 key pair and posts the public half.
+/// A phone that has the vault agrees a key with it (X25519, then HKDF-SHA256)
+/// and seals the vault key to it. Both screens show a code computed from the
+/// new phone's public key, so a person comparing them catches a key swapped in
+/// on the way, even by our own server.
+abstract final class DeviceApproval {
+  static final _x25519 = X25519();
+  static const _publicKeyLength = 32;
+
+  static Future<SimpleKeyPair> newKeyPair() => _x25519.newKeyPair();
+
+  static Future<Uint8List> publicKeyOf(SimpleKeyPair pair) async =>
+      Uint8List.fromList((await pair.extractPublicKey()).bytes);
+
+  /// Six digits, as `123 456`, from the new phone's public key.
+  static Future<String> code(List<int> publicKey) async {
+    final hash = (await Sha256().hash(utf8.encode('vaulty/v1/approval-code') + publicKey)).bytes;
+    final n = ((hash[0] << 24) | (hash[1] << 16) | (hash[2] << 8) | hash[3]) & 0x7fffffff;
+    final digits = (n % 1000000).toString().padLeft(6, '0');
+    return '${digits.substring(0, 3)} ${digits.substring(3)}';
+  }
+
+  static String aad(String uid, String requestId) => 'vaulty/v1/approval/$uid/$requestId';
+
+  /// On the approving phone: the vault key sealed to the new phone, and the
+  /// approving side's public key the new phone needs to open it.
+  static Future<({Uint8List approverKey, Uint8List box})> sealFor({
+    required List<int> vaultKey,
+    required List<int> devicePublicKey,
+    required String uid,
+    required String requestId,
+  }) async {
+    if (devicePublicKey.length != _publicKeyLength) throw const SealError();
+    final mine = await newKeyPair();
+    final key = await _agree(mine, devicePublicKey, requestId);
+    return (
+      approverKey: await publicKeyOf(mine),
+      box: await VaultCrypto.seal(vaultKey, key: key, aad: aad(uid, requestId)),
+    );
+  }
+
+  /// On the new phone: the vault key, from what the approving phone sent.
+  static Future<Uint8List> open({
+    required SimpleKeyPair mine,
+    required List<int> approverKey,
+    required List<int> box,
+    required String uid,
+    required String requestId,
+  }) async {
+    if (approverKey.length != _publicKeyLength) throw const SealError();
+    final key = await _agree(mine, approverKey, requestId);
+    final vaultKey = await VaultCrypto.open(box, key: key, aad: aad(uid, requestId));
+    if (vaultKey.length != VaultCrypto.keyLength) throw const SealError();
+    return vaultKey;
+  }
+
+  static Future<Uint8List> _agree(SimpleKeyPair mine, List<int> theirs, String requestId) async {
+    final shared = await _x25519.sharedSecretKey(
+      keyPair: mine,
+      remotePublicKey: SimplePublicKey(theirs, type: KeyPairType.x25519),
+    );
+    final derived = await Hkdf(hmac: Hmac.sha256(), outputLength: VaultCrypto.keyLength).deriveKey(
+      secretKey: shared,
+      nonce: utf8.encode('vaulty/v1/approval-salt'),
+      info: utf8.encode('vaulty/v1/approval/$requestId'),
+    );
+    return Uint8List.fromList(await derived.extractBytes());
+  }
+}
+
 /// Where a vault key lives on this phone, per account.
 ///
 /// The device copy never leaves the phone. The keychain copy is synced,

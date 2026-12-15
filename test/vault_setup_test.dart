@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:vaulty/screens/approve_devices_screen.dart';
 import 'package:vaulty/screens/recovery_key_screen.dart';
+import 'package:vaulty/services/account_service.dart';
+import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/services/vault_server.dart';
 import 'package:vaulty/services/vault_setup.dart';
@@ -95,6 +100,130 @@ void main() {
       await created('u1');
       await created('u2');
       expect(await VaultKeyStore.deviceKey('u1'), isNot(await VaultKeyStore.deviceKey('u2')));
+    });
+  });
+
+  group('Device approval', () {
+    test('a phone with the vault hands the same key to a new phone', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.recoveryKeySaved('u1');
+      final vaultKey = await VaultKeyStore.deviceKey('u1');
+      await VaultSetup.signedOut('u1'); // the new phone has no key…
+      final pending = await VaultSetup.requestApproval('u1', device: 'An Android phone');
+      expect(pending.code, matches(RegExp(r'^\d{3} \d{3}$')));
+      await VaultKeyStore.saveDeviceKey('u1', vaultKey!); // …the old phone has it
+      final waiting = await VaultSetup.waitingForApproval('u1').first;
+      expect(waiting, hasLength(1));
+      expect(waiting.single.device, 'An Android phone');
+      expect(await DeviceApproval.code(waiting.single.publicKey), pending.code, reason: 'both screens agree');
+      await VaultKeyStore.forgetDeviceKey('u1');
+      await VaultKeyStore.saveDeviceKey('u1', vaultKey); // approving side
+      await VaultSetup.approve('u1', waiting.single);
+      await VaultKeyStore.forgetDeviceKey('u1'); // so we see the new phone save it
+      await pending.approved;
+      expect(await VaultKeyStore.deviceKey('u1'), vaultKey);
+      expect(server.requests, isEmpty, reason: 'tidied up');
+    });
+
+    test('a key swapped in on the way shows a different code, and can’t open the vault key', () async {
+      await VaultSetup.ensure('u1');
+      final vaultKey = (await VaultKeyStore.deviceKey('u1'))!;
+      final attacker = await DeviceApproval.newKeyPair();
+      server.swapPublicKeyFor = await DeviceApproval.publicKeyOf(attacker);
+      final pending = await VaultSetup.requestApproval('u1', device: 'A new phone');
+      final seen = (await VaultSetup.waitingForApproval('u1').first).single;
+      expect(await DeviceApproval.code(seen.publicKey), isNot(pending.code));
+      // Had the person approved anyway, only the attacker's key opens it, and
+      // the real new phone refuses the answer.
+      await VaultSetup.approve('u1', seen);
+      expect(pending.approved, throwsA(isA<SealError>()));
+      final answer = server.requests[seen.id]!;
+      final stolen = await DeviceApproval.open(
+        mine: attacker,
+        approverKey: answer.approverKey!,
+        box: answer.box!,
+        uid: 'u1',
+        requestId: seen.id,
+      );
+      expect(stolen, vaultKey, reason: 'which is why the codes must be compared');
+    });
+
+    test('declining tells the new phone', () async {
+      await VaultSetup.ensure('u1');
+      final pending = await VaultSetup.requestApproval('u1', device: 'A new phone');
+      final seen = (await VaultSetup.waitingForApproval('u1').first).single;
+      await VaultSetup.decline('u1', seen);
+      expect(pending.approved, throwsA(isA<ApprovalDeclined>()));
+    });
+
+    test('an answer for one request can’t be used for another', () async {
+      await VaultSetup.ensure('u1');
+      final vaultKey = (await VaultKeyStore.deviceKey('u1'))!;
+      final newPhone = await DeviceApproval.newKeyPair();
+      final sealed = await DeviceApproval.sealFor(
+        vaultKey: vaultKey,
+        devicePublicKey: await DeviceApproval.publicKeyOf(newPhone),
+        uid: 'u1',
+        requestId: 'r1',
+      );
+      Future<Uint8List> openAs(String uid, String id) => DeviceApproval.open(
+        mine: newPhone,
+        approverKey: sealed.approverKey,
+        box: sealed.box,
+        uid: uid,
+        requestId: id,
+      );
+      expect(await openAs('u1', 'r1'), vaultKey);
+      expect(openAs('u1', 'r2'), throwsA(isA<SealError>()));
+      expect(openAs('u2', 'r1'), throwsA(isA<SealError>()));
+    });
+
+    test('the code is six digits, and the same for the same key', () async {
+      final key = await DeviceApproval.publicKeyOf(await DeviceApproval.newKeyPair());
+      final code = await DeviceApproval.code(key);
+      expect(code, matches(RegExp(r'^\d{3} \d{3}$')));
+      expect(await DeviceApproval.code(key), code);
+    });
+
+    test('old requests aren’t offered', () {
+      final old = ApprovalRequest(
+        id: 'r',
+        publicKey: Uint8List(32),
+        device: 'x',
+        created: DateTime.now().subtract(const Duration(minutes: 11)),
+      );
+      expect(old.isOpen(DateTime.now()), isFalse);
+    });
+  });
+
+  group('Approve a new phone screen', () {
+    testWidgets('shows the waiting phone with its code, and declining removes it', (tester) async {
+      late PendingApproval pending;
+      await tester.runAsync(() async {
+        await VaultSetup.ensure('u1');
+        pending = await VaultSetup.requestApproval('u1', device: 'An Android phone');
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [accountProvider.overrideWith(_SignedInAs.new)],
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const ApproveDevicesScreen()),
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(find.text('An Android phone'), findsOneWidget);
+      expect(find.text(pending.code), findsOneWidget);
+      await tester.ensureVisible(find.text('Decline'));
+      await tester.tap(find.text('Decline'));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(server.requests, isEmpty);
+      expect(find.text('An Android phone'), findsNothing);
+      await tester.runAsync(() => expectLater(pending.approved, throwsA(isA<ApprovalDeclined>())));
     });
   });
 
@@ -196,4 +325,78 @@ class _FakeServer implements VaultServer {
     _check();
     boxes.remove(uid);
   }
+
+  final requests = <String, ApprovalRequest>{};
+  final _changes = StreamController<void>.broadcast();
+  var _nextId = 0;
+
+  /// What a server in the middle could do: swap the new phone's key for its
+  /// own before the approving phone sees it.
+  Uint8List? swapPublicKeyFor;
+
+  @override
+  Future<String> requestApproval(String uid, {required Uint8List publicKey, required String device}) async {
+    _check();
+    final id = 'r${_nextId++}';
+    requests[id] = ApprovalRequest(
+      id: id,
+      publicKey: swapPublicKeyFor ?? publicKey,
+      device: device,
+      created: DateTime.now(),
+    );
+    _changes.add(null);
+    return id;
+  }
+
+  /// Listening first, then sending what's there now, the way Firestore's
+  /// live updates behave, so no change slips between the two.
+  Stream<T> _live<T>(T Function() read) {
+    StreamSubscription<void>? sub;
+    late final StreamController<T> out;
+    out = StreamController<T>(
+      onListen: () {
+        sub = _changes.stream.listen((_) => out.add(read()));
+        out.add(read());
+      },
+      onCancel: () => sub?.cancel(),
+    );
+    return out.stream;
+  }
+
+  @override
+  Stream<ApprovalRequest?> watchRequest(String uid, String requestId) => _live(() => requests[requestId]);
+
+  @override
+  Stream<List<ApprovalRequest>> pendingRequests(String uid) => _live(() => requests.values.toList());
+
+  @override
+  Future<void> answerRequest(
+    String uid,
+    String requestId, {
+    required Uint8List approverKey,
+    required Uint8List box,
+  }) async {
+    _check();
+    final r = requests[requestId]!;
+    requests[requestId] = ApprovalRequest(
+      id: r.id,
+      publicKey: r.publicKey,
+      device: r.device,
+      created: r.created,
+      approverKey: approverKey,
+      box: box,
+    );
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> removeRequest(String uid, String requestId) async {
+    requests.remove(requestId);
+    _changes.add(null);
+  }
+}
+
+class _SignedInAs extends AccountNotifier {
+  @override
+  Future<Account?> build() async => const Account(uid: 'u1', method: SignInMethod.google, email: 'test@example.com');
 }

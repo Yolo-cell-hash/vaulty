@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../screens/onboarding/onboarding_widgets.dart';
-import '../screens/enter_recovery_key_screen.dart';
+import '../screens/approve_this_phone_screen.dart';
 import '../screens/recovery_key_screen.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
@@ -55,8 +55,8 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
         case VaultNeedsRecoveryKey():
           await nav.push(
             screenRoute<bool>(
-              AppScreen.enterRecoveryKey,
-              (_) => const EnterRecoveryKeyScreen(),
+              AppScreen.approveThisPhone,
+              (_) => const ApproveThisPhoneScreen(),
               fullscreenDialog: true,
             ),
           );

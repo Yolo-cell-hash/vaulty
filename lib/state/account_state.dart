@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
+import '../services/vault_server.dart';
 import '../services/vault_setup.dart';
 
 /// The signed-in account, or null. Always null while accounts are turned off.
@@ -54,6 +55,16 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     Analytics.track(UsageEvent.accountDeleted());
     return true;
   }
+
+  /// On a new phone: asks a phone with the vault to approve this one.
+  Future<PendingApproval> requestApproval({required String device}) => VaultSetup.requestApproval(_uid, device: device);
+
+  /// On a phone with the vault: new phones waiting for approval.
+  Stream<List<ApprovalRequest>> waitingForApproval() => VaultSetup.waitingForApproval(_uid);
+
+  Future<void> approve(ApprovalRequest request) => VaultSetup.approve(_uid, request);
+
+  Future<void> decline(ApprovalRequest request) => VaultSetup.decline(_uid, request);
 
   /// A replacement recovery key, to show once.
   Future<RecoveryKey> newRecoveryKey() => VaultSetup.newRecoveryKey(_uid);

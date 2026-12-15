@@ -9,7 +9,8 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
-import 'enter_recovery_key_screen.dart';
+import 'approve_devices_screen.dart';
+import 'approve_this_phone_screen.dart';
 import 'recovery_key_screen.dart';
 
 /// Who is signed in, with signing out and deleting the account.
@@ -99,7 +100,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Future<void> _unlock() async {
     final done = await Navigator.of(context).push<bool>(
-      screenRoute(AppScreen.enterRecoveryKey, (_) => const EnterRecoveryKeyScreen(), fullscreenDialog: true),
+      screenRoute(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
     );
     if (done == true && mounted) setState(() {});
   }
@@ -132,7 +133,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                         children: [
                           ListRow(
                             title: 'Unlock your vault',
-                            subtitle: 'This phone needs your recovery key',
+                            subtitle: 'Approve it from another phone, or use your recovery key',
                             glyph: G.unlock,
                             onTap: _unlock,
                           ),
@@ -143,6 +144,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             ),
             ListGroup(
               children: [
+                ListRow(
+                  title: 'Approve a new phone',
+                  subtitle: 'Let another phone open your vault',
+                  glyph: G.phone,
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(
+                          context,
+                        ).push(screenRoute<void>(AppScreen.approveDevices, (_) => const ApproveDevicesScreen())),
+                ),
                 ListRow(
                   title: 'New recovery key',
                   subtitle: 'If you’ve lost the one you saved',
