@@ -116,7 +116,7 @@ abstract final class AccountService {
   /// Deletes the account. Items on this phone stay. Asks the person to sign in
   /// again first, which Firebase needs for a deletion, and Apple needs so its
   /// sign-in can be revoked as well. Returns false when they back out.
-  static Future<bool> deleteAccount() async {
+  static Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete}) async {
     final user = FirebaseAuth.instance.currentUser;
     final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
     if (user == null || method == null) {
@@ -134,6 +134,7 @@ abstract final class AccountService {
           if (again == null) return false;
           await user.reauthenticateWithCredential(again);
       }
+      await beforeDelete?.call(user.uid);
       await user.delete();
       if (_googleReady) await GoogleSignIn.instance.disconnect();
       await SecureKeys.write(_methodKey, null);

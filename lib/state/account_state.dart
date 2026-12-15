@@ -12,16 +12,30 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   @override
   Future<Account?> build() async => AccountService.enabled ? AccountService.current() : null;
 
-  /// Null when the person backed out. Otherwise signed in, with the vault
-  /// key on this phone, and the recovery key to show if a new vault was made.
+  /// Null when the person backed out. Otherwise signed in, with where this
+  /// phone stands with the account's vault.
   Future<SignedIn?> signIn(SignInMethod method) async {
     final account = await AccountService.signIn(method);
     if (account == null) return null;
-    final recovery = await VaultSetup.ensure(account.uid);
+    final VaultStatus vault;
+    try {
+      vault = await VaultSetup.ensure(account.uid);
+    } catch (_) {
+      // Signed in without a vault would be a half state: undo the sign-in.
+      await AccountService.signOut();
+      rethrow;
+    }
     state = AsyncData(account);
     Analytics.track(UsageEvent.signedIn(method));
-    return SignedIn(newRecoveryKey: recovery);
+    return SignedIn(vault);
   }
+
+  /// Opens the account's vault on this phone. Throws SealError for a wrong key.
+  Future<void> restore(RecoveryKey recovery) => VaultSetup.restore(_uid, recovery);
+
+  Future<void> recoveryKeySaved() => VaultSetup.recoveryKeySaved(_uid);
+
+  String get _uid => state.value?.uid ?? (throw StateError('Not signed in'));
 
   Future<void> signOut() async {
     final uid = state.value?.uid;
@@ -34,7 +48,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// True once deleted; false when the person backed out.
   Future<bool> delete() async {
     final uid = state.value?.uid;
-    if (!await AccountService.deleteAccount()) return false;
+    if (!await AccountService.deleteAccount(beforeDelete: VaultSetup.deleteServerCopy)) return false;
     if (uid != null) await VaultSetup.deleted(uid);
     state = const AsyncData(null);
     Analytics.track(UsageEvent.accountDeleted());
@@ -42,16 +56,10 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   }
 
   /// A replacement recovery key, to show once.
-  Future<RecoveryKey> newRecoveryKey() async {
-    final uid = state.value?.uid;
-    if (uid == null) throw StateError('Not signed in');
-    return VaultSetup.newRecoveryKey(uid);
-  }
+  Future<RecoveryKey> newRecoveryKey() => VaultSetup.newRecoveryKey(_uid);
 }
 
 class SignedIn {
-  const SignedIn({this.newRecoveryKey});
-
-  /// Set when this sign-in made a new vault.
-  final RecoveryKey? newRecoveryKey;
+  const SignedIn(this.vault);
+  final VaultStatus vault;
 }

@@ -35,6 +35,7 @@ enum AppScreen {
   account,
   signIn,
   recoveryKey,
+  enterRecoveryKey,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,

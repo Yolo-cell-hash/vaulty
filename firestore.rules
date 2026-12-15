@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Vaulty's server holds only sealed boxes it can't open (KEYS.md). Each account
+// reaches its own record and nothing else. Paste into Firebase console →
+// Firestore → Rules after any change, and keep this file as the source.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // The vault key sealed under the recovery key: 1 + 24 + 32 + 16 bytes.
+    function validVault(data) {
+      return data.keys().hasOnly(['version', 'recovery', 'created', 'updated'])
+        && data.version == 1
+        && data.recovery is bytes
+        && data.recovery.size() == 73
+        && data.created is timestamp
+        && data.updated == request.time;
+    }
+
+    match /vaults/{uid} {
+      allow read, delete: if signedInAs(uid);
+      allow create: if signedInAs(uid) && validVault(request.resource.data);
+      allow update: if signedInAs(uid)
+        && validVault(request.resource.data)
+        && request.resource.data.created == resource.data.created;
+    }
+
+    // Everything else stays shut.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -49,6 +49,6 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
 6. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 7. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
-8. **Server side:** upload the sealed recovery box (kept on the phone until then), check for an existing vault before
-   making a new one on a second device, approve new devices, and encrypted backup of items.
+8. **Next on the server:** approving a new device from an existing one, and encrypted backup and sync of items. The
+   vault record itself is in place: Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
 9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
