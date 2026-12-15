@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/analytics.dart';
 import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/personalization.dart';
 import '../../services/settings.dart';
+import '../../state/usage_state.dart';
 import '../../state/vault_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/adaptive.dart';
@@ -44,6 +46,25 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     (G.lock, Goals.privacy),
   ];
 
+  /// A screen per step, to see where people give up.
+  static const _screens = [
+    AppScreen.onboardingWelcome,
+    AppScreen.onboardingBeforeAfter,
+    AppScreen.onboardingGoals,
+    AppScreen.onboardingReminderTime,
+    AppScreen.onboardingLeadTime,
+    AppScreen.onboardingName,
+    AppScreen.onboardingLock,
+    AppScreen.onboardingNotifications,
+    AppScreen.onboardingPersonalizing,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    Analytics.show(_screens[_step]);
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -56,6 +77,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       _forward = step > _step;
       _step = step;
     });
+    Analytics.show(_screens[step]);
   }
 
   void _next() => _go(_step + 1);
@@ -214,6 +236,17 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             VButton(label: 'Get started', icon: G.arrowRight, onPressed: _next),
             const SizedBox(height: 10),
             Center(child: Text('No account. No sign-up.', style: context.type.caption)),
+            // Where people are asked first, the home screen asks (see usage_sheet.dart).
+            if (ref.watch(usageAllowedProvider) ?? false) ...[
+              const SizedBox(height: 6),
+              Center(
+                child: Text(
+                  'Vaulty counts screens and taps to get better, never what you save. You can turn that off under You.',
+                  style: context.type.caption.copyWith(color: context.vc.inkFaint),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
           ],
         ),
       ),

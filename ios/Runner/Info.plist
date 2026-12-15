@@ -24,6 +24,23 @@
 		<string>Vaulty can bring in birthdays and renewals from your calendars, show your upcoming events, and keep a Vaulty calendar of your dates if you turn that on. Only titles and dates go into it; the details stay in Vaulty.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Vaulty lets you pick a photo to scan. Photos never leave your device.</string>
+		<!-- Google Analytics starts switched off. lib/services/analytics.dart turns it
+		     on once the person's choice is known. No advertising IDs, and Vaulty
+		     names its own screens. -->
+		<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+		<false/>
+		<key>FirebaseAutomaticScreenReportingEnabled</key>
+		<false/>
+		<key>GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED</key>
+		<false/>
+		<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE</key>
+		<false/>
+		<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA</key>
+		<false/>
+		<key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS</key>
+		<false/>
+		<key>GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED</key>
+		<false/>
 		<key>CFBundleName</key>
 		<string>vaulty</string>
 		<key>CFBundlePackageType</key>

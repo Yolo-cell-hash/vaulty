@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
 import '../screens/memory_detail_screen.dart';
+import '../services/analytics.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
@@ -30,7 +31,7 @@ String memorySemantics(Memory m) {
 String _capitalised(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
 void openMemory(BuildContext context, Memory m) {
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemoryDetailScreen(memoryId: m.id)));
+  Navigator.of(context).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: m.id)));
 }
 
 /// "Up next": an ink pass-style card with a big serif countdown.

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/memory_repository.dart';
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -27,6 +28,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
   Timer? _debounce;
+  Timer? _settled;
   List<String> _ids = [];
   bool _searching = false;
   bool _focused = false;
@@ -49,6 +51,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _settled?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -58,6 +61,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     setState(() {});
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 180), () => _run(q));
+    // One search per pause, not one per letter, and only how much it found.
+    _settled?.cancel();
+    if (MemoryRepository.searchTerms(q).isEmpty) return;
+    _settled = Timer(
+      const Duration(milliseconds: 1500),
+      () => Analytics.track(UsageEvent.searched(found: _ids.length)),
+    );
   }
 
   Future<void> _run(String q) async {
@@ -82,6 +92,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   void _usePrompt(String p) {
+    Analytics.track(UsageEvent.searchExampleUsed());
     _controller.text = p;
     _controller.selection = TextSelection.collapsed(offset: p.length);
     _onChanged(p);

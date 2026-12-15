@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/analytics.dart';
 import '../services/settings.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
@@ -12,6 +13,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/splash_intro.dart';
 import '../widgets/update_prompt.dart';
+import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
@@ -28,30 +30,35 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _tab = 0;
 
+  static const _screens = [AppScreen.vault, AppScreen.radar, AppScreen.search, AppScreen.you];
+
   /// One per tab, so the status-bar tap (iOS) and a second tap on the tab
   /// scroll only the page that's showing.
   final _scrolls = List.generate(4, (_) => ScrollController());
 
-  bool _updateChecked = false;
+  bool _settledIn = false;
 
   @override
   void initState() {
     super.initState();
+    Analytics.show(_screens[_tab]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(settingsProvider.notifier).change((s) => s.withStreakTick(DateTime.now()));
-      _checkForUpdateOnce();
+      _onceSettledIn();
     });
   }
 
-  /// Once per launch, after the intro and any unlock, so a store prompt never
-  /// sits on top of the lock screen. The check itself runs about once a day.
-  void _checkForUpdateOnce() {
-    if (_updateChecked || !mounted || !(Platform.isAndroid || Platform.isIOS)) return;
+  /// Once per launch, after the intro and any unlock, so nothing sits on top
+  /// of the lock screen. First the question about usage data, where it has to
+  /// be asked, then the update check, which itself runs about once a day.
+  void _onceSettledIn() {
+    if (_settledIn || !mounted || !(Platform.isAndroid || Platform.isIOS)) return;
     final locked = ref.read(settingsProvider).lockEnabled && !ref.read(unlockedProvider);
     if (!ref.read(splashDoneProvider) || locked) return;
-    _updateChecked = true;
-    Future<void>.delayed(const Duration(seconds: 2), () {
-      if (mounted) checkForUpdate(context, ref);
+    _settledIn = true;
+    Future<void>.delayed(const Duration(seconds: 2), () async {
+      if (mounted) await askAboutUsage(context, ref);
+      if (mounted) await checkForUpdate(context, ref);
     });
   }
 
@@ -74,12 +81,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
     HapticFeedback.selectionClick();
     setState(() => _tab = i);
+    Analytics.show(_screens[i]);
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(splashDoneProvider, (_, _) => _checkForUpdateOnce());
-    ref.listen(unlockedProvider, (_, _) => _checkForUpdateOnce());
+    ref.listen(splashDoneProvider, (_, _) => _onceSettledIn());
+    ref.listen(unlockedProvider, (_, _) => _onceSettledIn());
     final name = ref.watch(settingsProvider.select((s) => s.name.trim()));
     final tabs = [
       (

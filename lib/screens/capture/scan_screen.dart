@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/memory.dart';
+import '../../services/analytics.dart';
 import '../../services/attachment_store.dart';
 import '../../services/ocr_service.dart';
 import '../../services/smart_parser.dart';
@@ -18,9 +19,10 @@ import 'draft.dart';
 
 /// Runs on-device OCR on a captured photo, then opens the editor pre-filled.
 class ScanScreen extends ConsumerStatefulWidget {
-  const ScanScreen({super.key, required this.image});
+  const ScanScreen({super.key, required this.image, required this.source});
 
   final File image;
+  final CaptureSource source;
 
   @override
   ConsumerState<ScanScreen> createState() => _ScanScreenState();
@@ -60,17 +62,25 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       await _advance(3);
       final attachment = await AttachmentStore.importFile(widget.image);
       await _advance(4);
+      Analytics.track(
+        UsageEvent.scanFinished(
+          text.trim().isEmpty ? ScanResult.nothing : (parsed.expiry == null ? ScanResult.text : ScanResult.date),
+        ),
+      );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => MemoryEditorScreen(
+        screenRoute<void>(
+          AppScreen.editor,
+          (_) => MemoryEditorScreen(
             initial: memoryFromParsed(parsed, attachments: [attachment], known: known),
             isNew: true,
+            source: widget.source,
             notice: text.trim().isEmpty ? 'No text found in that photo. Add the details yourself.' : null,
           ),
         ),
       );
     } catch (e) {
+      Analytics.track(UsageEvent.scanFinished(ScanResult.failed));
       if (mounted) setState(() => _error = '$e');
     }
   }

@@ -27,6 +27,7 @@ class AppSettings {
     this.updateSkippedVersion = '',
     this.updateSkippedAt,
     this.appStoreId = '',
+    this.analytics,
   });
 
   final bool onboarded;
@@ -76,6 +77,10 @@ class AppSettings {
   /// The App Store's id for Vaulty, learned from the iOS update check.
   final String appStoreId;
 
+  /// Whether usage data may be sent. Null until the person has said: it's on
+  /// then, except where they're asked first (see `state/usage_state.dart`).
+  final bool? analytics;
+
   ReminderDefaults get reminders => ReminderDefaults(offsets: reminderOffsets, minutes: reminderMinutes);
 
   String get displayName => name.trim().isEmpty ? 'friend' : name.trim();
@@ -102,6 +107,7 @@ class AppSettings {
     String? updateSkippedVersion,
     DateTime? updateSkippedAt,
     String? appStoreId,
+    bool? analytics,
   }) => AppSettings(
     onboarded: onboarded ?? this.onboarded,
     name: name ?? this.name,
@@ -124,6 +130,7 @@ class AppSettings {
     updateSkippedVersion: updateSkippedVersion ?? this.updateSkippedVersion,
     updateSkippedAt: updateSkippedAt ?? this.updateSkippedAt,
     appStoreId: appStoreId ?? this.appStoreId,
+    analytics: analytics ?? this.analytics,
   );
 
   static Future<AppSettings> load() async {
@@ -150,6 +157,11 @@ class AppSettings {
       updateSkippedVersion: all['pref_update_skipped'] ?? '',
       updateSkippedAt: DateTime.tryParse(all['pref_update_skipped_at'] ?? ''),
       appStoreId: all['pref_app_store_id'] ?? '',
+      analytics: switch (all['pref_analytics']) {
+        '1' => true,
+        '0' => false,
+        _ => null,
+      },
     );
   }
 
@@ -175,6 +187,11 @@ class AppSettings {
     await SecureKeys.write('pref_update_skipped', updateSkippedVersion);
     await SecureKeys.write('pref_update_skipped_at', updateSkippedAt?.toIso8601String() ?? '');
     await SecureKeys.write('pref_app_store_id', appStoreId);
+    await SecureKeys.write('pref_analytics', switch (analytics) {
+      true => '1',
+      false => '0',
+      null => '',
+    });
   }
 
   static List<int>? _offsets(String? raw) {

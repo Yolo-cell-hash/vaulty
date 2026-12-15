@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/analytics.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
@@ -26,11 +27,19 @@ abstract final class Haptics {
 /// A bottom sheet for a short task. On iOS it takes the system grabber and
 /// dim (see [AppTheme]) and is presented from the root, so one opened inside
 /// a flow sheet covers the screen like a native stacked sheet.
-Future<T?> showVSheet<T>(BuildContext context, WidgetBuilder builder, {bool isScrollControlled = false}) {
+///
+/// One that counts as a [screen] of its own is reported as it opens.
+Future<T?> showVSheet<T>(
+  BuildContext context,
+  WidgetBuilder builder, {
+  bool isScrollControlled = false,
+  AppScreen? screen,
+}) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: isScrollControlled,
     useRootNavigator: context.isCupertino,
+    routeSettings: RouteSettings(name: screen?.name),
     builder: builder,
   );
 }

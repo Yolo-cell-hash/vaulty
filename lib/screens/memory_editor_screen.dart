@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/ocr_service.dart';
 import '../services/review_service.dart';
@@ -36,11 +37,20 @@ class _MetaRow {
 }
 
 class MemoryEditorScreen extends ConsumerStatefulWidget {
-  const MemoryEditorScreen({super.key, required this.initial, this.isNew = false, this.notice});
+  const MemoryEditorScreen({
+    super.key,
+    required this.initial,
+    this.isNew = false,
+    this.notice,
+    this.source = CaptureSource.typed,
+  });
 
   final Memory initial;
   final bool isNew;
   final String? notice;
+
+  /// Where a new item came from.
+  final CaptureSource source;
 
   @override
   ConsumerState<MemoryEditorScreen> createState() => _MemoryEditorScreenState();
@@ -100,6 +110,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       destructive: true,
     );
     if (ok) {
+      Analytics.track(UsageEvent.editDiscarded(isNew: widget.isNew));
       for (final a in _created) {
         await AttachmentStore.remove(a);
       }
@@ -191,6 +202,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       tags: _tags,
     );
     await ref.read(vaultProvider.notifier).save(memory);
+    Analytics.track(widget.isNew ? UsageEvent.itemAdded(memory, widget.source) : UsageEvent.itemEdited(memory));
     for (final a in _created.where((a) => !_attachments.contains(a))) {
       await AttachmentStore.remove(a);
     }

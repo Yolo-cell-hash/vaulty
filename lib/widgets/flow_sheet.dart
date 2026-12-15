@@ -1,6 +1,6 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 
+import '../services/analytics.dart';
 import '../theme/app_theme.dart';
 
 /// Opens a self-contained task (capture, scan, edit).
@@ -12,13 +12,14 @@ import '../theme/app_theme.dart';
 ///
 /// Leave a flow with [closeFlow], never `Navigator.pop`, so the whole sheet
 /// closes on iOS and not just the current step.
-Future<T?> presentFlow<T>(BuildContext context, WidgetBuilder page) {
-  if (!context.isCupertino) return Navigator.of(context).push<T>(MaterialPageRoute(builder: page));
+Future<T?> presentFlow<T>(BuildContext context, AppScreen screen, WidgetBuilder page) {
+  if (!context.isCupertino) return Navigator.of(context).push<T>(screenRoute(screen, page));
   final locked = ValueNotifier(false);
   return Navigator.of(context, rootNavigator: true).push<T>(
     _FlowSheetRoute<T>(
       locked: locked,
-      scrollableBuilder: (context, scroll) => _FlowNavigator(page: page, locked: locked, scroll: scroll),
+      scrollableBuilder: (context, scroll) =>
+          _FlowNavigator(screen: screen, page: page, locked: locked, scroll: scroll),
     ),
   );
 }
@@ -94,8 +95,9 @@ class _FlowScope extends InheritedWidget {
 }
 
 class _FlowNavigator extends StatefulWidget {
-  const _FlowNavigator({required this.page, required this.locked, required this.scroll});
+  const _FlowNavigator({required this.screen, required this.page, required this.locked, required this.scroll});
 
+  final AppScreen screen;
   final WidgetBuilder page;
   final ValueNotifier<bool> locked;
 
@@ -112,6 +114,8 @@ class _FlowNavigatorState extends State<_FlowNavigator> {
   /// scroll-linked pull would otherwise dismiss it anyway.
   final _detached = ScrollController();
 
+  final _screens = ScreenObserver();
+
   @override
   void dispose() {
     _detached.dispose();
@@ -124,13 +128,15 @@ class _FlowNavigatorState extends State<_FlowNavigator> {
       route: ModalRoute.of(context)!,
       locked: widget.locked,
       child: Navigator(
+        observers: [_screens],
         onGenerateInitialRoutes: (_, _) => [
-          MaterialPageRoute<void>(
+          screenRoute<void>(
+            widget.screen,
             // Only the first page links its list to the sheet. A step that
             // replaces it keeps its own controller (two lists on the sheet's
             // controller would fight over the drag), and is dismissed from
             // its bar instead.
-            builder: (context) => ValueListenableBuilder<bool>(
+            (context) => ValueListenableBuilder<bool>(
               valueListenable: widget.locked,
               builder: (context, locked, child) =>
                   PrimaryScrollController(controller: locked ? _detached : widget.scroll, child: child!),

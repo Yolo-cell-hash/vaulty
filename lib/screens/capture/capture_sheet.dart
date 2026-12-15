@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/memory.dart';
+import '../../services/analytics.dart';
 import '../../services/ocr_service.dart';
 import '../../services/personalization.dart';
 import '../../services/settings.dart';
@@ -17,7 +18,7 @@ import 'quick_capture_screen.dart';
 import 'scan_screen.dart';
 
 Future<void> showCaptureSheet(BuildContext context) {
-  return showVSheet<void>(context, (_) => const _CaptureSheet(), isScrollControlled: true);
+  return showVSheet<void>(context, (_) => const _CaptureSheet(), isScrollControlled: true, screen: AppScreen.capture);
 }
 
 class _CaptureSheet extends ConsumerWidget {
@@ -30,18 +31,20 @@ class _CaptureSheet extends ConsumerWidget {
     final nav = Navigator.of(context);
 
     // Close this sheet, then open the task from the page underneath it.
-    void open(WidgetBuilder page) {
+    void open(AppScreen screen, WidgetBuilder page) {
       nav.pop();
-      presentFlow<void>(nav.context, page);
+      presentFlow<void>(nav.context, screen, page);
     }
 
     Future<void> scan(ImageSource source) async {
+      final from = source == ImageSource.camera ? CaptureSource.camera : CaptureSource.photos;
+      Analytics.track(UsageEvent.captureStarted(from));
       final file = await OcrService.pickImage(source);
       if (file == null) {
         nav.pop();
         return;
       }
-      open((_) => ScanScreen(image: file));
+      open(AppScreen.scan, (_) => ScanScreen(image: file, source: from));
     }
 
     return SafeArea(
@@ -60,7 +63,10 @@ class _CaptureSheet extends ConsumerWidget {
                   title: 'Type it',
                   subtitle: 'Say it naturally. Dates and details get picked up.',
                   glyph: G.pen,
-                  onTap: () => open((_) => const QuickCaptureScreen()),
+                  onTap: () {
+                    Analytics.track(UsageEvent.captureStarted(CaptureSource.typed));
+                    open(AppScreen.quickCapture, (_) => const QuickCaptureScreen());
+                  },
                 ),
                 ListRow(
                   title: 'Scan a document',
@@ -87,18 +93,23 @@ class _CaptureSheet extends ConsumerWidget {
                   VChip(
                     label: t.label,
                     icon: t.recurrence == Recurrence.yearly ? G.cake : t.category.glyph,
-                    onTap: () => open(
-                      (_) => MemoryEditorScreen(
-                        initial: blankMemory(
-                          title: t.label,
-                          category: t.category,
-                          keys: t.keys,
-                          sensitive: t.sensitive,
-                          recurrence: t.recurrence,
+                    onTap: () {
+                      Analytics.track(UsageEvent.captureStarted(CaptureSource.template, template: t.kind));
+                      open(
+                        AppScreen.editor,
+                        (_) => MemoryEditorScreen(
+                          initial: blankMemory(
+                            title: t.label,
+                            category: t.category,
+                            keys: t.keys,
+                            sensitive: t.sensitive,
+                            recurrence: t.recurrence,
+                          ),
+                          isNew: true,
+                          source: CaptureSource.template,
                         ),
-                        isNew: true,
-                      ),
-                    ),
+                      );
+                    },
                   ),
               ],
             ),

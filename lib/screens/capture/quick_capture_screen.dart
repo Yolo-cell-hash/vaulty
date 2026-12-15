@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/memory.dart';
+import '../../services/analytics.dart';
 import '../../services/review_service.dart';
 import '../../services/settings.dart';
 import '../../services/smart_parser.dart';
@@ -17,12 +18,19 @@ import '../memory_editor_screen.dart';
 import 'draft.dart';
 
 class QuickCaptureScreen extends ConsumerStatefulWidget {
-  const QuickCaptureScreen({super.key, this.initialText = '', this.cursorAtStart = false});
+  const QuickCaptureScreen({
+    super.key,
+    this.initialText = '',
+    this.cursorAtStart = false,
+    this.source = CaptureSource.typed,
+  });
 
   final String initialText;
 
   /// Put the caret before the prefilled text (used for "#tag" prefills).
   final bool cursorAtStart;
+
+  final CaptureSource source;
 
   @override
   ConsumerState<QuickCaptureScreen> createState() => _QuickCaptureScreenState();
@@ -57,7 +65,9 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   Future<void> _save() async {
     if (_parsed.isEmpty || _saving) return;
     setState(() => _saving = true);
-    await ref.read(vaultProvider.notifier).save(memoryFromParsed(_parsed, known: _known));
+    final memory = memoryFromParsed(_parsed, known: _known);
+    await ref.read(vaultProvider.notifier).save(memory);
+    Analytics.track(UsageEvent.itemAdded(memory, widget.source));
     if (!mounted) return;
     Haptics.success();
     final toast = toaster(context);
@@ -68,8 +78,13 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
 
   void _fineTune() {
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => MemoryEditorScreen(initial: memoryFromParsed(_parsed, known: _known), isNew: true),
+      screenRoute<void>(
+        AppScreen.editor,
+        (_) => MemoryEditorScreen(
+          initial: memoryFromParsed(_parsed, known: _known),
+          isNew: true,
+          source: widget.source,
+        ),
       ),
     );
   }

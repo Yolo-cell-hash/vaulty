@@ -1,10 +1,10 @@
 # Vaulty
 
-Your 100% offline external brain & expiry engine. Built with Flutter for iOS and Android.
+Your private external brain & expiry engine. Built with Flutter for iOS and Android.
 
 Vaulty stores the little facts you keep forgetting (shoe sizes, paint colors, Wi‑Fi codes) and the
-things that expire (passports, insurance, subscriptions). It warns you before they lapse, and nothing ever
-leaves the phone.
+things that expire (passports, insurance, subscriptions). It warns you before they lapse, and what
+you save never leaves the phone.
 
 ## Features
 
@@ -44,12 +44,13 @@ leaves the phone.
   app says so before turning it on if that's iCloud or another account. *Show events on the Radar* lists the next
   7 days from every calendar on the phone, read fresh each time and never saved. Tapping one opens it in the phone's
   own calendar screen.
-- **Updates**: Android uses Google Play's in-app updates (through the Play Store, so no `INTERNET` permission).
-  iOS asks the App Store lookup and offers the listing. Both run about once a day after unlock, and on demand
+- **Updates**: Android uses Google Play's in-app updates, through the Play Store. iOS asks the App Store lookup and offers the listing. Both run about once a day after unlock, and on demand
   under You → Check for updates.
 - **Ratings**: the system's own prompt after a save, a renewal or a backup, once the app is 4 days old with 5
   memories, at most every 4 months. *Rate Vaulty* under You goes straight to the store's review page. Fill in
   `appStoreId` in `lib/services/review_service.dart` once the app has an App Store record.
+- **Usage data**: which screens and features get used, sent to Google Analytics and never with anything from the vault.
+  People in Europe are asked first, and everyone has a switch under You. See [ANALYTICS.md](ANALYTICS.md).
 - A privacy cover hides the vault in the app switcher, and the app auto-locks after 20 seconds in the
   background.
 
@@ -85,7 +86,7 @@ flutter pub get
 flutter run
 ```
 
-- **Android**: minSdk 24; targetSdk is Flutter's default (36 on 3.44). Release builds declare no `INTERNET` permission. R8 keep rules are in
+- **Android**: minSdk 24; targetSdk is Flutter's default (36 on 3.44). R8 keep rules are in
   `android/app/proguard-rules.pro`. Phones run in portrait. Tablets, foldables and ChromeOS rotate and resize, and
   content keeps to a centred 600dp column (see [DESIGN.md](DESIGN.md)).
 - **iOS**: iPhone only, portrait. iPads run it in iPhone compatibility mode (see [DESIGN.md](DESIGN.md)).
@@ -143,6 +144,8 @@ and the home screen card.
 memories, and which events the Radar shows. The calendar reads and writes are native (`CalendarBridge.kt`,
 `CalendarBridge.swift`), so check them on a device.
 `test/store_test.dart` covers version comparison and the update and rating timing rules.
+`test/analytics_test.dart` covers usage data: nothing from the vault gets in, nothing is sent without permission, who is
+asked first, and which screens are reported.
 
 ## Database upgrades
 
@@ -164,6 +167,7 @@ memories, and which events the Radar shows. The calendar reads and writes are na
 
 - [PRIVACY.md](PRIVACY.md) is the public privacy policy. [STORE_PRIVACY.md](STORE_PRIVACY.md) has the App Store
   privacy label and Play Data safety answers, including how the ML Kit telemetry is handled on each platform.
+  [ANALYTICS.md](ANALYTICS.md) lists what usage data is sent and how to add to it.
 - `ios/Runner/PrivacyInfo.xcprivacy` is the app's privacy manifest.
 - On Android the vault is excluded from cloud backup and device transfer
   (`res/xml/data_extraction_rules.xml`).

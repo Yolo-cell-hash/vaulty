@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
 import 'common.dart';
@@ -49,7 +50,12 @@ RenewOption suggestedRenewal(Memory m) {
 
 /// "Renewed it!": pick the new expiry with one tap. Returns the new date.
 Future<DateTime?> showRenewSheet(BuildContext context, Memory memory) {
-  return showVSheet<DateTime>(context, (_) => _RenewSheet(memory: memory), isScrollControlled: true);
+  return showVSheet<DateTime>(
+    context,
+    (_) => _RenewSheet(memory: memory),
+    isScrollControlled: true,
+    screen: AppScreen.renew,
+  );
 }
 
 class _RenewSheet extends StatefulWidget {

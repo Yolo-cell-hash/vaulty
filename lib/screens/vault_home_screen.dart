@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
+import '../services/analytics.dart';
 import '../services/backup_reminder.dart';
 import '../services/personalization.dart';
 import '../services/settings.dart';
@@ -290,7 +291,8 @@ class _BackupCard extends ConsumerWidget {
                 icon: G.upload,
                 height: 44,
                 expand: false,
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
+                onPressed: () =>
+                    Navigator.of(context).push(screenRoute<void>(AppScreen.backup, (_) => const BackupScreen())),
               ),
               VButton(
                 label: 'Later',
@@ -379,7 +381,14 @@ class _EmptyVault extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Pressable(
-                onTap: () => presentFlow<void>(context, (_) => QuickCaptureScreen(initialText: e)),
+                onTap: () {
+                  Analytics.track(UsageEvent.captureStarted(CaptureSource.example));
+                  presentFlow<void>(
+                    context,
+                    AppScreen.quickCapture,
+                    (_) => QuickCaptureScreen(initialText: e, source: CaptureSource.example),
+                  );
+                },
                 child: Row(
                   children: [
                     VIcon(G.arrowUpRight, size: 15, color: context.vc.inkFaint),

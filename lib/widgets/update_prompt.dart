@@ -7,6 +7,7 @@ import 'package:in_app_update/in_app_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/analytics.dart';
 import '../services/settings.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
@@ -18,8 +19,7 @@ import 'mascot.dart';
 /// Looks for a newer version and offers it.
 ///
 /// Android goes through Google Play's in-app updates, which the Play Store
-/// runs, so the app itself still never touches the network. iOS asks the App
-/// Store's lookup and sends people to the listing.
+/// runs. iOS asks the App Store's lookup and sends people to the listing.
 ///
 /// On launch this runs about once a day and respects "Later". From the You
 /// tab ([manual]) it always runs and says when there's nothing new.
@@ -128,7 +128,12 @@ Future<void> _viaAppStore(
     return;
   }
   if (!context.mounted) return;
-  final update = await showVSheet<bool>(context, (_) => _UpdateSheet(release: release!), isScrollControlled: true);
+  final update = await showVSheet<bool>(
+    context,
+    (_) => _UpdateSheet(release: release!),
+    isScrollControlled: true,
+    screen: AppScreen.update,
+  );
   if (update == true) {
     await launchUrl(release.url, mode: LaunchMode.externalApplication);
   } else {
