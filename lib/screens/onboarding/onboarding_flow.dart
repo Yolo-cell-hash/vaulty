@@ -207,7 +207,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               style: context.type.bodySoft,
             ),
             const SizedBox(height: 26),
-            const FeatureLine(glyph: G.shield, text: 'Encrypted, and it never leaves this phone'),
+            const FeatureLine(glyph: G.shield, text: 'Encrypted on this phone'),
             const FeatureLine(glyph: G.sparkle, text: 'Understands plain English'),
             const FeatureLine(glyph: G.bell, text: 'Reminds you before things lapse'),
             const Spacer(),

@@ -3,15 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
+import '../services/calendar_service.dart';
 import '../services/review_service.dart';
+import '../state/calendar_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/calendar_events.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/renew_sheet.dart';
 import '../widgets/swipe_actions.dart';
+import 'capture/draft.dart';
 
 class RadarScreen extends ConsumerWidget {
   const RadarScreen({super.key});
@@ -20,6 +24,11 @@ class RadarScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final radar = ref.watch(radarProvider);
+    // Dates brought in with Import are already here, counting down.
+    final events = [
+      for (final e in ref.watch(upcomingEventsProvider).value ?? const <CalendarOccurrence>[])
+        if (!alreadyInVault(memoryFromEvent(e), radar)) e,
+    ];
     final groups = <(String, List<Memory>)>[
       ('Overdue', radar.where((m) => m.daysLeft! < 0).toList()),
       ('Next 2 weeks', radar.where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 14).toList()),
@@ -56,7 +65,7 @@ class RadarScreen extends ConsumerWidget {
             ),
           ),
         ),
-        if (radar.isEmpty)
+        if (radar.isEmpty && events.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
@@ -67,7 +76,17 @@ class RadarScreen extends ConsumerWidget {
             ),
           )
         else
-          for (final (title, items) in groups)
+          for (final (i, (title, items)) in groups.indexed) ...[
+            // After what's overdue or close, before what can wait.
+            if (i == 2 && events.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(Space.page, 30, Space.page, 10),
+                  child: Eyebrow('In your calendar  ·  next ${CalendarService.lookAhead} days'),
+                ),
+              ),
+              SliverToBoxAdapter(child: CalendarEventList(events: events)),
+            ],
             if (items.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
@@ -82,6 +101,7 @@ class RadarScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          ],
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Space.page, 18, Space.page, 0),

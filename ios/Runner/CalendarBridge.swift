@@ -1,15 +1,19 @@
 import EventKit
+import EventKitUI
 import Flutter
 import UIKit
 
 /// The phone's calendars for lib/services/calendar_service.dart: reads events to
-/// import, and keeps Vaulty's own calendar in step with dated items.
+/// import or show on the Radar, and keeps Vaulty's own calendar in step with dated items.
 ///
 /// Vaulty's calendar goes where the user's new events go. That's "On My
 /// iPhone" when iCloud Calendars is off; otherwise it syncs with that account,
 /// and the app says so before turning sync on.
 final class CalendarBridge: NSObject, FlutterPlugin {
   private let store = EKEventStore()
+
+  /// Answers `openEvent` once the event's screen closes.
+  private var closed: FlutterResult?
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "vaulty/calendar", binaryMessenger: registrar.messenger())
@@ -48,10 +52,13 @@ final class CalendarBridge: NSObject, FlutterPlugin {
         let from = Date(timeIntervalSince1970: (args["from"] as? Double ?? 0) / 1000)
         let to = Date(timeIntervalSince1970: (args["to"] as? Double ?? 0) / 1000)
         let exclude = args["exclude"] as? String
+        let occurrences = args["occurrences"] as? Bool ?? false
         DispatchQueue.global(qos: .userInitiated).async {
-          let found = self.events(from: from, to: to, excluding: exclude)
+          let found = self.events(from: from, to: to, excluding: exclude, occurrences: occurrences)
           DispatchQueue.main.async { result(found) }
         }
+      case "openEvent":
+        openEvent(args, result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -129,6 +136,8 @@ final class CalendarBridge: NSObject, FlutterPlugin {
     event.startDate = start
     event.endDate = start
     event.alarms = nil
+    // Like Vaulty, iOS moves a repeat to the month's last day when the month is
+    // too short, so plain rules do. Android needs more: see CalendarBridge.kt.
     switch args["recurrence"] as? String {
     case "YEARLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)]
     case "MONTHLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: nil)]
@@ -140,10 +149,12 @@ final class CalendarBridge: NSObject, FlutterPlugin {
     return id
   }
 
-  // MARK: Import
+  // MARK: Reading
 
   /// Occurrences between [from] and [to] in other calendars, one per event.
-  private func events(from: Date, to: Date, excluding exclude: String?) -> [[String: String]] {
+  /// With [occurrences], every one of them, less cancelled and declined events
+  /// and any Vaulty wrote from another phone or an earlier install.
+  private func events(from: Date, to: Date, excluding exclude: String?, occurrences: Bool) -> [[String: Any]] {
     let calendars = store.calendars(for: .event).filter { $0.calendarIdentifier != exclude }
     if calendars.isEmpty { return [] }
     let day = DateFormatter()
@@ -151,12 +162,22 @@ final class CalendarBridge: NSObject, FlutterPlugin {
     day.locale = Locale(identifier: "en_US_POSIX")
     day.timeZone = .current
     day.dateFormat = "yyyy-MM-dd"
+    let clock = DateFormatter()
+    clock.calendar = day.calendar
+    clock.locale = day.locale
+    clock.timeZone = .current
+    clock.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
     var seen = Set<String>()
     let predicate = store.predicateForEvents(withStart: from, end: to, calendars: calendars)
     return store.events(matching: predicate)
       .sorted { $0.startDate < $1.startDate }
       .compactMap { event in
-        guard let id = event.eventIdentifier, seen.insert(id).inserted else { return nil }
+        guard let id = event.eventIdentifier else { return nil }
+        if occurrences {
+          if event.status == .canceled || declined(event) || isOurs(event) { return nil }
+        } else if !seen.insert(id).inserted {
+          return nil
+        }
         return [
           "id": id,
           "title": event.title ?? "",
@@ -164,8 +185,58 @@ final class CalendarBridge: NSObject, FlutterPlugin {
           "calendar": event.calendar?.title ?? "",
           "kind": kind(event.calendar),
           "recurrence": cadence(event),
+          "allDay": event.isAllDay,
+          "start": clock.string(from: event.startDate),
+          "end": clock.string(from: event.endDate),
+          "startMillis": millis(event.startDate),
+          "endMillis": millis(event.endDate),
+          "location": event.location ?? "",
         ]
       }
+  }
+
+  private func millis(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 1000).rounded()) }
+
+  private func declined(_ event: EKEvent) -> Bool {
+    event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false
+  }
+
+  private func isOurs(_ event: EKEvent) -> Bool { event.notes?.hasPrefix("Added by Vaulty.") ?? false }
+
+  /// Shows one occurrence in the system's event screen. Answers false if it's
+  /// gone, or true once that screen closes, since it may have been edited.
+  private func openEvent(_ args: [String: Any], _ result: @escaping FlutterResult) {
+    let start = args["start"] as? Int ?? 0
+    let from = Date(timeIntervalSince1970: Double(start) / 1000)
+    let to = max(Date(timeIntervalSince1970: (args["end"] as? Double ?? 0) / 1000), from.addingTimeInterval(1))
+    // An identifier alone finds a repeating event's first occurrence.
+    let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
+      .first { $0.eventIdentifier == args["id"] as? String && millis($0.startDate) == start }
+    guard closed == nil, let found, var top = rootViewController() else { return result(false) }
+    while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+
+    let viewer = EKEventViewController()
+    viewer.event = found
+    viewer.allowsEditing = true
+    viewer.delegate = self
+    let sheet = UINavigationController(rootViewController: viewer)
+    sheet.modalPresentationStyle = .pageSheet
+    sheet.presentationController?.delegate = self
+    closed = result
+    top.present(sheet, animated: true)
+  }
+
+  private func rootViewController() -> UIViewController? {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+      .first(where: \.isKeyWindow)?.rootViewController
+  }
+
+  private func finishOpen() {
+    let reply = closed
+    closed = nil
+    reply?(true)
   }
 
   /// Contact birthdays, and subscribed calendars (public holidays, sports
@@ -186,6 +257,17 @@ final class CalendarBridge: NSObject, FlutterPlugin {
     case .monthly: return "MONTHLY"
     default: return "NONE"
     }
+  }
+}
+
+extension CalendarBridge: EKEventViewDelegate, UIAdaptivePresentationControllerDelegate {
+  func eventViewController(_ controller: EKEventViewController, didCompleteWith action: EKEventViewAction) {
+    controller.dismiss(animated: true) { self.finishOpen() }
+  }
+
+  /// Swiped down rather than closed with Done.
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    finishOpen()
   }
 }
 

@@ -20,6 +20,7 @@ class AppSettings {
     this.backupSnoozedUntil,
     this.calendarSync = false,
     this.calendarId = '',
+    this.showCalendarEvents = false,
     this.firstOpened,
     this.reviewAskedAt,
     this.updateCheckedAt,
@@ -56,6 +57,9 @@ class AppSettings {
   /// That calendar's id on this phone (empty until it's been made).
   final String calendarId;
 
+  /// Whether the Radar lists what's coming up in the phone's calendars.
+  final bool showCalendarEvents;
+
   /// The first day the vault was opened, for the review prompt's timing.
   final DateTime? firstOpened;
 
@@ -91,6 +95,7 @@ class AppSettings {
     DateTime? backupSnoozedUntil,
     bool? calendarSync,
     String? calendarId,
+    bool? showCalendarEvents,
     DateTime? firstOpened,
     DateTime? reviewAskedAt,
     DateTime? updateCheckedAt,
@@ -112,6 +117,7 @@ class AppSettings {
     backupSnoozedUntil: backupSnoozedUntil ?? this.backupSnoozedUntil,
     calendarSync: calendarSync ?? this.calendarSync,
     calendarId: calendarId ?? this.calendarId,
+    showCalendarEvents: showCalendarEvents ?? this.showCalendarEvents,
     firstOpened: firstOpened ?? this.firstOpened,
     reviewAskedAt: reviewAskedAt ?? this.reviewAskedAt,
     updateCheckedAt: updateCheckedAt ?? this.updateCheckedAt,
@@ -137,6 +143,7 @@ class AppSettings {
       backupSnoozedUntil: DateTime.tryParse(all['pref_backup_snooze'] ?? ''),
       calendarSync: all['pref_calendar_sync'] == '1',
       calendarId: all['pref_calendar_id'] ?? '',
+      showCalendarEvents: all['pref_calendar_events'] == '1',
       firstOpened: DateTime.tryParse(all['pref_first_opened'] ?? ''),
       reviewAskedAt: DateTime.tryParse(all['pref_review_asked'] ?? ''),
       updateCheckedAt: DateTime.tryParse(all['pref_update_checked'] ?? ''),
@@ -161,6 +168,7 @@ class AppSettings {
     await SecureKeys.write('pref_backup_snooze', backupSnoozedUntil?.toIso8601String() ?? '');
     await SecureKeys.write('pref_calendar_sync', calendarSync ? '1' : '0');
     await SecureKeys.write('pref_calendar_id', calendarId);
+    await SecureKeys.write('pref_calendar_events', showCalendarEvents ? '1' : '0');
     await SecureKeys.write('pref_first_opened', firstOpened?.toIso8601String() ?? '');
     await SecureKeys.write('pref_review_asked', reviewAskedAt?.toIso8601String() ?? '');
     await SecureKeys.write('pref_update_checked', updateCheckedAt?.toIso8601String() ?? '');

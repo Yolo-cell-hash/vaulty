@@ -104,6 +104,9 @@ next to its neighbours to check its weight.
 Memory UI lives in `lib/widgets/memory_cards.dart`: `HeroCard`, `DateBlock`, `MemoryRow`, `MemoryList`,
 `FactCard` and `MemoryGrid`.
 
+Events from the phone's calendar use `CalendarEventList` (`lib/widgets/calendar_events.dart`). They share the memory
+row's shape but stay neutral ink with a plain "Today" or weekday, since only the vault's own dates count down.
+
 ## iOS and Android
 
 The brand layer is the same on both: type, colour, glyphs, Vo, the capsule nav, pill buttons and hairline

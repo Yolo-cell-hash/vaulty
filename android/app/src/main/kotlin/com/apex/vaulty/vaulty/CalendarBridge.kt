@@ -2,6 +2,7 @@ package com.apex.vaulty.vaulty
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
+import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
@@ -26,7 +28,7 @@ import java.util.concurrent.Executors
 
 /**
  * The phone's calendars for lib/services/calendar_service.dart: reads events to
- * import, and keeps Vaulty's own calendar in step with dated items.
+ * import or show on the Radar, and keeps Vaulty's own calendar in step with dated items.
  *
  * Vaulty's calendar belongs to a local account, so the calendar provider keeps
  * it on this phone and no sync adapter ever uploads it.
@@ -67,8 +69,13 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
                 null
             }
             "events" -> background(result) {
-                events(call.argument<Number>("from")!!.toLong(), call.argument<Number>("to")!!.toLong())
+                events(
+                    call.argument<Number>("from")!!.toLong(),
+                    call.argument<Number>("to")!!.toLong(),
+                    occurrences = call.argument<Boolean>("occurrences") == true,
+                )
             }
+            "openEvent" -> result.success(openEvent(call))
             else -> result.notImplemented()
         }
     }
@@ -150,11 +157,7 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
             clear()
             set(call.argument<Int>("year")!!, call.argument<Int>("month")!! - 1, call.argument<Int>("day")!!)
         }.timeInMillis
-        val rule = when (call.argument<String>("recurrence")) {
-            "YEARLY" -> "FREQ=YEARLY"
-            "MONTHLY" -> "FREQ=MONTHLY"
-            else -> null
-        }
+        val rule = rule(call.argument<String>("recurrence"), call.argument<Int>("month")!!, call.argument<Int>("day")!!)
         val values = ContentValues().apply {
             put(Events.CALENDAR_ID, call.argument<String>("calendarId")!!.toLong())
             put(Events.TITLE, call.argument<String>("title"))
@@ -185,10 +188,37 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
         return ContentUris.parseId(uri).toString()
     }
 
-    // ------------------------------------------------------------- import --
+    /**
+     * Android skips months that lack the day; Vaulty (and iOS) move those to
+     * the month's last day, so late days need a rule that says so.
+     *
+     * The usual `BYMONTHDAY=28,29,30;BYSETPOS=-1` puts an event on all three
+     * days here: Android only reads BYSETPOS next to BYDAY, and counts it over
+     * the whole month where the standard counts it over the listed days. Naming
+     * every weekday and both positions gives the same single day either way.
+     *
+     * 29 February repeats every 12 months because Android skips ordinary years
+     * for `FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1`.
+     */
+    private fun rule(recurrence: String?, month: Int, day: Int): String? = when (recurrence) {
+        "YEARLY" -> if (month == 2 && day == 29) "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=-1" else "FREQ=YEARLY"
+        "MONTHLY" -> when (day) {
+            31 -> "FREQ=MONTHLY;BYMONTHDAY=-1"
+            29, 30 -> "FREQ=MONTHLY;BYDAY=SU,MO,TU,WE,TH,FR,SA;" +
+                "BYMONTHDAY=${(28..day).joinToString(",")};BYSETPOS=$day,-1"
+            else -> "FREQ=MONTHLY"
+        }
+        else -> null
+    }
 
-    /** Occurrences between [from] and [to] in other calendars, one per event. */
-    private fun events(from: Long, to: Long): List<Map<String, String>> {
+    // ------------------------------------------------------------- reading --
+
+    /**
+     * Occurrences between [from] and [to] in other calendars, one per event.
+     * With [occurrences], every one of them, less what the user wouldn't see in
+     * their calendar app: hidden calendars, cancelled and declined events.
+     */
+    private fun events(from: Long, to: Long, occurrences: Boolean): List<Map<String, Any>> {
         val own = ownCalendarIds().toSet()
         val uri = Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, from)
@@ -204,18 +234,29 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
             Instances.RRULE,
             Instances.OWNER_ACCOUNT,
             Instances.CALENDAR_ACCESS_LEVEL,
+            Instances.END,
+            Instances.EVENT_LOCATION,
         )
         // All-day events sit at UTC midnight; timed ones belong to the local day.
         fun format(zone: TimeZone) = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
         val utcDay = format(TimeZone.getTimeZone("UTC"))
         val localDay = format(TimeZone.getDefault())
+        fun time(zone: TimeZone) = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = zone }
+        val utcTime = time(TimeZone.getTimeZone("UTC"))
+        val localTime = time(TimeZone.getDefault())
         val seen = HashSet<Long>()
-        val out = ArrayList<Map<String, String>>()
-        resolver.query(uri, projection, null, null, "${Instances.BEGIN} ASC")?.use { c ->
+        val out = ArrayList<Map<String, Any>>()
+        // Status and reply are null for most events, which SQL's <> would drop.
+        val selection = if (!occurrences) null else
+            "${Instances.VISIBLE} = 1" +
+                " AND IFNULL(${Instances.STATUS}, -1) <> ${Events.STATUS_CANCELED}" +
+                " AND IFNULL(${Instances.SELF_ATTENDEE_STATUS}, -1) <> ${Attendees.ATTENDEE_STATUS_DECLINED}"
+        resolver.query(uri, projection, selection, null, "${Instances.BEGIN} ASC")?.use { c ->
             while (c.moveToNext()) {
                 val eventId = c.getLong(0)
-                if (c.getLong(4) in own || !seen.add(eventId)) continue
+                if (c.getLong(4) in own || (!seen.add(eventId) && !occurrences)) continue
                 val allDay = c.getInt(3) == 1
+                val clock = if (allDay) utcTime else localTime
                 out.add(
                     mapOf(
                         "id" to eventId.toString(),
@@ -224,11 +265,31 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
                         "calendar" to (c.getString(5) ?: ""),
                         "kind" to kind(c.getString(7), c.getInt(8)),
                         "recurrence" to cadence(c.getString(6)),
+                        "allDay" to allDay,
+                        "start" to clock.format(c.getLong(2)),
+                        "end" to clock.format(c.getLong(9)),
+                        "startMillis" to c.getLong(2),
+                        "endMillis" to c.getLong(9),
+                        "location" to (c.getString(10) ?: ""),
                     ),
                 )
             }
         }
         return out
+    }
+
+    /** Shows one occurrence in the calendar app. False if there isn't one. */
+    private fun openEvent(call: MethodCall): Boolean {
+        val id = call.argument<String>("id")?.toLongOrNull() ?: return false
+        val view = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(Events.CONTENT_URI, id))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, call.argument<Number>("start")!!.toLong())
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, call.argument<Number>("end")!!.toLong())
+        return try {
+            activity.startActivity(view)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     /**

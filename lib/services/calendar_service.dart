@@ -30,8 +30,18 @@ class CalendarEntry {
   final DateTime date;
   final Recurrence recurrence;
 
-  /// Changes whenever the event needs rewriting.
-  String get fingerprint => '$title|${date.year}-${date.month}-${date.day}|${recurrence.dbValue}';
+  /// Repeats on a day some months lack, which Vaulty moves to the month's last
+  /// day. Android needs a rule of its own for that (`rule` in CalendarBridge.kt).
+  bool get fallsBackToMonthEnd => switch (recurrence) {
+    Recurrence.monthly => date.day > 28,
+    Recurrence.yearly => date.month == DateTime.february && date.day == 29,
+    Recurrence.none => false,
+  };
+
+  /// Changes whenever the event needs rewriting. The suffix rewrites events
+  /// from versions whose repeats skipped short months on Android.
+  String get fingerprint =>
+      '$title|${date.year}-${date.month}-${date.day}|${recurrence.dbValue}${fallsBackToMonthEnd ? '|month-end' : ''}';
 
   Map<String, Object?> toArgs() => {
     'title': title,
@@ -87,6 +97,57 @@ class CalendarEvent {
   bool get fromSubscribedCalendar => kind == CalendarKind.subscribed || calendarName.toLowerCase().contains('holiday');
 }
 
+/// One occurrence of an event, with its times, for the Radar. A repeating
+/// event gives one of these each time it's on.
+class CalendarOccurrence extends CalendarEvent {
+  const CalendarOccurrence({
+    required super.id,
+    required super.title,
+    required super.date,
+    required this.start,
+    required this.end,
+    super.calendarName = '',
+    super.recurrence,
+    super.kind,
+    this.allDay = false,
+    this.location = '',
+    this.startMillis = 0,
+    this.endMillis = 0,
+  });
+
+  factory CalendarOccurrence.fromMap(Map<Object?, Object?> m) {
+    final event = CalendarEvent.fromMap(m);
+    final allDay = m['allDay'] == true;
+    final start = DateTime.parse(m['start']! as String);
+    final end = DateTime.parse(m['end']! as String);
+    final title = event.title.trim();
+    return CalendarOccurrence(
+      id: event.id,
+      title: title.isEmpty ? 'Untitled event' : title,
+      date: event.date,
+      calendarName: event.calendarName,
+      recurrence: event.recurrence,
+      kind: event.kind,
+      start: start,
+      end: allDay && !end.isAfter(start) ? DateTime(start.year, start.month, start.day + 1) : end,
+      allDay: allDay,
+      location: (m['location'] as String? ?? '').trim(),
+      startMillis: m['startMillis']! as int,
+      endMillis: m['endMillis']! as int,
+    );
+  }
+
+  /// Local wall-clock times, whole days for an [allDay] event.
+  final DateTime start;
+  final DateTime end;
+  final bool allDay;
+  final String location;
+
+  /// The calendar's own times, which pick out this occurrence when opening it.
+  final int startMillis;
+  final int endMillis;
+}
+
 /// What sort of calendar an event came from, as the native side reports it.
 enum CalendarKind { regular, birthdays, subscribed }
 
@@ -101,7 +162,8 @@ class CalendarHome {
 
 /// The phone's calendars, through the native bridge (`CalendarBridge` in
 /// MainActivity.kt's package and in ios/Runner). Vaulty only reads calendars
-/// when importing, and only writes to its own "Vaulty" calendar.
+/// when importing or showing events on the Radar, and only writes to its own
+/// "Vaulty" calendar.
 abstract final class CalendarService {
   static const _channel = MethodChannel('vaulty/calendar');
 
@@ -109,6 +171,9 @@ abstract final class CalendarService {
   static const _mapKey = 'calendar_events';
 
   static const note = 'Added by Vaulty. The details stay in the app.';
+
+  /// How many days of events the Radar shows, today included.
+  static const lookAhead = 7;
 
   static bool get supported => Platform.isAndroid || Platform.isIOS;
 
@@ -137,6 +202,35 @@ abstract final class CalendarService {
     });
     return [for (final m in list ?? const <Map<Object?, Object?>>[]) CalendarEvent.fromMap(m)];
   }
+
+  /// What's still to come in the next [lookAhead] days, soonest first, in every
+  /// calendar but Vaulty's own. Leaves out cancelled and declined events.
+  static Future<List<CalendarOccurrence>> upcoming({String? exclude, DateTime? now}) async {
+    final from = now ?? DateTime.now();
+    final until = DateTime(from.year, from.month, from.day + lookAhead);
+    final list = await _channel.invokeListMethod<Map<Object?, Object?>>('events', {
+      // Android keeps all-day events at UTC midnight, up to a day away from the
+      // local one, so ask for a day more each side and trim by local time here.
+      'from': DateTime(from.year, from.month, from.day - 1).millisecondsSinceEpoch,
+      'to': DateTime(until.year, until.month, until.day + 1).millisecondsSinceEpoch,
+      'exclude': exclude == null || exclude.isEmpty ? null : exclude,
+      'occurrences': true,
+    });
+    return [
+      for (final m in list ?? const <Map<Object?, Object?>>[])
+        if (CalendarOccurrence.fromMap(m) case final e when e.end.isAfter(from) && e.start.isBefore(until)) e,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  /// Shows [event] in the phone's own calendar screen. False if it's gone, or
+  /// there's no calendar app. On iOS this completes once that screen closes.
+  static Future<bool> open(CalendarOccurrence event) async =>
+      await _channel.invokeMethod<bool>('openEvent', {
+        'id': event.id,
+        'start': event.startMillis,
+        'end': event.endMillis,
+      }) ??
+      false;
 
   static Future<void> _queue = Future.value();
 
