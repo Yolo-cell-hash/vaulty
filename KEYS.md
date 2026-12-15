@@ -12,7 +12,7 @@ outside the team review it before any of it ships.** Code: [vault_keys.dart](lib
 | Recovery key | 160 bits, random | With the vault key | Only with the person: shown once, never stored by the app | A second copy of the vault key, kept on our server |
 | Keychain copy | (the vault key) | With the vault key | iCloud Keychain (iOS) or Block Store (Android), end-to-end encrypted by Apple or Google | Restore after losing every device |
 | Item key | 256 bits, random | Per item and per photo, when it's first uploaded | Next to the item, wrapped by the vault key | That item's content |
-| Device key pair | X25519 | On each device | That device's secure storage | Handing the vault key to a new device |
+| Approval key pair | X25519, one per request | On a new device, for one approval | Memory only, gone after | Receiving the vault key from an approving device |
 
 The local SQLCipher database and photo keys stay as they are, and never leave the phone.
 
@@ -22,7 +22,8 @@ The local SQLCipher database and photo keys stay as they are, and never leave th
   this size; no counters to keep in step across devices.
 - **Key from the recovery key:** HKDF-SHA256. The recovery key is 160 random bits, so no slow password hash is
   needed; Argon2id is reserved for anything a person makes up.
-- **Device handover (next step):** X25519 key agreement, then HKDF-SHA256, then XChaCha20-Poly1305.
+- **Device approval:** X25519 key agreement between a throwaway key pair on each side, then HKDF-SHA256 (salt
+  `vaulty/v1/approval-salt`, info `vaulty/v1/approval/<request id>`), then XChaCha20-Poly1305.
 - **Library:** `package:cryptography` (Dart), already used for backups and photos. No home-made primitives.
 - **Randomness:** the platform's secure random generator only.
 
@@ -39,6 +40,7 @@ reused as something else:
 | Vault key under the recovery key | `vaulty/v1/recovery/<account uid>` |
 | Item key under the vault key | `vaulty/v1/item-key/<account uid>/<item id>` |
 | Item content under its item key | `vaulty/v1/item/<account uid>/<item id>/<version>` |
+| Vault key to an approved device | `vaulty/v1/approval/<account uid>/<request id>` |
 
 **Recovery key as shown:** 32 Crockford base32 characters in eight groups of four, for example
 `7K2M-QX4D-…`. Reading it back ignores case, spaces and dashes, reads `I`/`L` as `1` and `O` as `0`, and rejects
@@ -53,6 +55,9 @@ Cloud Firestore in `asia-south1`, one record per account at `vaults/{uid}`: `ver
 sealed under the recovery key, exactly 73 bytes), `created`, `updated`. [firestore.rules](firestore.rules) lets an
 account reach only its own record, checks the shape and size, and shuts everything else.
 
+**Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
+phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
+
 ## Flows
 
 1. **First sign-in:** if the server has no record, make the vault key, save it on the phone and to the Keychain copy
@@ -60,8 +65,10 @@ account reach only its own record, checks the shape and size, and shuts everythi
    another phone created one a moment before, drop the new key and join that vault. Show the recovery key once; it
    counts as saved only when its last group is typed back, and until then the next sign-in replaces it with a fresh
    one.
-2. **New device:** the server has a record. Use the Keychain copy if there is one, else ask for the recovery key and
-   open the record's box (approving from another device comes next). A wrong key fails the AEAD check.
+2. **New device:** the server has a record. Use the Keychain copy if there is one. Otherwise ask to be approved: the
+   new device posts its public key to `vaults/{uid}/requests`, an existing device shows the request and its code, and
+   on approval seals the vault key to it. Requests expire after 10 minutes, and the new device deletes its request
+   once used. The recovery key is the fallback. A wrong key or a swapped public key fails the AEAD check.
 3. **New recovery key:** seal under a new key, replace the record, and only then show it, so a failed upload never
    leaves a key nobody saw in charge of the vault.
 4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items), seal the new vault key under
@@ -76,6 +83,8 @@ Account email, sign-in provider, device list, how many items there are, their si
 title, detail, person, date, photo or search, and never a key it can use.
 
 ## Open questions for the reviewer
+
+- Is a six-digit code enough to compare, given each request lives 10 minutes and a person approves it by hand?
 
 - Is 160 bits right for the recovery key, against the friction of 32 characters?
 - Android's Block Store survives reinstall and device setup but not every reset; is that enough as the second way

@@ -36,6 +36,8 @@ enum AppScreen {
   signIn,
   recoveryKey,
   enterRecoveryKey,
+  approveThisPhone,
+  approveDevices,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,

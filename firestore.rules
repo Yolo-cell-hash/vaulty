@@ -28,6 +28,27 @@ service cloud.firestore {
         && request.resource.data.created == resource.data.created;
     }
 
+    // A new phone asking to be approved: its X25519 public key and a name.
+    // An approving phone adds its own public key and the vault key sealed to
+    // the new phone (73 bytes), once. Neither can be read by the server.
+    match /vaults/{uid}/requests/{requestId} {
+      allow read, delete: if signedInAs(uid);
+      allow create: if signedInAs(uid)
+        && request.resource.data.keys().hasOnly(['publicKey', 'device', 'created'])
+        && request.resource.data.publicKey is bytes
+        && request.resource.data.publicKey.size() == 32
+        && request.resource.data.device is string
+        && request.resource.data.device.size() <= 40
+        && request.resource.data.created == request.time;
+      allow update: if signedInAs(uid)
+        && !('box' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approverKey', 'box'])
+        && request.resource.data.approverKey is bytes
+        && request.resource.data.approverKey.size() == 32
+        && request.resource.data.box is bytes
+        && request.resource.data.box.size() == 73;
+    }
+
     // Everything else stays shut.
     match /{document=**} {
       allow read, write: if false;

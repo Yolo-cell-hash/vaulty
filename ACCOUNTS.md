@@ -22,6 +22,9 @@ flutter run --dart-define=ACCOUNTS=true
   keeps the vault key on the phone and in iCloud Keychain, and shows the recovery key once, asking for its last group
   back. A later sign-in on iPhone restores the key from iCloud Keychain. You → Account → New recovery key replaces a
   lost one. Signing out forgets the phone's copy; deleting the account forgets every copy.
+- **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
+  Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
+  The recovery key is the fallback.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
 [sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart).
@@ -49,6 +52,6 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
 6. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 7. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
-8. **Next on the server:** approving a new device from an existing one, and encrypted backup and sync of items. The
-   vault record itself is in place: Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
+8. **Next:** encrypted backup and sync of items. In place on the server: the vault record and device approval
+   requests, Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
 9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.

@@ -86,6 +86,59 @@ abstract final class VaultSetup {
     return recovery;
   }
 
+  /// On a new phone: asks a phone that has the vault to approve this one.
+  /// Show [PendingApproval.code] and wait on [PendingApproval.approved].
+  static Future<PendingApproval> requestApproval(String uid, {required String device}) async {
+    final mine = await DeviceApproval.newKeyPair();
+    final publicKey = await DeviceApproval.publicKeyOf(mine);
+    final requestId = await server.requestApproval(uid, publicKey: publicKey, device: device);
+    final code = await DeviceApproval.code(publicKey);
+    final approved = server
+        .watchRequest(uid, requestId)
+        .firstWhere((r) => r == null || r.answered)
+        .timeout(ApprovalRequest.lifetime)
+        .then((request) async {
+          if (request == null) throw const ApprovalDeclined();
+          final vaultKey = await DeviceApproval.open(
+            mine: mine,
+            approverKey: request.approverKey!,
+            box: request.box!,
+            uid: uid,
+            requestId: requestId,
+          );
+          await VaultKeyStore.saveDeviceKey(uid, vaultKey);
+          await VaultKeyStore.saveKeychainKey(uid, vaultKey);
+          await server.removeRequest(uid, requestId);
+        });
+    return PendingApproval._(code, approved, () => server.removeRequest(uid, requestId));
+  }
+
+  /// On a phone with the vault: new phones waiting for approval.
+  static Stream<List<ApprovalRequest>> waitingForApproval(String uid) => server
+      .pendingRequests(uid)
+      .map(
+        (all) => [
+          for (final r in all)
+            if (r.isOpen(DateTime.now())) r,
+        ],
+      );
+
+  /// Seals this phone's vault key to the waiting phone. Only after the person
+  /// has checked the codes match.
+  static Future<void> approve(String uid, ApprovalRequest request) async {
+    final vaultKey = await VaultKeyStore.deviceKey(uid);
+    if (vaultKey == null) throw StateError('No vault key on this phone');
+    final sealed = await DeviceApproval.sealFor(
+      vaultKey: vaultKey,
+      devicePublicKey: request.publicKey,
+      uid: uid,
+      requestId: request.id,
+    );
+    await server.answerRequest(uid, request.id, approverKey: sealed.approverKey, box: sealed.box);
+  }
+
+  static Future<void> decline(String uid, ApprovalRequest request) => server.removeRequest(uid, request.id);
+
   /// Signing out leaves the keychain copy, so signing back in is easy.
   static Future<void> signedOut(String uid) => VaultKeyStore.forgetDeviceKey(uid);
 
@@ -98,4 +151,27 @@ abstract final class VaultSetup {
     await VaultKeyStore.forgetKeychainKey(uid);
     await VaultKeyStore.setRecoveryConfirmed(uid, null);
   }
+}
+
+/// A new phone's request, waiting for another phone to approve it.
+class PendingApproval {
+  PendingApproval._(this.code, this.approved, this._cancel) {
+    // Cancelling ends the wait with an error; nobody may be listening by then.
+    approved.ignore();
+  }
+
+  /// Six digits to compare with the approving phone's screen.
+  final String code;
+
+  /// Completes once approved and the vault key is on this phone. Fails with
+  /// [ApprovalDeclined], or a TimeoutException after ten minutes.
+  final Future<void> approved;
+
+  final Future<void> Function() _cancel;
+
+  Future<void> cancel() => _cancel();
+}
+
+class ApprovalDeclined implements Exception {
+  const ApprovalDeclined();
 }
