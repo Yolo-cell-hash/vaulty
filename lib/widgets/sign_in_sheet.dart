@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../screens/onboarding/onboarding_widgets.dart';
+import '../screens/enter_recovery_key_screen.dart';
 import '../screens/recovery_key_screen.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
+import '../services/vault_setup.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
@@ -35,19 +37,37 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     try {
       final done = await ref.read(accountProvider.notifier).signIn(method);
       if (done == null || !mounted) return;
+      final notifier = ref.read(accountProvider.notifier);
       nav.pop(true);
-      final recovery = done.newRecoveryKey;
-      if (recovery != null) {
-        await nav.push(
-          screenRoute<bool>(
-            AppScreen.recoveryKey,
-            (_) => RecoveryKeyScreen(recovery: recovery, keychainCopy: VaultKeyStore.keychainCopyAvailable),
-            fullscreenDialog: true,
-          ),
-        );
+      switch (done.vault) {
+        case VaultCreated(:final recovery):
+          await nav.push(
+            screenRoute<bool>(
+              AppScreen.recoveryKey,
+              (_) => RecoveryKeyScreen(
+                recovery: recovery,
+                keychainCopy: VaultKeyStore.keychainCopyAvailable,
+                onSaved: notifier.recoveryKeySaved,
+              ),
+              fullscreenDialog: true,
+            ),
+          );
+        case VaultNeedsRecoveryKey():
+          await nav.push(
+            screenRoute<bool>(
+              AppScreen.enterRecoveryKey,
+              (_) => const EnterRecoveryKeyScreen(),
+              fullscreenDialog: true,
+            ),
+          );
+        case VaultReady():
+          break;
       }
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
+    } catch (e) {
+      debugPrint('sign-in failed: $e');
+      toast('Sign-in didn’t work. Try again in a moment.', icon: G.warning);
     } finally {
       if (mounted) setState(() => _busy = null);
     }

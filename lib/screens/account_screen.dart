@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
+import 'enter_recovery_key_screen.dart';
 import 'recovery_key_screen.dart';
 
 /// Who is signed in, with signing out and deleting the account.
@@ -61,11 +62,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
     if (!ok || !mounted) return;
     final nav = Navigator.of(context);
-    final recovery = await ref.read(accountProvider.notifier).newRecoveryKey();
+    final toast = toaster(context);
+    final RecoveryKey recovery;
+    try {
+      recovery = await ref.read(accountProvider.notifier).newRecoveryKey();
+    } on AccountError catch (e) {
+      toast(e.message, icon: G.warning);
+      return;
+    }
     await nav.push(
       screenRoute<bool>(
         AppScreen.recoveryKey,
-        (_) => RecoveryKeyScreen(recovery: recovery, keychainCopy: VaultKeyStore.keychainCopyAvailable),
+        (_) => RecoveryKeyScreen(
+          recovery: recovery,
+          keychainCopy: VaultKeyStore.keychainCopyAvailable,
+          onSaved: ref.read(accountProvider.notifier).recoveryKeySaved,
+        ),
         fullscreenDialog: true,
       ),
     );
@@ -83,6 +95,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
     if (!ok || !mounted) return;
     await _run(() => ref.read(accountProvider.notifier).delete(), 'Account deleted');
+  }
+
+  Future<void> _unlock() async {
+    final done = await Navigator.of(context).push<bool>(
+      screenRoute(AppScreen.enterRecoveryKey, (_) => const EnterRecoveryKeyScreen(), fullscreenDialog: true),
+    );
+    if (done == true && mounted) setState(() {});
   }
 
   @override
@@ -104,6 +123,24 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             const SizedBox(height: 4),
             Text('Signed in with ${account.method.label}', style: context.type.bodySoft),
             const SizedBox(height: 28),
+            FutureBuilder<bool>(
+              future: VaultKeyStore.deviceKey(account.uid).then((k) => k != null),
+              builder: (context, unlocked) => unlocked.data == false
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: ListGroup(
+                        children: [
+                          ListRow(
+                            title: 'Unlock your vault',
+                            subtitle: 'This phone needs your recovery key',
+                            glyph: G.unlock,
+                            onTap: _unlock,
+                          ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             ListGroup(
               children: [
                 ListRow(

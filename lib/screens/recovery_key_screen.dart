@@ -11,9 +11,12 @@ import '../widgets/nav_bar.dart';
 /// Shows a new recovery key once, then asks for its last group back before
 /// letting the person leave. The app never keeps the key.
 class RecoveryKeyScreen extends StatefulWidget {
-  const RecoveryKeyScreen({super.key, required this.recovery, this.keychainCopy = false});
+  const RecoveryKeyScreen({super.key, required this.recovery, this.keychainCopy = false, this.onSaved});
 
   final RecoveryKey recovery;
+
+  /// Called once the person has typed back the last group.
+  final Future<void> Function()? onSaved;
 
   /// Whether the vault key is also in the phone maker's keychain.
   final bool keychainCopy;
@@ -39,13 +42,16 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     toast('Copied. Paste it into your password manager, then copy something else over it.', icon: G.copy);
   }
 
-  void _check() {
+  Future<void> _check() async {
     final last = RecoveryKey.parse('${'0' * 28}${_typed.text}');
     final expected = RecoveryKey.parse('${'0' * 28}${widget.recovery.groups.last}');
     if (last != null && last == expected) {
+      final nav = Navigator.of(context);
+      final toast = toaster(context);
+      await widget.onSaved?.call();
       Haptics.success();
-      toaster(context)('Recovery key saved', icon: G.check);
-      Navigator.pop(context, true);
+      toast('Recovery key saved', icon: G.check);
+      nav.pop(true);
     } else {
       setState(() => _wrong = true);
     }

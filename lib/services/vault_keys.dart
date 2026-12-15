@@ -195,19 +195,17 @@ abstract final class VaultKeyStore {
     if (keychainCopyAvailable) await _synced.delete(key: _syncedName(uid));
   }
 
-  /// The vault key sealed under the recovery key, kept here until sync can
-  /// upload it. Opens only with the recovery key, which the app never keeps.
-  static Future<Uint8List?> pendingRecoveryBox(String uid) async {
-    final value = await _device.read(key: _boxName(uid));
-    return value == null ? null : base64Decode(value);
-  }
+  /// Whether the person confirmed the current recovery key on this phone.
+  /// Null when this phone never made one.
+  static Future<bool?> recoveryConfirmed(String uid) async => switch (await _device.read(key: 'recovery_ok/$uid')) {
+    '1' => true,
+    '0' => false,
+    _ => null,
+  };
 
-  static Future<void> savePendingRecoveryBox(String uid, List<int> box) =>
-      _device.write(key: _boxName(uid), value: base64Encode(box));
-
-  static Future<void> forgetPendingRecoveryBox(String uid) => _device.delete(key: _boxName(uid));
-
-  static String _boxName(String uid) => 'recovery_box/$uid';
+  static Future<void> setRecoveryConfirmed(String uid, bool? confirmed) => confirmed == null
+      ? _device.delete(key: 'recovery_ok/$uid')
+      : _device.write(key: 'recovery_ok/$uid', value: confirmed ? '1' : '0');
 
   static Uint8List? _decode(String? value) {
     if (value == null) return null;

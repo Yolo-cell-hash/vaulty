@@ -47,17 +47,28 @@ anything else. A wrong key fails the AEAD tag check, so there's no separate chec
 **Derived wrapping key:** `HKDF-SHA256(ikm = recovery key bytes, salt = "vaulty/v1/recovery-salt", info =
 "vaulty/v1/recovery-wrap", length = 32)`.
 
+## On the server
+
+Cloud Firestore in `asia-south1`, one record per account at `vaults/{uid}`: `version` (1), `recovery` (the vault key
+sealed under the recovery key, exactly 73 bytes), `created`, `updated`. [firestore.rules](firestore.rules) lets an
+account reach only its own record, checks the shape and size, and shuts everything else.
+
 ## Flows
 
-1. **First sign-in:** make the vault key and recovery key; save the vault key on the device and to the Keychain copy;
-   seal the vault key under the recovery key and upload that box; show the recovery key once and ask for its last
-   group back.
-2. **New device:** approve from an existing device (next step), else restore from the Keychain copy, else ask for the
-   recovery key and open the box from the server.
-3. **Lost device removed:** make a new vault key, re-seal the item keys (not the items), seal the new vault key under
+1. **First sign-in:** if the server has no record, make the vault key, save it on the phone and to the Keychain copy
+   (first, so a crash can't strand it), then create the record with the vault key sealed under a new recovery key. If
+   another phone created one a moment before, drop the new key and join that vault. Show the recovery key once; it
+   counts as saved only when its last group is typed back, and until then the next sign-in replaces it with a fresh
+   one.
+2. **New device:** the server has a record. Use the Keychain copy if there is one, else ask for the recovery key and
+   open the record's box (approving from another device comes next). A wrong key fails the AEAD check.
+3. **New recovery key:** seal under a new key, replace the record, and only then show it, so a failed upload never
+   leaves a key nobody saw in charge of the vault.
+4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items), seal the new vault key under
    the recovery key again, and hand it to the remaining devices.
-4. **Sign out:** delete the device copy of the vault key. The Keychain copy stays, so signing back in is easy.
-5. **Delete account:** delete every box on the server; delete the device copy and the Keychain copy.
+5. **Sign out:** delete the device copy of the vault key. The Keychain copy stays, so signing back in is easy.
+6. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
+   the device copy and the Keychain copy.
 
 ## What the server can learn
 
