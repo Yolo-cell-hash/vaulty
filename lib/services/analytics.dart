@@ -34,6 +34,7 @@ enum AppScreen {
   update,
   account,
   signIn,
+  recoveryKey,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,
@@ -362,10 +363,12 @@ abstract final class Analytics {
 }
 
 /// A page that reports itself as [screen] when it opens.
-MaterialPageRoute<T> screenRoute<T>(AppScreen screen, WidgetBuilder builder) => MaterialPageRoute<T>(
-  settings: RouteSettings(name: screen.name),
-  builder: builder,
-);
+MaterialPageRoute<T> screenRoute<T>(AppScreen screen, WidgetBuilder builder, {bool fullscreenDialog = false}) =>
+    MaterialPageRoute<T>(
+      settings: RouteSettings(name: screen.name),
+      builder: builder,
+      fullscreenDialog: fullscreenDialog,
+    );
 
 /// Reports pages and sheets as they open and close. Each navigator needs its
 /// own. Routes without an [AppScreen] name (dialogs, menus) are passed over.
