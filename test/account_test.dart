@@ -71,6 +71,7 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle(); // let MaterialApp's theme change finish animating
       final dark = brightness == Brightness.dark;
       Color fill(Type type) => (tester
                   .widget<Container>(find.descendant(of: find.byType(type), matching: find.byType(Container)).first)
