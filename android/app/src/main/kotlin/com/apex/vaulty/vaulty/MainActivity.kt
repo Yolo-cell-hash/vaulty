@@ -13,6 +13,9 @@ class MainActivity : FlutterFragmentActivity() {
         val bridge = CalendarBridge(this)
         calendar = bridge
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CalendarBridge.CHANNEL).setMethodCallHandler(bridge)
+        // Only used once someone signs in, which accounts keep off by default.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BlockStoreBridge.CHANNEL)
+            .setMethodCallHandler(BlockStoreBridge(this))
     }
 
     @Deprecated("Still how a FragmentActivity hears back from requestPermissions")

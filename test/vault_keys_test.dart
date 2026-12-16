@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/services/vault_keys.dart';
@@ -6,6 +7,8 @@ import 'package:vaulty/services/vault_keys.dart';
 /// The vault key design (KEYS.md): recovery keys people can type, and boxes
 /// that open only with the right key, for the right account and purpose.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Recovery key', () {
     test('is eight groups of four characters', () {
       final key = RecoveryKey.generate();
@@ -132,11 +135,90 @@ void main() {
       expect(await VaultKeyStore.deviceKey('u1'), isNull);
       expect(await VaultKeyStore.deviceKey('u2'), b);
     });
+  });
 
-    test('Android has no keychain copy until Block Store is bridged', () async {
-      expect(VaultKeyStore.keychainCopyAvailable, isFalse);
+  // Tests run as Android, so the keychain copy goes through Block Store.
+  group('Block Store copy (Android)', () {
+    const channel = MethodChannel('vaulty/blockstore');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Map<String, Uint8List> stored;
+    late List<MethodCall> calls;
+
+    /// Block Store as the native bridge behaves: `save` answers false and keeps
+    /// nothing when its backup wouldn't be end-to-end encrypted.
+    void fakeBlockStore({bool endToEnd = true}) => messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      final args = call.arguments as Map<Object?, Object?>;
+      final key = args['key']! as String;
+      switch (call.method) {
+        case 'save':
+          if (!endToEnd) return false;
+          stored[key] = args['bytes']! as Uint8List;
+          return true;
+        case 'read':
+          return stored[key];
+        case 'delete':
+          return stored.remove(key) != null;
+      }
+      return null;
+    });
+
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      stored = {};
+      calls = [];
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    test('keeps one copy per account, and forgets it', () async {
+      fakeBlockStore();
+      final a = VaultCrypto.newKey(), b = VaultCrypto.newKey();
+      await VaultKeyStore.saveKeychainKey('u1', a);
+      await VaultKeyStore.saveKeychainKey('u2', b);
+      expect(stored.keys, {BlockStore.entryName('u1'), BlockStore.entryName('u2')});
+      expect(await VaultKeyStore.keychainKey('u1'), a);
+      expect(await VaultKeyStore.keychainKey('u2'), b);
+      expect(await VaultKeyStore.hasKeychainCopy('u1'), isTrue);
+      await VaultKeyStore.forgetKeychainKey('u1');
+      expect(await VaultKeyStore.keychainKey('u1'), isNull);
+      expect(await VaultKeyStore.keychainKey('u2'), b);
+    });
+
+    test('sends the raw key under a name for the account', () async {
+      fakeBlockStore();
+      final key = VaultCrypto.newKey();
+      expect(await BlockStore.save('abc123', key), isTrue);
+      final save = calls.single;
+      expect(save.method, 'save');
+      expect((save.arguments as Map)['key'], 'com.apex.vaulty.vault_key.abc123');
+      expect((save.arguments as Map)['bytes'], key);
+    });
+
+    test('a phone whose backup isn’t end-to-end encrypted keeps no copy', () async {
+      fakeBlockStore(endToEnd: false);
+      expect(await BlockStore.save('u1', VaultCrypto.newKey()), isFalse);
+      expect(await VaultKeyStore.keychainKey('u1'), isNull);
+      expect(await VaultKeyStore.hasKeychainCopy('u1'), isFalse);
+    });
+
+    test('ignores anything that isn’t a whole vault key', () async {
+      fakeBlockStore();
+      stored[BlockStore.entryName('u1')] = Uint8List(16);
+      expect(await VaultKeyStore.keychainKey('u1'), isNull);
+    });
+
+    test('a Block Store error reads as no copy and never throws', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async => throw PlatformException(code: 'BLOCKSTORE'));
       await VaultKeyStore.saveKeychainKey('u1', VaultCrypto.newKey());
       expect(await VaultKeyStore.keychainKey('u1'), isNull);
+      await VaultKeyStore.forgetKeychainKey('u1');
+    });
+
+    test('a phone without Google Play services reads as no copy', () async {
+      // No handler: the channel isn't there.
+      expect(await BlockStore.save('u1', VaultCrypto.newKey()), isFalse);
+      expect(await VaultKeyStore.keychainKey('u1'), isNull);
+      await VaultKeyStore.forgetKeychainKey('u1');
     });
   });
 }

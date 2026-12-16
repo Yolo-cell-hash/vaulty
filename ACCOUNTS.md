@@ -19,8 +19,9 @@ flutter run --dart-define=ACCOUNTS=true
   also revokes Vaulty's Apple sign-in, which App Review checks.
 - **Usage data**: `signed_in` (with `method`), `signed_out`, `account_deleted`.
 - **Vault key** ([KEYS.md](KEYS.md)): the first sign-in on a phone makes the account's vault key and a recovery key,
-  keeps the vault key on the phone and in iCloud Keychain, and shows the recovery key once, asking for its last group
-  back. A later sign-in on iPhone restores the key from iCloud Keychain. You → Account → New recovery key replaces a
+  keeps the vault key on the phone and in the keychain copy (iCloud Keychain on iPhone, Google's Block Store on Android
+  when its backup is end-to-end encrypted), and shows the recovery key once, asking for its last group back. A later
+  sign-in on a new phone or after a reinstall restores the key from the keychain copy. You → Account → New recovery key replaces a
   lost one. Signing out forgets the phone's copy; deleting the account forgets every copy.
 - **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
   Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
@@ -54,4 +55,6 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
 7. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
 8. **Next:** encrypted backup and sync of items. In place on the server: the vault record and device approval
    requests, Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
-9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
+9. **Android keychain copy:** built ([BlockStoreBridge.kt](android/app/src/main/kotlin/com/apex/vaulty/vaulty/BlockStoreBridge.kt)).
+   Test it on real phones before shipping: a restore through device setup, and a reinstall with Google backup on. It
+   needs Google Play services; phones without them, or without a screen lock, rely on approval and the recovery key.

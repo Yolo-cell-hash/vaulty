@@ -71,12 +71,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       toast(e.message, icon: G.warning);
       return;
     }
+    final uid = ref.read(accountProvider).value?.uid;
+    final keychainCopy = uid != null && await VaultKeyStore.hasKeychainCopy(uid);
+    if (!mounted) return;
     await nav.push(
       screenRoute<bool>(
         AppScreen.recoveryKey,
         (_) => RecoveryKeyScreen(
           recovery: recovery,
-          keychainCopy: VaultKeyStore.keychainCopyAvailable,
+          keychainCopy: keychainCopy,
           onSaved: ref.read(accountProvider.notifier).recoveryKeySaved,
         ),
         fullscreenDialog: true,
