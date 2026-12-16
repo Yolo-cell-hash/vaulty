@@ -121,9 +121,11 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
       // Signed in, but the address isn't confirmed: send a fresh link, unless
       // one just went to this address.
       if (_justSent(email)) return _go(EmailStep.verify, note: _justSentNote);
+      // Show the confirm step first, so a failed send leaves Send the link
+      // again and a signed-out exit within reach.
+      _go(EmailStep.verify);
       await _auth.sendVerification();
       _linkSent(email);
-      if (mounted) _go(EmailStep.verify);
     });
   }
 

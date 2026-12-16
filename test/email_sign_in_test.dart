@@ -16,6 +16,7 @@ class FakeEmailAuth implements EmailAuth {
   bool verified = false;
   String? failWith;
   bool linkFails = false;
+  bool resendFails = false;
   Completer<void>? hold;
   final calls = <String>[];
 
@@ -45,6 +46,7 @@ class FakeEmailAuth implements EmailAuth {
   Future<void> sendVerification() async {
     calls.add('verification');
     await _maybeFail();
+    if (resendFails) throw AccountError(explainEmailError('too-many-requests'));
   }
 
   @override
@@ -245,6 +247,20 @@ void main() {
       await press(tester, 'Send the link again');
       expect(auth.calls, ['create jay@example.com', 'verification']);
       expect(note(tester), 'Sent a new link to jay@example.com.');
+    });
+
+    testWidgets('an unconfirmed sign-in whose link fails still waits on the confirm step', (tester) async {
+      auth.resendFails = true;
+      await open(tester);
+      await fill(tester, email: 'jay@example.com', password: 'correct horse');
+      await press(tester, 'Sign in');
+      expect(find.text('Check your email'), findsWidgets);
+      expect(problem(tester), contains('Too many tries'));
+      // Leaving from here signs the unconfirmed email out.
+      await tester.tap(find.bySemanticsLabel('Not now'));
+      await tester.pumpAndSettle();
+      expect(auth.calls.last, 'cancel');
+      expect(result, isFalse);
     });
 
     testWidgets('signing back in to the same address within 30 seconds sends no second link', (tester) async {
