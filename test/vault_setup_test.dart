@@ -194,6 +194,20 @@ void main() {
       );
       expect(old.isOpen(DateTime.now()), isFalse);
     });
+
+    test('a request that has closed can’t be approved', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.requestApproval('u1', device: 'A new phone');
+      final seen = (await VaultSetup.waitingForApproval('u1').first).single;
+      final late = ApprovalRequest(
+        id: seen.id,
+        publicKey: seen.publicKey,
+        device: seen.device,
+        created: DateTime.now().subtract(const Duration(minutes: 11)),
+      );
+      expect(VaultSetup.approve('u1', late), throwsA(isA<AccountError>()));
+      expect(server.requests[seen.id]!.answered, isFalse, reason: 'nothing was sealed or sent');
+    });
   });
 
   group('Approve a new phone screen', () {

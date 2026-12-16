@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'account_service.dart';
 import 'vault_keys.dart';
 import 'vault_server.dart';
 
@@ -126,6 +127,8 @@ abstract final class VaultSetup {
   /// Seals this phone's vault key to the waiting phone. Only after the person
   /// has checked the codes match.
   static Future<void> approve(String uid, ApprovalRequest request) async {
+    // The server refuses an answer after 10 minutes too (firestore.rules).
+    if (!request.isOpen(DateTime.now())) throw const AccountError(ApprovalRequest.closedMessage);
     final vaultKey = await VaultKeyStore.deviceKey(uid);
     if (vaultKey == null) throw StateError('No vault key on this phone');
     final sealed = await DeviceApproval.sealFor(

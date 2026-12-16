@@ -28,6 +28,13 @@ service cloud.firestore {
         && request.resource.data.created == resource.data.created;
     }
 
+    // Approval requests close 10 minutes after they're made, the same as
+    // ApprovalRequest.lifetime in the app. After that a request can still be
+    // read or deleted, but no phone can answer it.
+    function requestStillOpen(req) {
+      return request.time < req.created + duration.value(10, 'm');
+    }
+
     // A new phone asking to be approved: its X25519 public key and a name.
     // An approving phone adds its own public key and the vault key sealed to
     // the new phone (73 bytes), once. Neither can be read by the server.
@@ -42,6 +49,7 @@ service cloud.firestore {
         && request.resource.data.created == request.time;
       allow update: if signedInAs(uid)
         && !('box' in resource.data)
+        && requestStillOpen(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approverKey', 'box'])
         && request.resource.data.approverKey is bytes
         && request.resource.data.approverKey.size() == 32
