@@ -29,7 +29,8 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   void _syncNow() => unawaited(ref.read(itemSyncProvider.notifier).now());
 
   /// Null when the person backed out. Otherwise signed in, with where this
-  /// phone stands with the account's vault.
+  /// phone stands with the account's vault. For [SignInMethod.email], call
+  /// this once the email screens have signed in with a verified email.
   Future<SignedIn?> signIn(SignInMethod method) async {
     final account = await AccountService.signIn(method);
     if (account == null) return null;
@@ -66,11 +67,12 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     Analytics.track(UsageEvent.signedOut());
   }
 
-  /// True once deleted; false when the person backed out.
-  Future<bool> delete() async {
+  /// True once deleted; false when the person backed out. An email account
+  /// confirms with its password, asked for by [password].
+  Future<bool> delete({Future<String?> Function()? password}) async {
     final uid = state.value?.uid;
     ref.read(itemSyncProvider.notifier).cancel();
-    if (!await AccountService.deleteAccount(beforeDelete: _deleteServerCopies)) return false;
+    if (!await AccountService.deleteAccount(beforeDelete: _deleteServerCopies, password: password)) return false;
     if (uid != null) {
       await VaultSetup.deleted(uid);
       await const DbSyncLedger().forget(uid);

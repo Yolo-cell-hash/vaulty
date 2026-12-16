@@ -34,6 +34,7 @@ enum AppScreen {
   update,
   account,
   signIn,
+  emailSignIn,
   recoveryKey,
   enterRecoveryKey,
   approveThisPhone,

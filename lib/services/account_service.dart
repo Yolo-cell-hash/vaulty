@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import 'email_auth.dart' show explainEmailError;
 import 'firebase_app.dart';
 import 'firebase_ios.dart';
 import 'secure_keys.dart';
@@ -9,7 +10,8 @@ import 'secure_keys.dart';
 /// How someone signed in. The names are what usage data reports.
 enum SignInMethod {
   apple('Apple'),
-  google('Google');
+  google('Google'),
+  email('email');
 
   const SignInMethod(this.label);
   final String label;
@@ -43,7 +45,9 @@ class AccountError implements Exception {
   String toString() => message;
 }
 
-/// Sign-in with Apple or Google through Firebase Authentication.
+/// Sign-in with Apple, Google, or email and password, through Firebase
+/// Authentication. The email steps are in email_sign_in_screen.dart; once
+/// the email is verified, [signIn] with [SignInMethod.email] records it.
 ///
 /// Firebase starts only once someone signs in, or at launch for someone who
 /// already has, so people without an account never touch it.
@@ -76,6 +80,11 @@ abstract final class AccountService {
       googleWebClientId.isNotEmpty &&
       (defaultTargetPlatform != TargetPlatform.iOS || (firebaseIos.iosClientId ?? '').isNotEmpty);
 
+  /// Email and password needs nothing in the app, only the Email/Password
+  /// provider turned on under Firebase → Authentication. Until it is, signing
+  /// in says so.
+  static const emailAvailable = true;
+
   static const _methodKey = 'account_method';
   static bool _googleReady = false;
 
@@ -93,15 +102,16 @@ abstract final class AccountService {
     return _account(user, method);
   }
 
-  /// Null when the person backs out.
+  /// Null when the person backs out. For [SignInMethod.email], the email
+  /// screens have already signed in; this checks the email is verified.
   static Future<Account?> signIn(SignInMethod method) async {
     await startFirebase();
     try {
-      final credential = switch (method) {
-        SignInMethod.apple => await FirebaseAuth.instance.signInWithProvider(_apple()),
-        SignInMethod.google => await _signInWithGoogle(),
+      final user = switch (method) {
+        SignInMethod.apple => (await FirebaseAuth.instance.signInWithProvider(_apple())).user,
+        SignInMethod.google => (await _signInWithGoogle())?.user,
+        SignInMethod.email => _verifiedEmailUser(),
       };
-      final user = credential?.user;
       if (user == null) return null;
       await SecureKeys.write(_methodKey, method.name);
       return _account(user, method);
@@ -124,8 +134,12 @@ abstract final class AccountService {
 
   /// Deletes the account. Items on this phone stay. Asks the person to sign in
   /// again first, which Firebase needs for a deletion, and Apple needs so its
-  /// sign-in can be revoked as well. Returns false when they back out.
-  static Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete}) async {
+  /// sign-in can be revoked as well. An email account confirms with its
+  /// password, from [password]. Returns false when they back out.
+  static Future<bool> deleteAccount({
+    Future<void> Function(String uid)? beforeDelete,
+    Future<String?> Function()? password,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
     if (user == null || method == null) {
@@ -141,6 +155,12 @@ abstract final class AccountService {
           final again = await _googleCredential();
           if (again == null) return false;
           await user.reauthenticateWithCredential(again);
+        case SignInMethod.email:
+          final typed = await password?.call();
+          if (typed == null || typed.isEmpty) return false;
+          final email = user.email;
+          if (email == null) throw const AccountError('This account has no email to confirm with.');
+          await user.reauthenticateWithCredential(EmailAuthProvider.credential(email: email, password: typed));
       }
       await beforeDelete?.call(user.uid);
       await user.delete();
@@ -153,7 +173,7 @@ abstract final class AccountService {
     } on FirebaseAuthException catch (e) {
       if (_cancelled(e)) return false;
       debugPrint('delete failed: ${e.code} ${e.message}');
-      throw AccountError(_explain(e));
+      throw AccountError(method == SignInMethod.email ? _explainPassword(e.code) : _explain(e));
     }
   }
 
@@ -200,11 +220,26 @@ abstract final class AccountService {
     return GoogleAuthProvider.credential(idToken: idToken);
   }
 
+  static User _verifiedEmailUser() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw const AccountError('Sign in with your email again.');
+    // An unverified address could belong to someone else, so it never gets a
+    // vault. The email screens send the link and wait for it.
+    if (!user.emailVerified) throw const AccountError('Confirm your email first, with the link we sent you.');
+    return user;
+  }
+
   static Account _account(User user, SignInMethod method) =>
       Account(uid: user.uid, method: method, email: user.email, name: user.displayName);
 
   static bool _cancelled(FirebaseAuthException e) =>
       e.code.contains('cancel') || e.code == 'web-context-canceled' || e.code == 'user-cancelled';
+
+  /// Confirming an email account's password before deleting it.
+  static String _explainPassword(String code) => switch (code) {
+    'invalid-credential' || 'wrong-password' || 'invalid-login-credentials' => 'That password isn’t right.',
+    _ => explainEmailError(code),
+  };
 
   static String _explain(FirebaseAuthException e) => switch (e.code) {
     'network-request-failed' => 'No connection. Check your internet and try again.',

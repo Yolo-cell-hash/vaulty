@@ -1,6 +1,6 @@
 # Accounts
 
-Sign-in with Apple or Google, the first step of the online plan: accounts with end-to-end encryption, where our
+Sign-in with Apple, Google, or email and password, the first step of the online plan: accounts with end-to-end encryption, where our
 servers never hold a readable vault or a key to one. Sign-in only proves who someone is; it never unlocks a vault.
 
 **Off by default.** Accounts stay hidden until encrypted backup ships with them. Turn them on in a build with:
@@ -11,13 +11,28 @@ flutter run --dart-define=ACCOUNTS=true
 
 ## What's built
 
-- **You → Account**: "Sign in" opens a sheet with Apple and Google, in their own button styles; once signed in, the row shows the
-  account and opens a page to sign out or delete the account. Items on the phone are never touched.
+- **You → Account**: "Sign in" opens a sheet with Apple and Google, in their own button styles, and "Continue with
+  email"; once signed in, the row shows the account and opens a page to sign out or delete the account. Items on the
+  phone are never touched.
+- **Email and password** ([email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart),
+  [email_auth.dart](lib/services/email_auth.dart)), the same Flutter code on Android and iPhone:
+  - **Create an account** with an email and a password of at least 8 characters. Firebase sends a link to confirm
+    the email.
+  - **Confirm the email** before anything else: an unconfirmed address could belong to someone else, so it never gets
+    a vault. "I've confirmed my email" checks with Firebase; "Send the link again" waits 30 seconds between links.
+    Signing in with an unconfirmed email sends a fresh link and shows the same step. Leaving it signs out.
+  - **Forgot password?** sends Firebase's reset email. The screen never says whether an account exists for the email,
+    and treats Firebase's answer the same either way.
+  - **The password never touches a key.** It only signs in to Firebase, like Apple or Google. A reset gets someone
+    into the account, not the vault: a new phone still needs another phone's approval or the recovery key.
+  - Errors are in plain words: wrong email or password (one message for both, as Firebase's email enumeration
+    protection gives), email already used, weak password, too many tries, no connection, provider not turned on.
 - **Firebase starts only when needed**: when someone signs in, or at launch for someone who already has.
   People without an account never touch it ([firebase_app.dart](lib/services/firebase_app.dart)).
-- **Deleting an account** asks the person to confirm with Apple or Google first, as Firebase requires. For Apple it
-  also revokes Vaulty's Apple sign-in, which App Review checks.
-- **Usage data**: `signed_in` (with `method`), `signed_out`, `account_deleted`.
+- **Deleting an account** asks the person to confirm with Apple, Google or their password first, as Firebase
+  requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks.
+- **Usage data**: `signed_in` (with `method`: `apple`, `google` or `email`), `signed_out`, `account_deleted`, and the
+  `email_sign_in` screen.
 - **Vault key** ([KEYS.md](KEYS.md)): the first sign-in on a phone makes the account's vault key and a recovery key,
   keeps the vault key on the phone and in the keychain copy (iCloud Keychain on iPhone, Google's Block Store on Android
   when its backup is end-to-end encrypted), and shows the recovery key once, asking for its last group back. A later
@@ -41,11 +56,17 @@ flutter run --dart-define=ACCOUNTS=true
   how many copies are waiting. Whatever the person picks reaches the other phones as an ordinary edit or delete.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
-[sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart).
+[sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart),
+[email_auth.dart](lib/services/email_auth.dart), [email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart).
 
 ## Set up in Firebase (project `vaulty-e33af`)
 
 - Authentication turned on, with the **Google** and **Apple** providers.
+- **Email/Password provider: to turn on.** Firebase → Authentication → Sign-in method → Add new provider →
+  Email/Password → Enable (leave "Email link" off). Until then the app says email sign-in isn't turned on yet. Keep
+  **Email enumeration protection** on (Authentication → Settings → User actions; on by default for new projects).
+  Optional: under Authentication → Templates, set the sender name and wording of the verification and password reset
+  emails, and a custom domain for the link. The app works with Firebase's default pages.
 - Public name "Vaulty"; support email tech@budgetify.dev (shown on Google's sign-in screen; change it under
   Project settings when Vaulty has its own address).
 - Android debug signing SHA-1 `89:D2:89:…:CA:72` added to the Android app. The release and Play signing SHA-1s are
@@ -95,13 +116,17 @@ steps only you can do.
    Test it on real phones before shipping: a restore through device setup, and a reinstall with Google backup on. It
    needs Google Play services, a screen lock and a Google account on the phone; without them Android relies on
    approval and the recovery key.
-6. **Check on a real phone** after the setup above: both sign-ins on both platforms, and deleting an Apple account on
-   Android (Apple's token revocation may not be available there; the account is still deleted).
+6. **Check on a real phone** after the setup above: every sign-in on both platforms, the email links (confirm and
+   reset) opening and working, and deleting an Apple account on Android (Apple's token revocation may not be
+   available there; the account is still deleted).
 7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), with
    emulator tests for [storage.rules](storage.rules) in [rules_test](rules_test). To turn it on: **set up Cloud
    Storage** in the Firebase console (it needs the Blaze plan, with a budget alert), then **publish
    [storage.rules](storage.rules)** there. Still to do: a server-side limit on each account's photo space (the 1 GB is
    counted on the phone only), a sweep for objects no item names (from uploads cut off mid-way), and shrinking photos
    to about 300 KB before sealing, which the plan names as the biggest cost lever.
-8. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
+8. **Firestore rules and unconfirmed emails:** the app never makes a vault for an unconfirmed email, but the rules
+   don't check it yet. Adding `request.auth.token.email_verified == true` for the `password` provider is worth doing
+   next.
+9. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).
