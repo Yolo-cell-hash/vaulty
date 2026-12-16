@@ -50,6 +50,8 @@ class ApprovalRequest {
   /// How long a request stays open.
   static const lifetime = Duration(minutes: 10);
 
+  static const closedMessage = 'This request has closed. Ask the new phone to try again.';
+
   final String id;
   final Uint8List publicKey;
   final String device;
@@ -135,7 +137,14 @@ class FirestoreVaultServer implements VaultServer {
   @override
   Future<void> answerRequest(String uid, String requestId, {required Uint8List approverKey, required Uint8List box}) =>
       _guard(() async {
-        await (await _requests(uid)).doc(requestId).update({'approverKey': Blob(approverKey), 'box': Blob(box)});
+        try {
+          await (await _requests(uid)).doc(requestId).update({'approverKey': Blob(approverKey), 'box': Blob(box)});
+        } on FirebaseException catch (e) {
+          // The rules refuse an answer once the request is over 10 minutes old,
+          // even if this phone's clock says otherwise.
+          if (e.code == 'permission-denied') throw const AccountError(ApprovalRequest.closedMessage);
+          rethrow;
+        }
       });
 
   @override

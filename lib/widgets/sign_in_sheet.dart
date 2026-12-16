@@ -39,15 +39,18 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
       final done = await ref.read(accountProvider.notifier).signIn(method);
       if (done == null || !mounted) return;
       final notifier = ref.read(accountProvider.notifier);
+      // Read before the sheet closes, while ref is still usable.
+      final uid = ref.read(accountProvider).value?.uid;
       nav.pop(true);
       switch (done.vault) {
         case VaultCreated(:final recovery):
+          final keychainCopy = uid != null && await VaultKeyStore.hasKeychainCopy(uid);
           await nav.push(
             screenRoute<bool>(
               AppScreen.recoveryKey,
               (_) => RecoveryKeyScreen(
                 recovery: recovery,
-                keychainCopy: VaultKeyStore.keychainCopyAvailable,
+                keychainCopy: keychainCopy,
                 onSaved: notifier.recoveryKeySaved,
               ),
               fullscreenDialog: true,

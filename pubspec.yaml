@@ -58,6 +58,7 @@ dependencies:
   firebase_auth: ^7.2.0
   google_sign_in: ^7.2.0
   cloud_firestore: ^7.3.0
+  firebase_app_check: ^0.5.3
 
 dev_dependencies:
   flutter_test:
