@@ -16,7 +16,6 @@ import '../services/calendar_service.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
-import 'conflict_state.dart';
 import 'sync_state.dart';
 
 const repository = MemoryRepository();
@@ -135,8 +134,9 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       for (final e in marks.entries)
         if (!skipped.contains(e.key)) e.key: e.value,
     });
+    // conflictsProvider watches this provider, so the reload below picks up
+    // the marks just written.
     await _reload();
-    ref.invalidate(conflictsProvider);
     return skipped;
   }
 

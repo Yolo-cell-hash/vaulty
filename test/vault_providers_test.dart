@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/state/conflict_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 
 /// The real vault notifier against plain SQLite, with the providers that
@@ -59,5 +61,25 @@ void main() {
     await vault.delete(memory('a'));
     expect(await container.read(vaultProvider.future), isEmpty);
     expect(seen.last, 1);
+  });
+
+  test('applying synced changes while the conflict marks are watched', () async {
+    container.listen(conflictsProvider, (_, _) {}, fireImmediately: true);
+    container.listen(archivedProvider, (_, _) {}, fireImmediately: true);
+    await container.read(vaultProvider.future);
+    await container.read(conflictsProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+
+    final skipped = await vault.applySynced(
+      changed: [memory('a'), memory('copy')],
+      removed: const [],
+      marks: {'copy': ConflictMark(originalId: 'a', madeAt: DateTime.utc(2026, 1, 2))},
+    );
+    expect(skipped, isEmpty);
+    expect((await container.read(vaultProvider.future)).map((m) => m.id), unorderedEquals(['a', 'copy']));
+    await container.read(conflictsProvider.future);
+
+    await vault.applySynced(changed: const [], removed: ['copy'], marks: {'copy': null});
+    expect((await container.read(vaultProvider.future)).map((m) => m.id), ['a']);
   });
 }
