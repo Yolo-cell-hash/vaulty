@@ -12,6 +12,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
+import 'devices_screen.dart';
 import 'recovery_key_screen.dart';
 
 /// Who is signed in, with signing out and deleting the account.
@@ -121,6 +122,28 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     await _run(() => ref.read(accountProvider.notifier).delete(), 'Account deleted');
   }
 
+  /// This phone holds the vault key but iCloud Keychain doesn't: a removal
+  /// turned it off (KEYS.md, "Removing a phone").
+  static Future<bool> _keychainCopyMissing(String uid) async =>
+      await VaultKeyStore.deviceKey(uid) != null && await VaultKeyStore.keychainKey(uid) == null;
+
+  Future<void> _restoreKeychainCopy() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Turn on restore from iCloud Keychain?',
+      message:
+          'Your vault key goes back into iCloud Keychain, where every device on your Apple account can read it. '
+          'Only turn this on once the phone you removed is off your Apple account.',
+      confirm: 'Turn on',
+    );
+    if (!ok || !mounted) return;
+    final toast = toaster(context);
+    await ref.read(accountProvider.notifier).restoreKeychainCopy();
+    if (!mounted) return;
+    setState(() {});
+    toast('Restore from iCloud Keychain is on', icon: G.check);
+  }
+
   Future<void> _unlock() async {
     final done = await Navigator.of(context).push<bool>(
       screenRoute(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
@@ -165,6 +188,25 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     )
                   : const SizedBox.shrink(),
             ),
+            if (VaultKeyStore.keychainCopyAvailable)
+              FutureBuilder<bool>(
+                future: _keychainCopyMissing(account.uid),
+                builder: (context, missing) => missing.data == true
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: ListGroup(
+                          children: [
+                            ListRow(
+                              title: 'Turn on restore from iCloud Keychain',
+                              subtitle: 'Off since a phone was removed. Turn on once it’s off your Apple account',
+                              glyph: G.key,
+                              onTap: _busy ? null : _restoreKeychainCopy,
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             ListGroup(
               children: [
                 ListRow(
@@ -183,6 +225,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       : () => Navigator.of(
                           context,
                         ).push(screenRoute<void>(AppScreen.approveDevices, (_) => const ApproveDevicesScreen())),
+                ),
+                ListRow(
+                  title: 'Your phones',
+                  subtitle: 'Where you’re signed in. Remove a lost phone',
+                  glyph: G.phone,
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(
+                          context,
+                        ).push(screenRoute<void>(AppScreen.devices, (_) => const DevicesScreen())),
                 ),
                 ListRow(
                   title: 'New recovery key',

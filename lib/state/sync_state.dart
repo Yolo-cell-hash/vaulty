@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/sync_ledger.dart';
 import '../models/memory.dart';
 import '../services/account_service.dart';
+import '../services/devices.dart';
 import '../services/item_server.dart';
 import '../services/item_sync.dart';
 import '../services/vault_keys.dart';
@@ -64,6 +65,11 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     if (uid == null || await VaultKeyStore.deviceKey(uid) == null) return null;
     state = SyncStatus(running: true, lastSynced: state.lastSynced);
     try {
+      // Never write under a vault key that a removal has replaced.
+      if (await ref.read(accountProvider.notifier).checkIn() is! DeviceCurrent) {
+        state = SyncStatus(lastSynced: state.lastSynced);
+        return null;
+      }
       final result = await ItemSync(server: server, local: _VaultLocal(ref), ledger: const DbSyncLedger()).sync(uid);
       state = SyncStatus(lastSynced: DateTime.now());
       return result;

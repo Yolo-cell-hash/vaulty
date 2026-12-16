@@ -1,0 +1,20 @@
+# Firestore rules tests
+
+Tests for `../firestore.rules` against the Firestore emulator. They never
+touch a real Firebase project: the project id `vaulty-rules` exists only in
+the emulator.
+
+Needs Node 20 or later and Java 17 or later.
+
+```sh
+cd firestore_tests
+npm install
+npm test
+```
+
+`npm test` starts a fresh emulator on port 8085, runs the tests and stops it.
+Each run needs a fresh emulator, because the tests build on what earlier
+steps wrote.
+
+- `devices.test.mjs`: the phones on an account, and removing a lost one
+  (KEYS.md, "Removing a phone").

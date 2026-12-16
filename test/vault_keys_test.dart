@@ -1,3 +1,4 @@
+import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,6 +144,80 @@ void main() {
     });
   });
 
+  group('Removing a phone', () {
+    final key = VaultCrypto.newKey();
+    final pk = Uint8List(32)..fillRange(0, 32, 7);
+    const id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    test('the key check opens only with the current key, account and version', () async {
+      final check = await KeyRotation.keyCheck(key, uid: 'u1', keyVersion: 2);
+      expect(check, hasLength(57));
+      expect(await KeyRotation.isCurrent(check, key, uid: 'u1', keyVersion: 2), isTrue);
+      expect(await KeyRotation.isCurrent(check, VaultCrypto.newKey(), uid: 'u1', keyVersion: 2), isFalse);
+      expect(await KeyRotation.isCurrent(check, key, uid: 'u2', keyVersion: 2), isFalse);
+      expect(await KeyRotation.isCurrent(check, key, uid: 'u1', keyVersion: 1), isFalse);
+    });
+
+    test('a device tag is tied to the vault key, the phone, the version and its public key', () async {
+      final tag = await KeyRotation.deviceTag(vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 1, publicKey: pk);
+      expect(tag, hasLength(32));
+      Future<bool> valid({List<int>? k, String uid = 'u1', String d = id, int v = 1, List<int>? p}) =>
+          KeyRotation.tagValid(tag, vaultKey: k ?? key, uid: uid, deviceId: d, keyVersion: v, publicKey: p ?? pk);
+      expect(await valid(), isTrue);
+      expect(await valid(k: VaultCrypto.newKey()), isFalse);
+      expect(await valid(uid: 'u2'), isFalse);
+      expect(await valid(d: 'b' * 32), isFalse);
+      expect(await valid(v: 2), isFalse);
+      expect(await valid(p: Uint8List(32)), isFalse);
+      expect(await valid(p: Uint8List(31)), isFalse);
+    });
+
+    test('a removal proof is tied to the vault key, the phone and the version', () async {
+      final proof = await KeyRotation.removalProof(vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 1);
+      expect(await KeyRotation.removalValid(proof, vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 1), isTrue);
+      expect(
+        await KeyRotation.removalValid(proof, vaultKey: key, uid: 'u1', deviceId: 'b' * 32, keyVersion: 1),
+        isFalse,
+      );
+      expect(await KeyRotation.removalValid(proof, vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 2), isFalse);
+      expect(
+        await KeyRotation.removalValid(proof, vaultKey: VaultCrypto.newKey(), uid: 'u1', deviceId: id, keyVersion: 1),
+        isFalse,
+      );
+      // A tag can't stand in for a proof, or the other way round.
+      final tag = await KeyRotation.deviceTag(vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 1, publicKey: pk);
+      expect(await KeyRotation.removalValid(tag, vaultKey: key, uid: 'u1', deviceId: id, keyVersion: 1), isFalse);
+    });
+
+    test('a new vault key sealed to a phone opens only on that phone, for that version', () async {
+      final seed = randomBytes(32);
+      final pair = await KeyRotation.devicePair(seed);
+      final again = await KeyRotation.devicePair(seed);
+      expect(await KeyRotation.publicKeyOf(again), await KeyRotation.publicKeyOf(pair), reason: 'kept as a seed');
+      final newKey = VaultCrypto.newKey();
+      final sealed = await KeyRotation.sealTo(
+        newKey: newKey,
+        devicePublicKey: await KeyRotation.publicKeyOf(pair),
+        uid: 'u1',
+        deviceId: id,
+        keyVersion: 2,
+      );
+      expect((sealed.from.length, sealed.box.length), (32, 73));
+      Future<Uint8List> open({SimpleKeyPair? mine, String d = id, int v = 2}) => KeyRotation.openFrom(
+        mine: mine ?? pair,
+        from: sealed.from,
+        box: sealed.box,
+        uid: 'u1',
+        deviceId: d,
+        keyVersion: v,
+      );
+      expect(await open(), newKey);
+      expect(open(mine: await KeyRotation.devicePair(randomBytes(32))), throwsA(isA<SealError>()));
+      expect(open(d: 'b' * 32), throwsA(isA<SealError>()));
+      expect(open(v: 3), throwsA(isA<SealError>()));
+    });
+  });
+
   group('Key store', () {
     setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
@@ -155,6 +230,27 @@ void main() {
       await VaultKeyStore.forgetDeviceKey('u1');
       expect(await VaultKeyStore.deviceKey('u1'), isNull);
       expect(await VaultKeyStore.deviceKey('u2'), b);
+    });
+
+    test('keeps the previous key, the key version and this phone’s identity per account', () async {
+      final old = VaultCrypto.newKey();
+      await VaultKeyStore.savePreviousKey('u1', old);
+      await VaultKeyStore.setKeyVersion('u1', 3);
+      expect(await VaultKeyStore.previousKey('u1'), old);
+      expect(await VaultKeyStore.previousKey('u2'), isNull);
+      expect(await VaultKeyStore.keyVersion('u1'), 3);
+      await VaultKeyStore.forgetPreviousKey('u1');
+      expect(await VaultKeyStore.previousKey('u1'), isNull);
+
+      final me = await VaultKeyStore.deviceIdentity('u1');
+      expect(me.id, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(me.seed, hasLength(32));
+      final same = await VaultKeyStore.deviceIdentity('u1');
+      expect(same.id, me.id);
+      expect(same.seed, me.seed);
+      expect((await VaultKeyStore.deviceIdentity('u2')).id, isNot(me.id));
+      await VaultKeyStore.forgetDeviceIdentity('u1');
+      expect((await VaultKeyStore.deviceIdentity('u1')).id, isNot(me.id), reason: 'a new phone after signing out');
     });
 
     test('Android has no keychain copy until Block Store is bridged', () async {

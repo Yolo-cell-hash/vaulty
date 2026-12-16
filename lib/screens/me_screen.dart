@@ -108,6 +108,14 @@ class MeScreen extends ConsumerWidget {
           ListGroup(
             header: 'Account',
             children: [
+              if (account == null && ref.watch(removedNoticeProvider) != null)
+                ListRow(
+                  title: 'This phone was removed from your account',
+                  subtitle: 'From another phone, so its vault was cleared. Sign in to set it up again',
+                  glyph: G.warning,
+                  chevron: false,
+                  onTap: () => ref.read(removedNoticeProvider.notifier).dismiss(),
+                ),
               if (account == null)
                 ListRow(
                   title: 'Sign in',

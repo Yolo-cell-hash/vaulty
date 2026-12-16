@@ -25,6 +25,10 @@ flutter run --dart-define=ACCOUNTS=true
 - **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
   Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
   The recovery key is the fallback.
+- **Removing a lost phone** ([devices.dart](lib/services/devices.dart), [KEYS.md](KEYS.md#removing-a-phone)): You →
+  Account → Your phones lists each phone on the account with when it was last seen. Removing one asks for the
+  recovery key and the phone's lock, makes a new vault key that only the phones that stay receive, and re-encrypts
+  every item on the next sync. The removed phone clears its vault and signs out the next time it's online.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
   a change (after the undo window), on sign-in and from You → Account → Back up now, only in the foreground. A local

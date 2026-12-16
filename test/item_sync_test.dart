@@ -47,7 +47,10 @@ void main() {
     final itemKey = await VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: uid, itemId: 'm1');
     final content = await VaultCrypto.openItem(stored.box!, itemKey, uid: uid, itemId: 'm1', itemVersion: 1);
     expect(ItemSync.decode(content)!.title, 'Passport');
-    expect(VaultCrypto.openItemKey(stored.keyBox!, VaultCrypto.newKey(), uid: uid, itemId: 'm1'), throwsA(isA<SealError>()));
+    expect(
+      VaultCrypto.openItemKey(stored.keyBox!, VaultCrypto.newKey(), uid: uid, itemId: 'm1'),
+      throwsA(isA<SealError>()),
+    );
     expect(VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: 'u2', itemId: 'm1'), throwsA(isA<SealError>()));
     expect(VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: uid, itemId: 'm2'), throwsA(isA<SealError>()));
   });
@@ -191,6 +194,85 @@ void main() {
     expect(a.mine['m1']!.title, 'Mine');
   });
 
+  group('After a phone is removed', () {
+    late Uint8List newKey;
+
+    setUp(() async {
+      a.put(memory('m1'));
+      a.put(memory('m2', title: 'Wi-Fi'));
+      await a.sync(uid);
+      await b.sync(uid);
+      newKey = VaultCrypto.newKey();
+      a.newKey(newKey);
+    });
+
+    test('every item gets a new item key under the new vault key, and the old key is forgotten', () async {
+      final before = {for (final e in server.stored[uid]!.entries) e.key: e.value};
+      final result = await a.sync(uid);
+      expect((result.reencrypted, result.staleLeft, result.uploaded), (2, 0, 0));
+      expect(a.previousKey, isNull);
+      for (final id in ['m1', 'm2']) {
+        final now = server.stored[uid]![id]!;
+        expect(now.version, before[id]!.version + 1);
+        final itemKey = await VaultCrypto.openItemKey(now.keyBox!, newKey, uid: uid, itemId: id);
+        final oldItemKey = await VaultCrypto.openItemKey(before[id]!.keyBox!, vaultKey, uid: uid, itemId: id);
+        expect(itemKey, isNot(oldItemKey), reason: 'the removed phone may have kept the old item keys');
+        expect(
+          VaultCrypto.openItemKey(now.keyBox!, vaultKey, uid: uid, itemId: id),
+          throwsA(isA<SealError>()),
+          reason: 'the old vault key no longer opens it',
+        );
+        final content = await VaultCrypto.openItem(now.box!, itemKey, uid: uid, itemId: id, itemVersion: now.version);
+        expect(ItemSync.decode(content)!.id, id);
+      }
+      // Nothing changes on the next sync.
+      final again = await a.sync(uid);
+      expect((again.reencrypted, again.uploaded, again.restored), (0, 0, 0));
+    });
+
+    test('a phone that stays reads the re-encrypted items, and an edit it made meanwhile isn’t lost', () async {
+      b.put(memory('m2', title: 'Home Wi-Fi', updated: DateTime.utc(2027, 1, 1)));
+      await a.sync(uid);
+      b.newKey(newKey);
+      final result = await b.sync(uid);
+      expect(result.unreadable, 0);
+      expect(b.previousKey, isNull);
+      expect(b.mine['m1']!.title, 'Passport');
+      await a.sync(uid);
+      expect(a.mine['m2']!.title, 'Home Wi-Fi');
+      expect(
+        await VaultCrypto.openItemKey(server.stored[uid]!['m2']!.keyBox!, newKey, uid: uid, itemId: 'm2'),
+        hasLength(32),
+      );
+    });
+
+    test('a phone still on the old key can’t read the new copies, and what it sends is re-encrypted later', () async {
+      await a.sync(uid);
+      b.put(memory('m3', title: 'Bike lock'));
+      final result = await b.sync(uid);
+      expect(result.unreadable, 2);
+      expect(server.stored[uid]!['m3'], isNotNull, reason: 'a new item under the old key is still accepted');
+      // When b catches up, a re-encrypts the item b sent with the old key.
+      a.newKey(newKey);
+      a.previousKey = vaultKey;
+      final later = await a.sync(uid);
+      expect(later.reencrypted, 1);
+      expect(
+        VaultCrypto.openItemKey(server.stored[uid]!['m3']!.keyBox!, vaultKey, uid: uid, itemId: 'm3'),
+        throwsA(isA<SealError>()),
+      );
+    });
+
+    test('the old key is kept while an item couldn’t be re-encrypted', () async {
+      server.beforeNextPut = () async => throw StateError('offline');
+      await expectLater(a.sync(uid), throwsA(isA<StateError>()));
+      expect(a.previousKey, isNotNull);
+      final result = await a.sync(uid);
+      expect(result.staleLeft, 0);
+      expect(a.previousKey, isNull);
+    });
+  });
+
   test('photos stay on the phone', () async {
     const photo = Attachment(id: 'p1', filePath: '/sandbox/p1.bin', mimeType: 'image/jpeg');
     final content = utf8.decode(ItemSync.encode(memory('m1').copyWith(attachments: const [photo])));
@@ -233,14 +315,29 @@ class _Phone implements SyncLocal {
   _Phone(this.server, this.vaultKey);
 
   final ItemServer server;
-  final Uint8List? vaultKey;
+  Uint8List? vaultKey;
+
+  /// The key before a phone was removed, until every item is re-encrypted.
+  Uint8List? previousKey;
   final mine = <String, Memory>{};
   final ledger = _Ledger();
 
   void put(Memory m) => mine[m.id] = m.copyWith(updatedAt: _toSecond(m.updatedAt));
 
-  Future<SyncResult> sync(String uid) =>
-      ItemSync(server: server, local: this, ledger: ledger, vaultKey: (_) async => vaultKey).sync(uid);
+  /// What a phone that stays does when it picks up a new vault key.
+  void newKey(Uint8List key) {
+    previousKey = vaultKey;
+    vaultKey = key;
+  }
+
+  Future<SyncResult> sync(String uid) => ItemSync(
+    server: server,
+    local: this,
+    ledger: ledger,
+    vaultKey: (_) async => vaultKey,
+    previousKey: (_) async => previousKey,
+    forgetPreviousKey: (_) async => previousKey = null,
+  ).sync(uid);
 
   @override
   Future<List<Memory>> items() async => mine.values.toList();

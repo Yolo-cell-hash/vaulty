@@ -51,3 +51,7 @@ android/local.properties
 **/*.jks
 **/*.keystore
 key.properties
+
+# Firestore rules tests
+firestore_tests/node_modules/
+firestore_tests/package-lock.json

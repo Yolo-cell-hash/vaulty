@@ -80,7 +80,7 @@ Where the build stands against the plan's phases:
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
 | 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the iCloud Keychain copy on iPhone, sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Back up now, and a new phone restores them. Not yet: photos, and Android's Block Store copy (Android relies on the recovery key until then). |
-| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Not yet: the change feed and conflict copies, photo sync, removing a lost device, and the view-only website approved by QR code. |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. You → Account → Your phones lists the phones on the account and removes a lost one with the recovery key. Not yet: the change feed and conflict copies, photo sync, and the view-only website approved by QR code. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
 
@@ -196,7 +196,11 @@ approval, including a swapped-in key showing a different code. It also covers th
 `test/item_sync_test.dart` covers encrypted backup and restore between two phones against a fake server that keeps
 versions as [firestore.rules](firestore.rules) does: first upload, restore on a new phone, edits, deletes and
 tombstones, an edit beating a delete, the later edit winning, a write race, boxes moved or replayed by the server,
-another vault key, oversized items and accounts kept apart. The rules themselves aren't emulator-tested yet.
+another vault key, oversized items, accounts kept apart, and re-encryption after a phone is removed.
+`test/devices_test.dart` covers the phone list and removing a lost phone across three phones: the recovery key check,
+the new key reaching only the phones that stay, the removed phone clearing itself, a removal or key the server made
+up being refused, and two removals at once. It also covers the Your phones and Remove screens.
+`firestore_tests/` runs the phone rules against the Firestore emulator ([its README](firestore_tests/README.md)).
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers.
 

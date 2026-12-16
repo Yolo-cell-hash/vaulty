@@ -21,13 +21,28 @@ import 'vault_keys.dart';
 /// the later edit wins; keeping the other as a conflict copy comes with the
 /// change feed in phase 2. Photos stay on the phone for now.
 class ItemSync {
-  ItemSync({required this.server, required this.local, required this.ledger, Future<Uint8List?> Function(String)? vaultKey})
-    : _vaultKey = vaultKey ?? VaultKeyStore.deviceKey;
+  ItemSync({
+    required this.server,
+    required this.local,
+    required this.ledger,
+    Future<Uint8List?> Function(String)? vaultKey,
+    Future<Uint8List?> Function(String)? previousKey,
+    Future<void> Function(String)? forgetPreviousKey,
+  }) : _vaultKey = vaultKey ?? VaultKeyStore.deviceKey,
+       _previousKey = previousKey ?? VaultKeyStore.previousKey,
+       _forgetPreviousKey = forgetPreviousKey ?? VaultKeyStore.forgetPreviousKey;
 
   final ItemServer server;
   final SyncLocal local;
   final SyncLedger ledger;
   final Future<Uint8List?> Function(String uid) _vaultKey;
+
+  /// The vault key from before the last removal (KEYS.md, "Removing a
+  /// phone"). An item still sealed under it is re-encrypted under a fresh item
+  /// key and the current vault key, and the old key is dropped once none is
+  /// left.
+  final Future<Uint8List?> Function(String uid) _previousKey;
+  final Future<void> Function(String uid) _forgetPreviousKey;
 
   /// Content format inside an item box. A later format can be told apart.
   static const contentFormat = 1;
@@ -40,30 +55,33 @@ class ItemSync {
   Future<SyncResult> sync(String uid) async {
     final vaultKey = await _vaultKey(uid);
     if (vaultKey == null) throw StateError('No vault key on this phone');
-    var result = await _pass(uid, vaultKey);
+    final previous = await _previousKey(uid);
+    var result = await _pass(uid, vaultKey, previous);
     // Another phone wrote an item between our read and our write: read again
     // and go once more, which picks its copy up.
-    if (result.conflicts > 0) result = result.then(await _pass(uid, vaultKey));
+    if (result.conflicts > 0) result = result.then(await _pass(uid, vaultKey, previous));
+    if (previous != null && result.staleLeft == 0 && result.conflicts == 0) await _forgetPreviousKey(uid);
     return result;
   }
 
-  Future<SyncResult> _pass(String uid, Uint8List vaultKey) async {
+  Future<SyncResult> _pass(String uid, Uint8List vaultKey, Uint8List? previous) async {
     final remote = {for (final r in await server.items(uid)) r.id: r};
     final mine = {for (final m in await local.items()) m.id: m};
     final known = await ledger.entries(uid);
 
-    var uploaded = 0, deletedThere = 0, unreadable = 0, tooLarge = 0, conflicts = 0;
+    var uploaded = 0, deletedThere = 0, unreadable = 0, tooLarge = 0, conflicts = 0, reencrypted = 0, staleLeft = 0;
     final changed = <Memory>[];
     final removed = <String>[];
     final agreed = <String, LedgerEntry?>{};
 
-    Future<void> upload(Memory m, RemoteItem? previous, Uint8List? itemKey) async {
+    /// True once the server has this copy.
+    Future<bool> upload(Memory m, RemoteItem? previous, Uint8List? itemKey) async {
       final version = (previous?.version ?? 0) + 1;
       final key = itemKey ?? VaultCrypto.newKey();
       final box = await VaultCrypto.sealItem(encode(m), key, uid: uid, itemId: m.id, itemVersion: version);
       if (box.length > maxBox) {
         tooLarge++;
-        return;
+        return false;
       }
       final item = RemoteItem(
         id: m.id,
@@ -75,15 +93,31 @@ class ItemSync {
         await server.put(uid, item, previousVersion: previous?.version);
       } on ItemConflict {
         conflicts++;
-        return;
+        return false;
       }
       uploaded++;
       agreed[m.id] = LedgerEntry(version: version, updated: m.updatedAt);
+      return true;
+    }
+
+    /// Sealed under the old vault key: a fresh item key and the current vault
+    /// key, so a removed phone's copy of the old key opens nothing new.
+    Future<void> reencrypt(Memory m, RemoteItem r) async {
+      if (await upload(m, r, null)) {
+        uploaded--;
+        reencrypted++;
+      } else {
+        staleLeft++;
+      }
     }
 
     Future<void> tombstone(RemoteItem previous) async {
       try {
-        await server.put(uid, RemoteItem.deleted(id: previous.id, version: previous.version + 1), previousVersion: previous.version);
+        await server.put(
+          uid,
+          RemoteItem.deleted(id: previous.id, version: previous.version + 1),
+          previousVersion: previous.version,
+        );
       } on ItemConflict {
         conflicts++;
         return;
@@ -119,10 +153,21 @@ class ItemSync {
         continue;
       }
 
-      final ({Memory memory, Uint8List itemKey})? theirs;
+      ({Memory memory, Uint8List itemKey})? theirs;
+      var stale = false;
       try {
         theirs = await _open(uid, vaultKey, r);
       } on SealError {
+        if (previous != null) {
+          try {
+            theirs = await _open(uid, previous, r);
+            stale = true;
+          } on SealError {
+            theirs = null;
+          }
+        }
+      }
+      if (theirs == null) {
         // Not ours to judge: leave it as it is on both sides.
         unreadable++;
         continue;
@@ -130,20 +175,29 @@ class ItemSync {
 
       if (m == null) {
         if (e != null && e.version == r.version) {
-          // Deleted on this phone, and nobody changed it since.
+          // Deleted on this phone, and nobody changed it since. The tombstone
+          // also clears the old-key copy.
           await tombstone(r);
         } else {
           // New from another phone, or edited there after this phone deleted it.
           changed.add(theirs.memory);
           agreed[id] = LedgerEntry(version: r.version, updated: theirs.memory.updatedAt);
+          if (stale) await reencrypt(theirs.memory, r);
         }
       } else if (_newer(m.updatedAt, theirs.memory.updatedAt)) {
-        await upload(m, r, theirs.itemKey);
+        // Never reuse an item key the old vault key could open.
+        if (stale) {
+          await reencrypt(m, r);
+        } else {
+          await upload(m, r, theirs.itemKey);
+        }
       } else if (_newer(theirs.memory.updatedAt, m.updatedAt)) {
         changed.add(theirs.memory);
         agreed[id] = LedgerEntry(version: r.version, updated: theirs.memory.updatedAt);
-      } else if (e?.version != r.version) {
-        agreed[id] = LedgerEntry(version: r.version, updated: m.updatedAt);
+        if (stale) await reencrypt(theirs.memory, r);
+      } else {
+        if (e?.version != r.version) agreed[id] = LedgerEntry(version: r.version, updated: m.updatedAt);
+        if (stale) await reencrypt(m, r);
       }
     }
 
@@ -159,6 +213,8 @@ class ItemSync {
       unreadable: unreadable,
       tooLarge: tooLarge,
       conflicts: conflicts,
+      reencrypted: reencrypted,
+      staleLeft: staleLeft,
     );
   }
 
@@ -229,6 +285,8 @@ class SyncResult {
     this.unreadable = 0,
     this.tooLarge = 0,
     this.conflicts = 0,
+    this.reencrypted = 0,
+    this.staleLeft = 0,
   });
 
   /// New copies sent to the server.
@@ -252,6 +310,13 @@ class SyncResult {
   /// Items another phone wrote first, still to pick up.
   final int conflicts;
 
+  /// Items moved from the old vault key to the current one after a removal.
+  final int reencrypted;
+
+  /// Items still under the old vault key (too big, or another phone wrote
+  /// first); the old key stays until there are none.
+  final int staleLeft;
+
   /// This pass followed by [next], the retry after a conflict.
   SyncResult then(SyncResult next) => SyncResult(
     uploaded: uploaded + next.uploaded,
@@ -261,5 +326,7 @@ class SyncResult {
     unreadable: next.unreadable,
     tooLarge: next.tooLarge,
     conflicts: next.conflicts,
+    reencrypted: reencrypted + next.reencrypted,
+    staleLeft: next.staleLeft,
   );
 }

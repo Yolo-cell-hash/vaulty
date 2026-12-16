@@ -11,21 +11,36 @@ service cloud.firestore {
     }
 
     // The vault key sealed under the recovery key: 1 + 24 + 32 + 16 bytes.
+    // keyVersion and keyCheck arrive with the first removal of a phone: which
+    // vault key is current, and a box only it opens (1 + 24 + 16 + 16 bytes).
     function validVault(data) {
-      return data.keys().hasOnly(['version', 'recovery', 'created', 'updated'])
+      return data.keys().hasOnly(['version', 'recovery', 'created', 'updated', 'keyVersion', 'keyCheck'])
         && data.version == 1
         && data.recovery is bytes
         && data.recovery.size() == 73
         && data.created is timestamp
-        && data.updated == request.time;
+        && data.updated == request.time
+        && (!('keyVersion' in data) || (data.keyVersion is int && data.keyVersion >= 1))
+        && (!('keyCheck' in data) || (data.keyCheck is bytes && data.keyCheck.size() == 57));
+    }
+
+    function keyVersionOf(data) {
+      return data.get('keyVersion', 1);
     }
 
     match /vaults/{uid} {
       allow read, delete: if signedInAs(uid);
       allow create: if signedInAs(uid) && validVault(request.resource.data);
+      // The key version only goes up, one at a time, and a new one comes with
+      // a new key check and recovery box (KEYS.md, "Removing a phone").
       allow update: if signedInAs(uid)
         && validVault(request.resource.data)
-        && request.resource.data.created == resource.data.created;
+        && request.resource.data.created == resource.data.created
+        && (keyVersionOf(request.resource.data) == keyVersionOf(resource.data)
+          || (keyVersionOf(request.resource.data) == keyVersionOf(resource.data) + 1
+            && 'keyCheck' in request.resource.data
+            && request.resource.data.keyCheck != resource.data.get('keyCheck', null)
+            && request.resource.data.recovery != resource.data.recovery));
     }
 
     // A new phone asking to be approved: its X25519 public key and a name.
@@ -84,6 +99,88 @@ service cloud.firestore {
       allow update: if signedInAs(uid)
         && validItem(request.resource.data)
         && request.resource.data.version == resource.data.version + 1;
+    }
+
+    // ----- Phones on the account (devices.dart, KEYS.md "Removing a phone") -----
+    // Each phone's name, platform, last seen, its X25519 public key and a tag
+    // under the vault key vouching for it (32 bytes each). At a removal, each
+    // phone that stays gets the new vault key sealed to it (rekeyFrom 32 bytes,
+    // rekeyBox 73), in the same write as the vault record's new key version;
+    // each removed phone is marked with a proof (32 bytes) and keeps no new key.
+    // A removed record never comes back, so the lost phone can't undo it.
+
+    function validDeviceId(deviceId) {
+      return deviceId.size() == 32 && deviceId.matches('[0-9a-f]+');
+    }
+
+    function validDevice(data) {
+      return data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 40
+        && data.platform in ['ios', 'android']
+        && data.publicKey is bytes
+        && data.publicKey.size() == 32
+        && data.tag is bytes
+        && data.tag.size() == 32
+        && data.tagVersion is int
+        && data.tagVersion >= 1
+        && data.added is timestamp
+        && data.lastSeen is timestamp;
+    }
+
+    function vaultPath(uid) {
+      return /databases/$(database)/documents/vaults/$(uid);
+    }
+
+    function changed(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /vaults/{uid}/devices/{deviceId} {
+      allow read: if signedInAs(uid);
+
+      allow create: if signedInAs(uid)
+        && validDeviceId(deviceId)
+        && exists(vaultPath(uid))
+        && request.resource.data.keys().hasOnly(['name', 'platform', 'publicKey', 'tag', 'tagVersion', 'added', 'lastSeen'])
+        && validDevice(request.resource.data)
+        && request.resource.data.added == request.time
+        && request.resource.data.lastSeen == request.time;
+
+      allow update: if signedInAs(uid)
+        && resource.data.get('removed', false) == false
+        && validDevice(request.resource.data)
+        && request.resource.data.publicKey == resource.data.publicKey
+        && request.resource.data.added == resource.data.added
+        && (
+          // Checking in: last seen now, and a fresh tag after a key change.
+          (changed(['lastSeen', 'tag', 'tagVersion'])
+            && request.resource.data.lastSeen == request.time)
+          // A removal elsewhere: the new key for this phone, in the same
+          // write as the vault record's new version.
+          || (changed(['rekeyVersion', 'rekeyFrom', 'rekeyBox', 'tag', 'tagVersion'])
+            && request.resource.data.rekeyVersion is int
+            && request.resource.data.rekeyVersion == keyVersionOf(getAfter(vaultPath(uid)).data)
+            && request.resource.data.rekeyVersion == keyVersionOf(get(vaultPath(uid)).data) + 1
+            && request.resource.data.tagVersion == request.resource.data.rekeyVersion
+            && request.resource.data.rekeyFrom is bytes
+            && request.resource.data.rekeyFrom.size() == 32
+            && request.resource.data.rekeyBox is bytes
+            && request.resource.data.rekeyBox.size() == 73)
+          // Removed, or signed out: marked with a proof, and no new key kept.
+          || (request.resource.data.removed == true
+            && request.resource.data.removedAt == request.time
+            && request.resource.data.removalProof is bytes
+            && request.resource.data.removalProof.size() == 32
+            && request.resource.data.removalVersion is int
+            && request.resource.data.keys().hasOnly(['name', 'platform', 'publicKey', 'tag', 'tagVersion', 'added', 'lastSeen',
+              'removed', 'removedAt', 'removalProof', 'removalVersion'])
+            && changed(['removed', 'removedAt', 'removalProof', 'removalVersion', 'rekeyVersion', 'rekeyFrom', 'rekeyBox']))
+        );
+
+      // Only removed records, or every record once the vault itself is gone.
+      allow delete: if signedInAs(uid)
+        && (resource.data.get('removed', false) == true || !exists(vaultPath(uid)));
     }
 
     // Everything else stays shut.
