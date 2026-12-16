@@ -177,7 +177,8 @@ class ItemSync {
   static Uint8List encode(Memory m) =>
       utf8.encode(jsonEncode({'format': contentFormat, 'memory': VaultBackup.memoryToJson(m, const {})}));
 
-  @visibleForTesting
+  /// The reverse of [encode]; null for a format this build doesn't know. The
+  /// view-only website opens items with it too.
   static Memory? decode(List<int> content) {
     try {
       final root = jsonDecode(utf8.decode(content)) as Map<String, dynamic>;

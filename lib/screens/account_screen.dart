@@ -13,6 +13,7 @@ import '../widgets/nav_bar.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
 import 'recovery_key_screen.dart';
+import 'web_sessions_screen.dart';
 
 /// Who is signed in, with signing out and deleting the account.
 class AccountScreen extends ConsumerStatefulWidget {
@@ -183,6 +184,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       : () => Navigator.of(
                           context,
                         ).push(screenRoute<void>(AppScreen.approveDevices, (_) => const ApproveDevicesScreen())),
+                ),
+                ListRow(
+                  title: 'Open on a computer',
+                  subtitle: 'Scan the code on Vaulty’s website to view your vault there',
+                  glyph: G.scan,
+                  onTap: _busy
+                      ? null
+                      : () => Navigator.of(
+                          context,
+                        ).push(screenRoute<void>(AppScreen.webSessions, (_) => const WebSessionsScreen())),
                 ),
                 ListRow(
                   title: 'New recovery key',

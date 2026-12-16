@@ -13,6 +13,7 @@ outside the team review it before any of it ships.** Code: [vault_keys.dart](lib
 | Keychain copy | (the vault key) | With the vault key | iCloud Keychain (iOS) or Block Store (Android), end-to-end encrypted by Apple or Google | Restore after losing every device |
 | Item key | 256 bits, random | Per item and per photo, when it's first uploaded | Next to the item, wrapped by the vault key | That item's content |
 | Approval key pair | X25519, one per request | On a new device, for one approval | Memory only, gone after | Receiving the vault key from an approving device |
+| Website key pair | X25519, one per QR code | In the browser, for each code it shows | The browser tab's memory only | Receiving item keys from the phone that scans the code |
 
 The local SQLCipher database and photo keys stay as they are, and never leave the phone.
 
@@ -24,6 +25,8 @@ The local SQLCipher database and photo keys stay as they are, and never leave th
   needed; Argon2id is reserved for anything a person makes up.
 - **Device approval:** X25519 key agreement between a throwaway key pair on each side, then HKDF-SHA256 (salt
   `vaulty/v1/approval-salt`, info `vaulty/v1/approval/<request id>`), then XChaCha20-Poly1305.
+- **View-only website:** the same construction as device approval with its own labels: X25519, then HKDF-SHA256
+  (salt `vaulty/v1/web-salt`, info `vaulty/v1/web/<link id>`), then XChaCha20-Poly1305.
 - **Library:** `package:cryptography` (Dart), already used for backups and photos. No home-made primitives.
 - **Randomness:** the platform's secure random generator only.
 
@@ -41,6 +44,7 @@ reused as something else:
 | Item key under the vault key | `vaulty/v1/item-key/<account uid>/<item id>` |
 | Item content under its item key | `vaulty/v1/item/<account uid>/<item id>/<version>` |
 | Vault key to an approved device | `vaulty/v1/approval/<account uid>/<request id>` |
+| Item keys to a browser | `vaulty/v1/web/<account uid>/<link id>` |
 
 **Recovery key as shown:** 32 Crockford base32 characters in eight groups of four, for example
 `7K2M-QX4D-…`. Reading it back ignores case, spaces and dashes, reads `I`/`L` as `1` and `O` as `0`, and rejects
@@ -65,6 +69,20 @@ Writes go through a transaction that checks the version it read, so two phones c
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
 
+**Website code (QR):** `vaultyweb1:<link id>:<public key, base64url, no padding>:<label, percent-encoded>`. The link id
+is the browser's anonymous Firebase uid. The label ("Browser on a Mac") is what the browser says about itself and
+proves nothing; it's cut to 40 characters.
+
+**Website bundle** (what the phone seals to the browser): JSON `{"format": 1, "uid", "link", "expires" (ms since
+epoch, UTC), "keys": {item id: item key, base64}}`. The browser checks that `uid` and `link` match the box's
+associated data and refuses a bundle whose `expires` has passed.
+
+**Web sessions** at `vaults/{uid}/webSessions/{link id}`: `label`, `created` (server time), `expires`. **Links** at
+`webLinks/{link id}`: the browser's `publicKey` and `created`, then the phone's `uid`, `approverKey`, `box` (the
+sealed bundle, at most 1,000,000 bytes, about 9,000 items) and the same `expires`. The rules let a browser read
+`vaults/{uid}/items` only while a session record for its own sign-in exists and hasn't expired, let only the account
+write that record, and only in one batch with the answer to a code less than 5 minutes old, for at most an hour.
+
 ## Flows
 
 1. **First sign-in:** if the server has no record, make the vault key, save it on the phone and to the Keychain copy
@@ -81,12 +99,22 @@ phones. A server that swapped in its own public key would make the codes differ,
 4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items), seal the new vault key under
    the recovery key again, and hand it to the remaining devices.
 5. **Sign out:** delete the device copy of the vault key. The Keychain copy stays, so signing back in is easy.
-6. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
+6. **View-only website:** the browser signs in to Firebase anonymously (kept in memory only), makes a website key
+   pair, posts the public half to `webLinks/{link id}` and shows it in a QR code, with a fresh code every few
+   minutes. On the phone, You → Account → Open on a computer scans it and asks to approve. The phone backs up, opens
+   the item key of every live item on the server with the vault key, seals them to the public key **read from the
+   camera**, and writes the session record and the answer in one batch. The browser opens the bundle, reads the
+   items, and opens each with its item key. It never gets the vault key. The session lasts 15 minutes: the browser
+   drops every key and decrypted item when it ends, when the person signs out there, or when the phone signs it out
+   (deleting the session record, which the rules then use to refuse every read). Items saved after the approval
+   have item keys the browser doesn't hold, so it shows them as hidden until the next approval.
+7. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
    the device copy and the Keychain copy.
 
 ## What the server can learn
 
-Account email, sign-in provider, device list, how many items there are, their sizes and when they change. Never a
+Account email, sign-in provider, device list, how many items there are, their sizes and when they change, and when a
+website session was opened, for how long, and the label its browser gave. Never a
 title, detail, person, date, photo or search, and never a key it can use.
 
 ## Open questions for the reviewer
@@ -102,3 +130,24 @@ title, detail, person, date, photo or search, and never a key it can use.
   hide an item. Is that acceptable for phase 1, or should a phone keep a signed list of what it last saw?
 - Items: the later edit wins by the phones' own clocks, to the second. Box sizes show roughly how long an item is
   (no padding). Should boxes be padded to size buckets?
+- **View-only website** (reviewer, please look at these first; nothing here is deployed):
+  - The browser gets item keys, not the vault key. But an item keeps its key across edits, so a browser that kept
+    the keys past its session could open later versions of those items if it ever got the boxes again. The rules
+    stop it reading after the session, so this needs a server breach as well. Is that acceptable, or should a web
+    session get freshly wrapped per-session keys (one write per item per approval), or should items get a new key on
+    the first edit after a web session?
+  - The site's own code is the weak point of any end-to-end encrypted website: whoever can change the JavaScript the
+    host serves can take the keys after the next approval. Which hosting, Content-Security-Policy and release
+    checks (pinned builds, published hashes, Subresource Integrity) should come with it?
+  - QR phishing: someone could show a person a code from their own browser and ask them to scan it. The phone takes
+    the public key from the camera, so the server can't swap it, but it can't know which site showed the code. The
+    phone's wording says to approve only a code on a site you opened yourself. Is that enough, or should the browser
+    also show a short code to compare, or the QR carry the site's address for the phone to show?
+  - Expiry is enforced twice: the rules refuse reads after `expires`, and the browser drops its keys at the same
+    time. A modified page could keep what it already decrypted in memory. Is a 15-minute, view-only session short
+    enough to accept that?
+  - Anonymous sign-ins and unanswered links pile up. A Firestore TTL policy on `webLinks.created` and
+    `webSessions.expires`, and deleting old anonymous users, would tidy them; App Check for the web (reCAPTCHA
+    Enterprise) would slow down abuse. Should either be required before launch?
+  - The bundle carries every item key in one box, so the server learns roughly how many items there are, which it
+    already knows from the items themselves.

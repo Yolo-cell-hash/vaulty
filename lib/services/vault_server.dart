@@ -105,6 +105,11 @@ class FirestoreVaultServer implements VaultServer {
     for (final request in (await doc.collection('requests').get()).docs) {
       await request.reference.delete();
     }
+    // Browsers with the vault open lose it with the account.
+    for (final session in (await doc.collection('webSessions').get()).docs) {
+      await session.reference.delete();
+      await FirebaseFirestore.instance.doc('webLinks/${session.id}').delete().catchError((Object _) {});
+    }
     await doc.delete();
   });
 

@@ -75,7 +75,8 @@ service cloud.firestore {
     }
 
     match /vaults/{uid}/items/{itemId} {
-      allow read, delete: if signedInAs(uid);
+      allow read: if signedInAs(uid) || webSessionOpen(uid);
+      allow delete: if signedInAs(uid);
       allow create: if signedInAs(uid)
         && validItemId(itemId)
         && exists(/databases/$(database)/documents/vaults/$(uid))
@@ -84,6 +85,71 @@ service cloud.firestore {
       allow update: if signedInAs(uid)
         && validItem(request.resource.data)
         && request.resource.data.version == resource.data.version + 1;
+    }
+
+    // ----- View-only website (web_access.dart, KEYS.md) -----
+    // A browser signs in anonymously; its uid is the link id. It posts its
+    // X25519 public key to webLinks/{linkId} and shows it in a QR code. The
+    // phone that scans it writes, in one batch, a session record under its own
+    // vault and its answer into the link: the item keys sealed to the browser.
+    // The session record is what lets the browser read items, until it
+    // expires or the phone deletes it.
+
+    // A session record for the browser signed in now, not yet expired.
+    function webSessionOpen(uid) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/vaults/$(uid)/webSessions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/vaults/$(uid)/webSessions/$(request.auth.uid)).data.expires
+          > request.time;
+    }
+
+    match /vaults/{uid}/webSessions/{linkId} {
+      allow read: if signedInAs(uid) || (request.auth != null && request.auth.uid == linkId);
+      // The phone signs a browser out, or the browser signs itself out.
+      allow delete: if signedInAs(uid) || (request.auth != null && request.auth.uid == linkId);
+      // Only with the answer in the same batch, to a code that's still open,
+      // for at most an hour (the app asks for 15 minutes).
+      allow create: if signedInAs(uid)
+        && linkId != uid
+        && request.resource.data.keys().hasOnly(['label', 'created', 'expires'])
+        && request.resource.data.label is string
+        && request.resource.data.label.size() <= 40
+        && request.resource.data.created == request.time
+        && request.resource.data.expires is timestamp
+        && request.resource.data.expires > request.time
+        && request.resource.data.expires <= request.time + duration.value(60, 'm')
+        && getAfter(/databases/$(database)/documents/webLinks/$(linkId)).data.get('uid', '') == uid
+        && getAfter(/databases/$(database)/documents/webLinks/$(linkId)).data.expires
+          == request.resource.data.expires;
+    }
+
+    match /webLinks/{linkId} {
+      // Only the browser that made it reads it; the phone never needs to.
+      allow read: if request.auth != null && request.auth.uid == linkId;
+      allow create: if request.auth != null
+        && request.auth.uid == linkId
+        && request.resource.data.keys().hasOnly(['publicKey', 'created'])
+        && request.resource.data.publicKey is bytes
+        && request.resource.data.publicKey.size() == 32
+        && request.resource.data.created == request.time;
+      // A phone answers once, within 5 minutes, with its own vault, and only
+      // together with the session record.
+      allow update: if request.auth != null
+        && request.auth.uid != linkId
+        && !('uid' in resource.data)
+        && request.time < resource.data.created + duration.value(5, 'm')
+        && exists(/databases/$(database)/documents/vaults/$(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'approverKey', 'box', 'expires'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.approverKey is bytes
+        && request.resource.data.approverKey.size() == 32
+        && request.resource.data.box is bytes
+        && request.resource.data.box.size() >= 41
+        && request.resource.data.box.size() <= 1000000
+        && request.resource.data.expires is timestamp
+        && existsAfter(/databases/$(database)/documents/vaults/$(request.auth.uid)/webSessions/$(linkId));
+      allow delete: if request.auth != null
+        && (request.auth.uid == linkId || resource.data.get('uid', '') == request.auth.uid);
     }
 
     // Everything else stays shut.

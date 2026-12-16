@@ -62,3 +62,5 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
    instead of later-edit-wins, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
    the rules.
 9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
+10. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, choose hosting, and the rest
+    of the list in [WEB.md](WEB.md).
