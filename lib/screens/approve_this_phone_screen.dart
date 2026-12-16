@@ -33,7 +33,11 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
   @override
   void initState() {
     super.initState();
-    _start();
+    // _start reads the theme (for its toast), which isn't allowed until
+    // initState has finished, so ask once the first frame is in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _start();
+    });
   }
 
   @override
