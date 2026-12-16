@@ -127,8 +127,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   }
 
   /// Copies from the encrypted backup, saved as they are: their own edit
-  /// times, and this phone's photos (photos aren't synced yet). [removed] were
-  /// deleted on another phone. [marks] sets or clears conflict marks.
+  /// times, and the photos sync settled on for each (this phone's files, plus
+  /// placeholders for photos still to download). Photo files no longer named
+  /// are removed. [removed] were deleted on another phone. [marks] sets or
+  /// clears conflict marks.
   ///
   /// [seen] is each item's edit time when sync read it (null: not here). An
   /// item edited or deleted here since, or waiting out its undo window, is
@@ -147,6 +149,11 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
             existing[id]?.updatedAt.millisecondsSinceEpoch != seen[id]?.millisecondsSinceEpoch)
           id,
     };
+    // With the photos sync settled on for each, not this phone's old list.
+    final saves = [
+      for (final incoming in changed)
+        if (!skipped.contains(incoming.id)) incoming,
+    ];
     final deletes = [
       for (final id in removed)
         if (!skipped.contains(id)) id,
@@ -154,17 +161,20 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     // One transaction: a conflict copy is saved with the server version that
     // replaces its original, never after it.
     await repository.applySynced(
-      saves: [
-        for (final incoming in changed)
-          if (!skipped.contains(incoming.id))
-            incoming.copyWith(attachments: existing[incoming.id]?.attachments ?? const []),
-      ],
+      saves: saves,
       deletes: deletes,
       marks: {
         for (final e in marks.entries)
           if (!skipped.contains(e.key)) e.key: e.value,
       },
     );
+    // Photo files the synced copies no longer name.
+    for (final incoming in saves) {
+      final kept = incoming.attachments.map((a) => a.id).toSet();
+      for (final a in existing[incoming.id]?.attachments ?? const <Attachment>[]) {
+        if (!kept.contains(a.id)) await AttachmentStore.remove(a);
+      }
+    }
     for (final id in deletes) {
       _pendingDeletes.remove(id)?.cancel();
       _pendingMemories.remove(id);
@@ -180,6 +190,17 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// A delete is still in its undo window: sync waits for it.
   bool get deletesPending => _pendingDeletes.isNotEmpty;
+
+  /// A photo another phone added has been downloaded into [file]. A vault
+  /// write like any other, so it waits its turn.
+  Future<void> photoArrived(String memoryId, Attachment file) => _serial(() async {
+    if (!await repository.setAttachmentPath(memoryId, file.id, file.filePath)) {
+      // The item lost that photo meanwhile.
+      await AttachmentStore.remove(file);
+      return;
+    }
+    await _reload();
+  });
 
   /// What sync sees of this phone: the vault, with items still in their undo
   /// window counted as here and unchanged, so a delete never reaches the

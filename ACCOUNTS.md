@@ -89,13 +89,19 @@ steps only you can do.
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 3. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
 4. **Items:** encrypted upload and restore is built. Still to do: **publish the updated
-   [firestore.rules](firestore.rules)** (the items section) in the Firebase console, photo sync, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
-   the rules.
+   [firestore.rules](firestore.rules)** (the items section) in the Firebase console, purging tombstones after 30 days
+   (a scheduled Cloud Function), and emulator tests for the rules.
 5. **Android keychain copy:** built ([BlockStoreBridge.kt](android/app/src/main/kotlin/com/apex/vaulty/vaulty/BlockStoreBridge.kt)).
    Test it on real phones before shipping: a restore through device setup, and a reinstall with Google backup on. It
    needs Google Play services, a screen lock and a Google account on the phone; without them Android relies on
    approval and the recovery key.
 6. **Check on a real phone** after the setup above: both sign-ins on both platforms, and deleting an Apple account on
    Android (Apple's token revocation may not be available there; the account is still deleted).
-7. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
+7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), with
+   emulator tests for [storage.rules](storage.rules) in [rules_test](rules_test). To turn it on: **set up Cloud
+   Storage** in the Firebase console (it needs the Blaze plan, with a budget alert), then **publish
+   [storage.rules](storage.rules)** there. Still to do: a server-side limit on each account's photo space (the 1 GB is
+   counted on the phone only), a sweep for objects no item names (from uploads cut off mid-way), and shrinking photos
+   to about 300 KB before sealing, which the plan names as the biggest cost lever.
+8. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).

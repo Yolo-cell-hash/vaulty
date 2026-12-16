@@ -43,16 +43,18 @@ class AttachmentStore {
     return Attachment(id: id, filePath: out.path, mimeType: mimeType);
   }
 
-  /// Encrypts in-memory bytes (e.g. a photo from a restored backup).
-  static Future<Attachment> importBytes(Uint8List bytes, {String mimeType = 'image/jpeg'}) async {
+  /// Encrypts in-memory bytes (e.g. a photo from a restored backup). A photo
+  /// synced from another phone keeps its [id], which names it on every phone.
+  static Future<Attachment> importBytes(Uint8List bytes, {String mimeType = 'image/jpeg', String? id}) async {
     final box = await _algo.encrypt(bytes, secretKey: await _secret());
-    final id = const Uuid().v4();
+    id ??= const Uuid().v4();
     final out = File(p.join((await _dir()).path, '$id.vault'));
     await out.writeAsBytes(box.concatenation(), flush: true);
     return Attachment(id: id, filePath: out.path, mimeType: mimeType);
   }
 
   static Future<Uint8List> read(Attachment a) async {
+    if (a.isPending) throw StateError('Photo ${a.id} hasn’t arrived on this phone yet');
     final cached = _cache[a.filePath];
     if (cached != null) return cached;
     final data = await File(a.filePath).readAsBytes();
@@ -68,6 +70,7 @@ class AttachmentStore {
   }
 
   static Future<void> remove(Attachment a) async {
+    if (a.isPending) return;
     _cache.remove(a.filePath);
     final f = File(a.filePath);
     if (await f.exists()) await f.delete();

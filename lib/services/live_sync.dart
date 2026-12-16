@@ -9,7 +9,14 @@ import 'item_sync.dart';
 /// Where sync of items stands on this phone.
 @immutable
 class SyncStatus {
-  const SyncStatus({this.running = false, this.lastSynced, this.error, this.live = false, this.offline = false});
+  const SyncStatus({
+    this.running = false,
+    this.lastSynced,
+    this.error,
+    this.live = false,
+    this.offline = false,
+    this.photoNote,
+  });
 
   final bool running;
   final DateTime? lastSynced;
@@ -25,6 +32,10 @@ class SyncStatus {
   /// as the feed hears from the server again.
   final bool offline;
 
+  /// Photos left out of the last sync, in words for the person; null when
+  /// every photo is in step.
+  final String? photoNote;
+
   SyncStatus copyWith({
     bool? running,
     DateTime? lastSynced,
@@ -38,6 +49,17 @@ class SyncStatus {
     error: clearError ? null : (error ?? this.error),
     live: live ?? this.live,
     offline: offline ?? this.offline,
+    photoNote: photoNote,
+  );
+
+  /// The same, with [note] as the photo line (null clears it).
+  SyncStatus withPhotoNote(String? note) => SyncStatus(
+    running: running,
+    lastSynced: lastSynced,
+    error: error,
+    live: live,
+    offline: offline,
+    photoNote: note,
   );
 }
 

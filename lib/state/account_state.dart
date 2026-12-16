@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/photo_ledger.dart';
 import '../data/sync_ledger.dart';
 
 import '../services/account_service.dart';
 import '../services/analytics.dart';
+import '../services/photo_server.dart';
 import '../services/vault_keys.dart';
 import '../services/vault_server.dart';
 import '../services/vault_setup.dart';
@@ -72,18 +74,29 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     if (uid != null) {
       await VaultSetup.deleted(uid);
       await const DbSyncLedger().forget(uid);
+      await const DbPhotoLedger().forgetAccount(uid);
     }
     state = const AsyncData(null);
     Analytics.track(UsageEvent.accountDeleted());
     return true;
   }
 
-  /// The vault record first, then the items, while the account still exists
-  /// to authorise both. With the record gone the rules refuse new items, so
-  /// another signed-in phone syncing during the sweep can't put one back.
+  /// The vault record first, then the items and photos, while the account
+  /// still exists to authorise them. With the record gone the rules refuse
+  /// new items, so another signed-in phone syncing during the sweep can't put
+  /// one back.
   static Future<void> _deleteServerCopies(String uid) async {
     await VaultSetup.deleteServerCopy(uid);
     await ItemSyncNotifier.server.deleteAll(uid);
+    try {
+      await ItemSyncNotifier.photoServer.deleteAll(uid);
+    } on PhotoServerException catch (e) {
+      throw AccountError(
+        e.failure == PhotoFailure.offline
+            ? 'Couldn’t reach Vaulty. Check your connection and try again.'
+            : 'Couldn’t delete your backed-up photos. Try again in a moment.',
+      );
+    }
   }
 
   /// On a new phone: asks a phone with the vault to approve this one.

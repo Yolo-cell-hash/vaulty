@@ -71,16 +71,17 @@ SQLCipher database stays the source of truth.
 - **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
-  delete). Photos stay on the phone for now.
-  [firestore.rules](firestore.rules) is the source for the rules; paste it into the Firebase console after a change.
+  delete). Photos, once Cloud Storage is set up, go to `vaults/{uid}/photos/{photoId}`, each sealed on the phone
+  under its own key. [firestore.rules](firestore.rules) and [storage.rules](storage.rules) are the source for the
+  rules; paste them into the Firebase console after a change.
 
 Where the build stands against the plan's phases:
 
 | Phase | Status |
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
-| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. Not yet: photos. |
-| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: photo sync, and removing a lost device. |
+| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. Encrypted photo sync is built behind the switch (`photo_sync.dart`): photos are sealed on the phone with their own keys, backed up before their item names them, downloaded on other phones, and deleted from the server with their item; it needs Cloud Storage set up and [storage.rules](storage.rules) published first (ACCOUNTS.md). The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: removing a lost device. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
 
@@ -107,6 +108,9 @@ lib/
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
+storage.rules    Cloud Storage security rules for sealed photos (not published yet)
+firebase.json    Hosting for the website, and the Firebase emulators for both rules files
+rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
 web/             the website's page and icons
 ```
@@ -205,7 +209,13 @@ oversized items and accounts kept apart. The fakes live in `test/support/sync_fa
 readings ignored, offline retries and catch-up, pending deletes waiting out the undo window, background, sign-out and
 an expired sign-in.
 `test/conflict_banner_test.dart` covers the conflict copy banner and its choices on an item's page.
-The rules themselves are tested on the Firestore emulator by scripts kept outside the repo.
+The Firestore rules are tested on the Firestore emulator by scripts kept outside the repo.
+`test/photo_sync_test.dart` runs photo sync between two phones the way the app does (upload, items, download, delete):
+sealing bound to account and id, photos reaching the other phone, items backed up before photo sync, photos added or
+removed on both phones at once, deletes, an item kept after a delete, photos too big or over the account's space,
+lost connections and refusals, lost or swapped photos, and accounts kept apart. `test/encrypted_image_test.dart`
+covers the placeholder for a photo still downloading. [rules_test](rules_test) checks [storage.rules](storage.rules)
+against the Storage emulator: own folder only, written once, id shape, sizes, content type and metadata.
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers.
 

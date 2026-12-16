@@ -1,14 +1,19 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/conflict_store.dart';
+import '../data/photo_ledger.dart';
 import '../data/sync_ledger.dart';
 import '../models/memory.dart';
 import '../services/account_service.dart';
+import '../services/attachment_store.dart';
 import '../services/item_server.dart';
 import '../services/item_sync.dart';
 import '../services/live_sync.dart';
+import '../services/photo_server.dart';
+import '../services/photo_sync.dart';
 import '../services/vault_keys.dart';
 import 'account_state.dart';
 import 'vault_state.dart';
@@ -20,12 +25,20 @@ final itemSyncProvider = NotifierProvider<ItemSyncNotifier, SyncStatus>(ItemSync
 /// Runs [LiveSync] for the signed-in account: after sign-in, after the vault
 /// key arrives, a moment after each change, when another phone changes an
 /// item (the change feed), when the connection comes back, and when asked.
-/// Off unless the build turns accounts on (the same switch, `ACCOUNTS`), and
-/// off for anyone who isn't signed in or whose phone doesn't hold the vault
-/// key yet. Only while the app is in the foreground.
+/// Each pass sends new photos first, then the items, then fetches photos other
+/// phones added and clears photos nobody names any more. Off unless the build
+/// turns accounts on (the same switch, `ACCOUNTS`), and off for anyone who
+/// isn't signed in or whose phone doesn't hold the vault key yet. Only while
+/// the app is in the foreground.
 class ItemSyncNotifier extends Notifier<SyncStatus> {
   /// Where sealed items go. Tests swap in a fake.
   static ItemServer server = const FirestoreItemServer();
+
+  /// Where sealed photos go. Tests swap in a fake.
+  static PhotoServer photoServer = const FirebasePhotoServer();
+
+  /// This phone's photo keys and their state. Tests swap in a fake.
+  static PhotoLedger photoLedger = const DbPhotoLedger();
 
   /// Longer than the undo window for deletes, so an undone delete never
   /// reaches the server.
@@ -33,6 +46,9 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
 
   LiveSync? _live;
   bool _foreground = true;
+
+  /// The last pass's line on photos; null when every photo is in step.
+  String? _photoNote;
 
   @override
   SyncStatus build() {
@@ -50,18 +66,39 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     final live = _live;
     if (live != null && live.uid == uid) return live;
     live?.stop();
+    _photoNote = null;
     final next = LiveSync(
       uid: uid,
       server: server,
-      pass: ({remote}) =>
-          ItemSync(server: server, local: _VaultLocal(ref), ledger: const DbSyncLedger()).sync(uid, remote: remote),
+      pass: ({remote}) => _pass(uid, remote),
       hasKey: () async => await VaultKeyStore.deviceKey(uid) != null,
       deletesPending: () => ref.read(vaultProvider.notifier).deletesPending,
-      onStatus: (s) => state = s,
+      onStatus: (s) => state = s.withPhotoNote(_photoNote),
       localDelay: delay,
     );
     if (!_foreground) next.pause();
     return _live = next;
+  }
+
+  /// One pass: photos up first, so an item never names a photo other phones
+  /// can't get; then the items; then photos down, and server photos no item
+  /// names any more (only when every server item could be read).
+  Future<SyncResult> _pass(String uid, List<RemoteItem>? remote) async {
+    final local = _VaultLocal(ref);
+    final photos = PhotoSync(server: photoServer, ledger: photoLedger, local: _PhotoFiles(ref));
+    final up = await photos.upload(uid, await local.items());
+    final result = await ItemSync(
+      server: server,
+      local: local,
+      ledger: const DbSyncLedger(),
+      photos: photoLedger,
+    ).sync(uid, remote: remote);
+    final down = await photos.download(uid, await local.items());
+    final gone = result.photosComplete
+        ? await photos.collect(uid, await local.items(), result.serverPhotos)
+        : const PhotoResult();
+    _photoNote = photoNote(up, down, gone);
+    return result;
   }
 
   /// Syncs after [delay], once, however often it's called meanwhile.
@@ -86,10 +123,37 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
 
   /// Stops sync for this account, at sign-out.
   void cancel() {
+    _photoNote = null;
     if (_live == null) return;
     _live!.stop();
     _live = null;
     state = const SyncStatus();
+  }
+
+  /// One line on photos that didn't sync, most pressing first.
+  @visibleForTesting
+  static String? photoNote(PhotoResult up, PhotoResult down, PhotoResult gone) {
+    final stopped = up.stopped ?? down.stopped ?? gone.stopped;
+    final waiting = up.waiting + down.waiting + gone.waiting;
+    if (stopped == PhotoFailure.denied) return 'Your sign-in has expired. Sign in again to back up photos.';
+    if (up.overQuota > 0) {
+      return up.overQuota == 1
+          ? 'Photo backup is full, so 1 photo stays on this phone for now.'
+          : 'Photo backup is full, so ${up.overQuota} photos stay on this phone for now.';
+    }
+    if (stopped == PhotoFailure.offline) return 'Some photos will finish backing up next time you’re online.';
+    if (stopped != null || waiting > 0) return 'Some photos didn’t back up just now. They’ll try again next time.';
+    if (up.tooLarge > 0) {
+      return up.tooLarge == 1
+          ? '1 photo is too big to back up, so it stays on this phone.'
+          : '${up.tooLarge} photos are too big to back up, so they stay on this phone.';
+    }
+    if (down.missing > 0) {
+      return down.missing == 1
+          ? '1 photo is still on its way from your other phone.'
+          : '${down.missing} photos are still on their way from your other phone.';
+    }
+    return null;
   }
 }
 
@@ -110,4 +174,18 @@ class _VaultLocal implements SyncLocal {
     required Map<String, ConflictMark?> marks,
     required Map<String, DateTime?> seen,
   }) => ref.read(vaultProvider.notifier).applySynced(changed: changed, removed: removed, marks: marks, seen: seen);
+}
+
+class _PhotoFiles implements PhotoLocal {
+  const _PhotoFiles(this.ref);
+  final Ref ref;
+
+  @override
+  Future<Uint8List> read(Attachment attachment) => AttachmentStore.read(attachment);
+
+  @override
+  Future<void> store(String itemId, Attachment attachment, Uint8List bytes) async {
+    final file = await AttachmentStore.importBytes(bytes, mimeType: attachment.mimeType, id: attachment.id);
+    await ref.read(vaultProvider.notifier).photoArrived(itemId, file);
+  }
 }

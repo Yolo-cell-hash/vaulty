@@ -1,13 +1,16 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/data/conflict_store.dart';
 import 'package:vaulty/data/memory_repository.dart';
+import 'package:vaulty/data/photo_ledger.dart';
 import 'package:vaulty/data/sync_ledger.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/item_sync.dart';
+import 'package:vaulty/services/photo_sync.dart';
 
 /// Runs the real schema, migrations and repository against plain SQLite
 /// (SQLCipher only adds encryption on top of the same SQL).
@@ -72,7 +75,7 @@ void main() {
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
     expect(cols, containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at']));
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r['name']);
-    expect(tables, containsAll(['tags', 'memory_tags', 'sync_items', 'sync_conflicts']));
+    expect(tables, containsAll(['tags', 'memory_tags', 'sync_items', 'sync_conflicts', 'sync_photos']));
 
     VaultDatabase.useForTesting(db);
     final loaded = (await repo.loadAll()).single;
@@ -237,6 +240,42 @@ void main() {
     // edit time.
     await repo.save(memory('copy', title: 'Phone edit'), clearConflict: true);
     expect(await store.all(), isEmpty);
+    await db.close();
+  });
+
+  test('the photo ledger keeps each photo’s key and state, per account', () async {
+    final db = await factory.openDatabase('${dir.path}/photos.db', options: current());
+    VaultDatabase.useForTesting(db);
+    const ledger = DbPhotoLedger();
+    final key = Uint8List.fromList(List.generate(32, (i) => i));
+    final photo = PhotoRecord(id: 'p1', itemId: 'm1', key: key, mimeType: 'image/jpeg', size: 5041);
+    await ledger.put('u1', photo);
+    await ledger.put('u1', photo.copyWith(uploaded: true, listed: true));
+    await ledger.put('u2', photo);
+    final mine = (await ledger.entries('u1'))['p1']!;
+    expect((mine.itemId, mine.mimeType, mine.size), ('m1', 'image/jpeg', 5041));
+    expect(mine.key, key);
+    expect((mine.uploaded, mine.listed, mine.localOnly), (true, true, false));
+    await ledger.forget('u1', 'p1');
+    expect(await ledger.entries('u1'), isEmpty);
+    expect((await ledger.entries('u2')).keys, ['p1']);
+    await ledger.forgetAccount('u2');
+    expect(await ledger.entries('u2'), isEmpty);
+    await db.close();
+  });
+
+  test('a downloaded photo is pointed at its file', () async {
+    final db = await factory.openDatabase('${dir.path}/attach.db', options: current());
+    VaultDatabase.useForTesting(db);
+    await repo.save(
+      memory('m1').copyWith(
+        attachments: const [Attachment(id: 'p1', filePath: '', mimeType: 'image/jpeg')],
+      ),
+    );
+    expect((await repo.loadAll()).single.attachments.single.isPending, isTrue);
+    expect(await repo.setAttachmentPath('m1', 'p1', '/vault/p1.bin'), isTrue);
+    expect((await repo.loadAll()).single.attachments.single.filePath, '/vault/p1.bin');
+    expect(await repo.setAttachmentPath('m1', 'gone', '/vault/x.bin'), isFalse);
     await db.close();
   });
 }

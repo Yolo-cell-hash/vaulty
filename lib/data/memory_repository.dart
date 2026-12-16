@@ -436,6 +436,19 @@ class MemoryRepository {
 
   // -------------------------------------------------------------- helpers --
 
+  /// Points a photo at its file, once a photo synced from another phone has
+  /// been downloaded. False when the item no longer has that photo.
+  Future<bool> setAttachmentPath(String memoryId, String attachmentId, String filePath) async {
+    final db = await _db;
+    final n = await db.update(
+      'memory_attachments',
+      {'file_path': filePath},
+      where: 'id = ? AND memory_id = ?',
+      whereArgs: [attachmentId, memoryId],
+    );
+    return n > 0;
+  }
+
   Memory _fromRow(Map<String, Object?> r, List<MetaEntry> meta, List<Attachment> atts, List<Tag> tags) => Memory(
     id: r['id'] as String,
     title: r['title'] as String,
