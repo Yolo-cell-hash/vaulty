@@ -7,6 +7,8 @@ import 'package:vaulty/services/vault_keys.dart';
 /// The vault key design (KEYS.md): recovery keys people can type, and boxes
 /// that open only with the right key, for the right account and purpose.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Recovery key', () {
     test('is eight groups of four characters', () {
       final key = RecoveryKey.generate();

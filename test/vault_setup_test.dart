@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +16,8 @@ import 'package:vaulty/theme/app_theme.dart';
 
 /// Putting a vault key on a phone, and handing the person their recovery key.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   late _FakeServer server;
