@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,8 @@ import 'package:vaulty/widgets/sign_in_sheet.dart';
 class FakeEmailAuth implements EmailAuth {
   bool verified = false;
   String? failWith;
+  bool linkFails = false;
+  Completer<void>? hold;
   final calls = <String>[];
 
   Future<void> _maybeFail() async {
@@ -21,15 +25,18 @@ class FakeEmailAuth implements EmailAuth {
   }
 
   @override
-  Future<void> createAccount(String email, String password) async {
+  Future<bool> createAccount(String email, String password) async {
     calls.add('create $email');
     await _maybeFail();
+    if (linkFails) return false;
     calls.add('verification');
+    return true;
   }
 
   @override
   Future<bool> signIn(String email, String password) async {
     calls.add('signIn $email');
+    await hold?.future;
     await _maybeFail();
     return verified;
   }
@@ -225,6 +232,52 @@ void main() {
       await press(tester, 'Send the link again');
       expect(auth.calls.where((c) => c == 'verification'), hasLength(1));
       expect(note(tester), contains('We just sent one'));
+    });
+
+    testWidgets('if the first link fails to send, the account still waits for confirmation', (tester) async {
+      auth.linkFails = true;
+      await open(tester, start: EmailStep.create);
+      await fill(tester, email: 'jay@example.com', password: 'long enough');
+      await press(tester, 'Create account');
+      expect(find.text('Check your email'), findsWidgets);
+      expect(problem(tester), contains('didn’t send'));
+      // No cooldown: the link was never sent.
+      await press(tester, 'Send the link again');
+      expect(auth.calls, ['create jay@example.com', 'verification']);
+      expect(note(tester), 'Sent a new link to jay@example.com.');
+    });
+
+    testWidgets('signing back in to the same address within 30 seconds sends no second link', (tester) async {
+      await open(tester, start: EmailStep.create);
+      await fill(tester, email: 'jay@example.com', password: 'long enough');
+      await press(tester, 'Create account');
+      await press(tester, 'Use a different email');
+      await fill(tester, email: 'jay@example.com', password: 'long enough');
+      await press(tester, 'Sign in');
+      expect(auth.calls.where((c) => c == 'verification'), hasLength(1));
+      expect(find.text('Check your email'), findsWidgets);
+      expect(note(tester), contains('We just sent one'));
+    });
+
+    testWidgets('while signing in, a second submit and Back do nothing', (tester) async {
+      auth.verified = true;
+      auth.hold = Completer<void>();
+      await open(tester);
+      await fill(tester, email: 'jay@example.com', password: 'correct horse');
+      await tester.tap(find.text('Sign in').last);
+      await tester.pump();
+      // The keyboard's Done key, and Back, while the first sign-in runs.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(auth.calls, ['signIn jay@example.com']);
+      expect(find.byType(EmailSignInScreen), findsOneWidget);
+
+      auth.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
+      expect(find.text('go'), findsOneWidget);
     });
 
     testWidgets('forgot password sends the reset email without saying who has an account', (tester) async {

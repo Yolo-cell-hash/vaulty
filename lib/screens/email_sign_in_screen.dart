@@ -36,6 +36,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
   bool _busy = false;
   bool _showPassword = false;
   DateTime? _lastLinkSent;
+  String? _lastLinkTo;
 
   /// How long before another verification email can be asked for.
   static const _resendGap = Duration(seconds: 30);
@@ -59,6 +60,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
 
   /// Runs [job] with the screen busy, showing an [AccountError] in place.
   Future<void> _work(Future<void> Function() job) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -90,6 +92,19 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
     return emailProblem == null && passwordProblem == null;
   }
 
+  /// Whether a verification link went to [email] too recently to send another.
+  bool _justSent(String email) {
+    final last = _lastLinkSent;
+    return last != null && _lastLinkTo == email && DateTime.now().difference(last) < _resendGap;
+  }
+
+  void _linkSent(String email) {
+    _lastLinkSent = DateTime.now();
+    _lastLinkTo = email;
+  }
+
+  static const _justSentNote = 'We just sent one. It can take a minute to arrive, so check spam too.';
+
   void _done() {
     TextInput.finishAutofillContext();
     Haptics.success();
@@ -98,24 +113,35 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
 
   Future<void> _signIn() async {
     if (!_checkFields(newPassword: false)) return;
+    final email = _email.text.trim();
     await _work(() async {
-      final verified = await _auth.signIn(_email.text, _password.text);
+      final verified = await _auth.signIn(email, _password.text);
       if (!mounted) return;
       if (verified) return _done();
-      // Signed in, but the address isn't confirmed: send a fresh link.
+      // Signed in, but the address isn't confirmed: send a fresh link, unless
+      // one just went to this address.
+      if (_justSent(email)) return _go(EmailStep.verify, note: _justSentNote);
       await _auth.sendVerification();
-      _lastLinkSent = DateTime.now();
-      _go(EmailStep.verify);
+      _linkSent(email);
+      if (mounted) _go(EmailStep.verify);
     });
   }
 
   Future<void> _create() async {
     if (!_checkFields(newPassword: true)) return;
+    final email = _email.text.trim();
     await _work(() async {
-      await _auth.createAccount(_email.text, _password.text);
-      _lastLinkSent = DateTime.now();
+      final sent = await _auth.createAccount(email, _password.text);
+      if (sent) _linkSent(email);
       TextInput.finishAutofillContext();
-      if (mounted) _go(EmailStep.verify);
+      if (!mounted) return;
+      _go(EmailStep.verify);
+      // The account exists either way; the link can be sent again from here.
+      if (!sent) {
+        setState(
+          () => _problem = 'Your account is made, but the confirmation email didn’t send. Tap Send the link again.',
+        );
+      }
     });
   }
 
@@ -128,15 +154,18 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
   });
 
   Future<void> _resend() async {
-    final last = _lastLinkSent;
-    if (last != null && DateTime.now().difference(last) < _resendGap) {
-      setState(() => _note = 'We just sent one. It can take a minute to arrive, so check spam too.');
+    final email = _email.text.trim();
+    if (_justSent(email)) {
+      setState(() {
+        _problem = null;
+        _note = _justSentNote;
+      });
       return;
     }
     await _work(() async {
       await _auth.sendVerification();
-      _lastLinkSent = DateTime.now();
-      if (mounted) setState(() => _note = 'Sent a new link to ${_email.text.trim()}.');
+      _linkSent(email);
+      if (mounted) setState(() => _note = 'Sent a new link to $email.');
     });
   }
 
@@ -144,37 +173,51 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
     final problem = checkEmail(_email.text);
     setState(() => _emailProblem = problem);
     if (problem != null) return;
+    final email = _email.text.trim();
     await _work(() async {
-      await _auth.sendPasswordReset(_email.text);
+      await _auth.sendPasswordReset(email);
       if (!mounted) return;
       _password.clear();
       // Firebase doesn't say whether the account exists, and neither do we.
       _go(
         EmailStep.signIn,
         note:
-            'If ${_email.text.trim()} has a Vaulty account, a link to reset its password is on its way. '
+            'If $email has a Vaulty account, a link to reset its password is on its way. '
             'Check spam too, then sign in with the new password.',
       );
     });
   }
 
   /// Leaving an unconfirmed sign-in signs it out, so nothing half-done stays.
+  /// While busy (signing in, or already leaving) it does nothing, so a second
+  /// tap can't pop the screen underneath.
   Future<void> _close() async {
+    if (_busy) return;
     final nav = Navigator.of(context);
-    if (_step == EmailStep.verify) await _auth.cancel().catchError((_) {});
+    if (_step == EmailStep.verify) {
+      setState(() => _busy = true);
+      await _auth.cancel().catchError((_) {});
+      if (!mounted) return;
+    }
     nav.pop(false);
   }
 
   Future<void> _useAnotherEmail() async {
+    if (_busy) return;
+    setState(() => _busy = true);
     await _auth.cancel().catchError((_) {});
+    if (!mounted) return;
     _password.clear();
-    if (mounted) _go(EmailStep.signIn);
+    _busy = false;
+    _go(EmailStep.signIn);
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _step != EmailStep.verify,
+      // No leaving mid-request: a sign-in that finished after the screen
+      // closed would stay signed in with nobody to sign it out.
+      canPop: _step != EmailStep.verify && !_busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
@@ -230,6 +273,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
         key: const Key('email-field'),
         controller: _email,
         autofocus: autofocus,
+        readOnly: _busy,
         keyboardType: TextInputType.emailAddress,
         textInputAction: action,
         autocorrect: false,
@@ -237,12 +281,13 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
         autofillHints: const [AutofillHints.email, AutofillHints.username],
         decoration: InputDecoration(labelText: 'Email', errorText: _emailProblem, errorMaxLines: 2),
         onChanged: (_) => _emailProblem != null ? setState(() => _emailProblem = null) : null,
-        onSubmitted: submit == null ? null : (_) => submit(),
+        onSubmitted: submit == null ? null : (_) => _busy ? null : submit(),
       );
 
   Widget _passwordField({required bool isNew, required VoidCallback submit}) => TextField(
     key: const Key('password-field'),
     controller: _password,
+    readOnly: _busy,
     obscureText: !_showPassword,
     textInputAction: TextInputAction.done,
     autocorrect: false,
@@ -260,7 +305,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
       ),
     ),
     onChanged: (_) => _passwordProblem != null ? setState(() => _passwordProblem = null) : null,
-    onSubmitted: (_) => submit(),
+    onSubmitted: (_) => _busy ? null : submit(),
   );
 
   List<Widget> _signInForm(BuildContext context) => [

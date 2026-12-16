@@ -11,8 +11,10 @@ import 'firebase_app.dart';
 /// derives, wraps or unlocks a key (see KEYS.md), so resetting it by email
 /// gets someone into the account, never into the vault.
 abstract class EmailAuth {
-  /// Makes the account and sends the first verification email.
-  Future<void> createAccount(String email, String password);
+  /// Makes the account and sends the first verification email. False when the
+  /// account was made but that email couldn't be sent; the account stays
+  /// signed in, so the link can be sent again.
+  Future<bool> createAccount(String email, String password);
 
   /// Signs in. True when the email is already verified.
   Future<bool> signIn(String email, String password);
@@ -85,9 +87,15 @@ class FirebaseEmailAuth implements EmailAuth {
   FirebaseAuth get _auth => FirebaseAuth.instance;
 
   @override
-  Future<void> createAccount(String email, String password) => _run(() async {
+  Future<bool> createAccount(String email, String password) => _run(() async {
     final made = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
-    await made.user?.sendEmailVerification();
+    try {
+      await made.user?.sendEmailVerification();
+      return true;
+    } on FirebaseAuthException catch (e) {
+      debugPrint('verification email failed: ${e.code}');
+      return false;
+    }
   });
 
   @override

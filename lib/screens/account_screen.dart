@@ -144,13 +144,16 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       () => ref
           .read(accountProvider.notifier)
           .delete(
-            password: () => askPassword(
-              context,
-              title: 'Enter your password',
-              message: 'Confirm it’s you to delete ${account.display}.',
-              confirm: 'Delete',
-              destructive: true,
-            ),
+            // The screen may have closed while the delete was getting ready.
+            password: () async => !mounted
+                ? null
+                : askPassword(
+                    context,
+                    title: 'Enter your password',
+                    message: 'Confirm it’s you to delete ${account.display}.',
+                    confirm: 'Delete',
+                    destructive: true,
+                  ),
           ),
       'Account deleted',
     );
