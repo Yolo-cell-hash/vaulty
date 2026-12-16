@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/conflict_store.dart';
 import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
 import '../models/memory.dart';
@@ -12,8 +13,10 @@ import '../services/auth_service.dart';
 import '../services/backup_reminder.dart';
 import '../services/backup_service.dart';
 import '../services/calendar_service.dart';
+import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import 'conflict_state.dart';
 import 'sync_state.dart';
 
 const repository = MemoryRepository();
@@ -100,21 +103,45 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// Copies from the encrypted backup, saved as they are: their own edit
   /// times, and this phone's photos (photos aren't synced yet). [removed] were
-  /// deleted on another phone.
-  Future<void> applySynced({required List<Memory> changed, required List<String> removed}) async {
+  /// deleted on another phone. [marks] sets or clears conflict marks.
+  ///
+  /// [seen] is each item's edit time when sync read it (null: not here). An
+  /// item edited or deleted here since is skipped, so an edit made while sync
+  /// ran is never overwritten; the skipped ids are returned.
+  Future<Set<String>> applySynced({
+    required List<Memory> changed,
+    required List<String> removed,
+    Map<String, ConflictMark?> marks = const {},
+    Map<String, DateTime?> seen = const {},
+  }) async {
     final existing = {for (final m in await snapshot()) m.id: m};
+    final skipped = <String>{
+      for (final id in seen.keys)
+        if (existing[id]?.updatedAt.millisecondsSinceEpoch != seen[id]?.millisecondsSinceEpoch) id,
+    };
     for (final incoming in changed) {
+      if (skipped.contains(incoming.id)) continue;
       await repository.save(incoming.copyWith(attachments: existing[incoming.id]?.attachments ?? const []));
     }
     for (final id in removed) {
+      if (skipped.contains(id)) continue;
       _pendingDeletes.remove(id)?.cancel();
       await repository.delete(id);
       for (final a in existing[id]?.attachments ?? const <Attachment>[]) {
         await AttachmentStore.remove(a);
       }
     }
+    await const ConflictStore().setAll({
+      for (final e in marks.entries)
+        if (!skipped.contains(e.key)) e.key: e.value,
+    });
     await _reload();
+    ref.invalidate(conflictsProvider);
+    return skipped;
   }
+
+  /// A delete is still in its undo window: sync waits for it.
+  bool get deletesPending => _pendingDeletes.isNotEmpty;
 
   Future<void> save(Memory memory) async {
     final previous = _items.where((m) => m.id == memory.id).firstOrNull;

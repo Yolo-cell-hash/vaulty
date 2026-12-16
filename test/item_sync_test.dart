@@ -7,19 +7,21 @@ import 'package:vaulty/services/item_server.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/vault_keys.dart';
 
+import 'support/sync_fakes.dart';
+
 /// Encrypted backup and restore of items between phones, against a server in
 /// memory that keeps versions the way firestore.rules does.
 void main() {
-  late _FakeServer server;
+  late FakeItemServer server;
   late Uint8List vaultKey;
-  late _Phone a, b;
+  late FakePhone a, b;
   const uid = 'u1';
 
   setUp(() {
-    server = _FakeServer();
+    server = FakeItemServer();
     vaultKey = VaultCrypto.newKey();
-    a = _Phone(server, vaultKey);
-    b = _Phone(server, vaultKey);
+    a = FakePhone(server, vaultKey);
+    b = FakePhone(server, vaultKey);
   });
 
   Memory memory(String id, {String title = 'Passport', DateTime? updated}) => Memory(
@@ -47,7 +49,10 @@ void main() {
     final itemKey = await VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: uid, itemId: 'm1');
     final content = await VaultCrypto.openItem(stored.box!, itemKey, uid: uid, itemId: 'm1', itemVersion: 1);
     expect(ItemSync.decode(content)!.title, 'Passport');
-    expect(VaultCrypto.openItemKey(stored.keyBox!, VaultCrypto.newKey(), uid: uid, itemId: 'm1'), throwsA(isA<SealError>()));
+    expect(
+      VaultCrypto.openItemKey(stored.keyBox!, VaultCrypto.newKey(), uid: uid, itemId: 'm1'),
+      throwsA(isA<SealError>()),
+    );
     expect(VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: 'u2', itemId: 'm1'), throwsA(isA<SealError>()));
     expect(VaultCrypto.openItemKey(stored.keyBox!, vaultKey, uid: uid, itemId: 'm2'), throwsA(isA<SealError>()));
   });
@@ -140,20 +145,35 @@ void main() {
     expect(b.mine['m1']!.title, 'Edited on A');
   });
 
-  test('when both phones edit an item, the later edit wins on both', () async {
+  test('when both phones edit an item, both versions are kept: one as a conflict copy', () async {
     a.put(memory('m1'));
     await a.sync(uid);
     await b.sync(uid);
     a.put(memory('m1', title: 'Earlier', updated: DateTime.utc(2026, 4, 1)));
     b.put(memory('m1', title: 'Later', updated: DateTime.utc(2026, 4, 2)));
     await a.sync(uid);
-    await b.sync(uid);
-    await a.sync(uid);
-    expect(a.mine['m1']!.title, 'Later');
-    expect(b.mine['m1']!.title, 'Later');
+    final there = await b.sync(uid);
+    expect(there.conflictCopies, 1);
+    // The server's copy keeps the item; B's own edit becomes the copy.
+    expect(b.mine['m1']!.title, 'Earlier');
+    final copy = b.copies['m1']!.single;
+    expect(copy.title, 'Later');
+    expect(copy.updatedAt, DateTime.utc(2026, 4, 2), reason: 'keeps when it was edited');
+    expect(b.marks[copy.id], ConflictMark(originalId: 'm1', madeAt: DateTime.utc(2026, 12, 16, 12)));
+    // The copy goes up like any item, mark sealed inside, and reaches A.
+    expect(server.stored[uid]![copy.id]!.version, 1);
+    expect((await a.sync(uid)).restored, 1);
+    expect(a.mine['m1']!.title, 'Earlier');
+    expect(a.copies['m1']!.single.title, 'Later');
+    expect(a.marks[copy.id]!.originalId, 'm1');
+    // Settled: nothing more to send or make on either phone.
+    final writes = server.writes;
+    final again = [await a.sync(uid), await b.sync(uid)];
+    expect(again.map((r) => r.uploaded + r.restored + r.conflictCopies), [0, 0]);
+    expect(server.writes, writes);
   });
 
-  test('another phone writing first is a conflict, picked up on the retry', () async {
+  test('another phone writing first is a conflict, and the retry keeps both versions', () async {
     a.put(memory('m1'));
     await a.sync(uid);
     await b.sync(uid);
@@ -163,7 +183,141 @@ void main() {
     server.beforeNextPut = () => a.sync(uid);
     final result = await b.sync(uid);
     expect(result.conflicts, 0, reason: 'the retry settled it');
+    expect(result.conflictCopies, 1);
     expect(b.mine['m1']!.title, 'From A');
+    expect(b.copies['m1']!.single.title, 'From B');
+  });
+
+  test('the same edit on both phones is not a conflict', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'Renewed', updated: DateTime.utc(2026, 6, 1)));
+    b.put(memory('m1', title: 'Renewed', updated: DateTime.utc(2026, 6, 2)));
+    await a.sync(uid);
+    final result = await b.sync(uid);
+    expect((result.conflictCopies, result.uploaded), (0, 0));
+    expect(b.marks, isEmpty);
+    expect((await b.sync(uid)).uploaded, 0, reason: 'in step now');
+  });
+
+  test('copies that were never in step and differ are both kept', () async {
+    // Both phones restored the same backup file, and B changed one item.
+    a.put(memory('m1'));
+    b.put(memory('m1', title: 'Changed before signing in', updated: DateTime.utc(2026, 1, 2)));
+    await a.sync(uid);
+    final result = await b.sync(uid);
+    expect(result.conflictCopies, 1);
+    expect(b.mine['m1']!.title, 'Passport');
+    expect(b.copies['m1']!.single.title, 'Changed before signing in');
+  });
+
+  test('a conflict copy has its own detail rows and no photos', () async {
+    const photo = Attachment(id: 'p1', filePath: '/sandbox/p1.bin', mimeType: 'image/jpeg');
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'A', updated: DateTime.utc(2026, 4, 1)));
+    b.put(memory('m1', title: 'B', updated: DateTime.utc(2026, 4, 2)).copyWith(attachments: const [photo]));
+    await a.sync(uid);
+    await b.sync(uid);
+    final copy = b.copies['m1']!.single;
+    expect(copy.attachments, isEmpty);
+    expect(copy.metadata.single.value, 'K1234567');
+    expect(copy.metadata.single.id, isNot('k-m1'));
+    expect(copy.people.single.name, 'Mom', reason: 'people are shared, not copied');
+  });
+
+  test('keeping both clears the mark on every phone', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'A', updated: DateTime.utc(2026, 4, 1)));
+    b.put(memory('m1', title: 'B', updated: DateTime.utc(2026, 4, 2)));
+    await a.sync(uid);
+    await b.sync(uid);
+    await a.sync(uid);
+    final copy = b.copies['m1']!.single;
+    // "Keep both" on A: the mark goes, as an ordinary edit.
+    a.marks.remove(copy.id);
+    a.put(a.mine[copy.id]!.copyWith(updatedAt: DateTime.utc(2026, 7, 1)));
+    expect((await a.sync(uid)).uploaded, 1);
+    expect((await b.sync(uid)).restored, 1);
+    expect(b.marks, isEmpty);
+    expect(b.mine.keys, containsAll(['m1', copy.id]));
+  });
+
+  test('keeping one version settles every phone on it', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'A', updated: DateTime.utc(2026, 4, 1)));
+    b.put(memory('m1', title: 'B', updated: DateTime.utc(2026, 4, 2)));
+    await a.sync(uid);
+    await b.sync(uid);
+    await a.sync(uid);
+    final copy = a.copies['m1']!.single;
+    // "Keep this version" on A: B's text moves into m1, and the copy goes.
+    a.put(a.mine['m1']!.copyWith(title: copy.title, updatedAt: DateTime.utc(2026, 7, 1)));
+    a.mine.remove(copy.id);
+    a.marks.remove(copy.id);
+    final up = await a.sync(uid);
+    expect((up.uploaded, up.deletedThere), (1, 1));
+    final down = await b.sync(uid);
+    expect((down.restored, down.deletedHere, down.conflictCopies), (1, 1, 0));
+    expect(b.mine.keys, ['m1']);
+    expect(b.mine['m1']!.title, 'B');
+    expect(b.marks, isEmpty);
+  });
+
+  test('an edit made while sync runs is never overwritten, and becomes a conflict copy', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'From A', updated: DateTime.utc(2026, 4, 1)));
+    await a.sync(uid);
+    // B starts taking A's edit, and the person edits m1 on B meanwhile.
+    b.beforeApply = () => b.put(memory('m1', title: 'Typed on B', updated: DateTime.utc(2026, 4, 2)));
+    final result = await b.sync(uid);
+    expect(result.restored, 1, reason: 'counted, but skipped on apply');
+    expect(b.mine['m1']!.title, 'Typed on B');
+    expect(b.ledger.rows[uid]!['m1']!.version, 1, reason: 'still not in step');
+    final next = await b.sync(uid);
+    expect(next.conflictCopies, 1);
+    expect(b.mine['m1']!.title, 'From A');
+    expect(b.copies['m1']!.single.title, 'Typed on B');
+  });
+
+  test('a pass can use the feed\'s reading instead of reading every item', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    final reading = await server.items(uid);
+    final before = server.reads;
+    expect((await b.sync(uid, remote: reading)).restored, 1);
+    expect(server.reads, before, reason: 'no read of its own');
+  });
+
+  test('a feed reading older than this phone\'s last write is not trusted', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    final stale = await server.items(uid);
+    a.put(memory('m1', title: 'Newer', updated: DateTime.utc(2026, 4, 1)));
+    await a.sync(uid);
+    final before = server.reads;
+    // The feed hasn't caught up with A's own write yet.
+    final result = await a.sync(uid, remote: stale);
+    expect(server.reads, before + 1, reason: 'read the server instead');
+    expect((result.restored, result.uploaded), (0, 0));
+    expect(a.mine['m1']!.title, 'Newer');
+  });
+
+  test('a conflict mark is sealed with the item, and phones without conflict copies still read it', () {
+    final mark = ConflictMark(originalId: 'm1', madeAt: DateTime.utc(2026, 12, 16));
+    final content = ItemSync.encode(memory('c1'), conflict: mark);
+    expect(ItemSync.decodeItem(content)!.conflict, mark);
+    expect(ItemSync.decode(content)!.id, 'c1');
+    expect(ItemSync.decodeItem(ItemSync.encode(memory('m1')))!.conflict, isNull);
+    expect(ConflictMark.fromJson({'of': 1, 'at': 'x'}), isNull);
   });
 
   test('a box moved to another item, or replayed as a newer version, is refused and left alone', () async {
@@ -182,7 +336,7 @@ void main() {
   });
 
   test('items from a different vault key are left alone', () async {
-    final other = _Phone(server, VaultCrypto.newKey());
+    final other = FakePhone(server, VaultCrypto.newKey());
     other.put(memory('m1'));
     await other.sync(uid);
     a.put(memory('m1', title: 'Mine', updated: DateTime.utc(2027, 1, 1)));
@@ -212,7 +366,7 @@ void main() {
   });
 
   test('without the vault key on this phone, nothing is sent', () async {
-    final locked = _Phone(server, null);
+    final locked = FakePhone(server, null);
     locked.put(memory('m1'));
     expect(locked.sync(uid), throwsA(isA<StateError>()));
     expect(server.stored, isEmpty);
@@ -225,76 +379,4 @@ void main() {
     expect(b.mine, isEmpty);
     expect(server.stored['u2'], isNull);
   });
-}
-
-/// One phone: its items (with edit times kept to the second, like its
-/// database), its ledger, and the vault key.
-class _Phone implements SyncLocal {
-  _Phone(this.server, this.vaultKey);
-
-  final ItemServer server;
-  final Uint8List? vaultKey;
-  final mine = <String, Memory>{};
-  final ledger = _Ledger();
-
-  void put(Memory m) => mine[m.id] = m.copyWith(updatedAt: _toSecond(m.updatedAt));
-
-  Future<SyncResult> sync(String uid) =>
-      ItemSync(server: server, local: this, ledger: ledger, vaultKey: (_) async => vaultKey).sync(uid);
-
-  @override
-  Future<List<Memory>> items() async => mine.values.toList();
-
-  @override
-  Future<void> apply({required List<Memory> changed, required List<String> removed}) async {
-    for (final m in changed) {
-      put(m);
-    }
-    removed.forEach(mine.remove);
-  }
-
-  static DateTime _toSecond(DateTime d) =>
-      DateTime.fromMillisecondsSinceEpoch(d.toUtc().millisecondsSinceEpoch ~/ 1000 * 1000, isUtc: true);
-}
-
-class _Ledger implements SyncLedger {
-  final rows = <String, Map<String, LedgerEntry>>{};
-
-  @override
-  Future<Map<String, LedgerEntry>> entries(String uid) async => {...?rows[uid]};
-
-  @override
-  Future<void> record(String uid, String itemId, LedgerEntry? entry) async {
-    final mine = rows.putIfAbsent(uid, () => {});
-    entry == null ? mine.remove(itemId) : mine[itemId] = entry;
-  }
-}
-
-/// Keeps versions as firestore.rules does: a new item starts at 1, each write
-/// adds exactly one, and a write over a version it didn't see is refused.
-class _FakeServer implements ItemServer {
-  final stored = <String, Map<String, RemoteItem>>{};
-  var writes = 0;
-  Future<void> Function()? beforeNextPut;
-
-  @override
-  Future<List<RemoteItem>> items(String uid) async => [...?stored[uid]?.values];
-
-  @override
-  Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) async {
-    final hook = beforeNextPut;
-    beforeNextPut = null;
-    await hook?.call();
-    final now = stored[uid]?[item.id];
-    if (now?.version != previousVersion) throw ItemConflict(item.id);
-    if (item.version != (now?.version ?? 0) + 1) throw StateError('rules refuse version ${item.version}');
-    if (!item.deleted && (item.keyBox!.length != 73 || item.box!.length > ItemSync.maxBox)) {
-      throw StateError('rules refuse the shape');
-    }
-    stored.putIfAbsent(uid, () => {})[item.id] = item;
-    writes++;
-  }
-
-  @override
-  Future<void> deleteAll(String uid) async => stored.remove(uid);
 }

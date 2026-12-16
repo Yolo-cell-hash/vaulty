@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vaulty/data/conflict_store.dart';
 import 'package:vaulty/data/memory_repository.dart';
 import 'package:vaulty/data/sync_ledger.dart';
 import 'package:vaulty/data/vault_database.dart';
@@ -71,7 +72,7 @@ void main() {
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
     expect(cols, containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at']));
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r['name']);
-    expect(tables, containsAll(['tags', 'memory_tags', 'sync_items']));
+    expect(tables, containsAll(['tags', 'memory_tags', 'sync_items', 'sync_conflicts']));
 
     VaultDatabase.useForTesting(db);
     final loaded = (await repo.loadAll()).single;
@@ -168,6 +169,31 @@ void main() {
     expect((await ledger.entries('u2')).keys, ['m1']);
     await ledger.forget('u2');
     expect(await ledger.entries('u2'), isEmpty);
+    await db.close();
+  });
+
+  test('conflict marks follow their item: hidden while it is deleted, gone once it is purged', () async {
+    final db = await factory.openDatabase('${dir.path}/conflicts.db', options: current());
+    VaultDatabase.useForTesting(db);
+    const store = ConflictStore();
+    final mark = ConflictMark(originalId: 'a', madeAt: DateTime.utc(2026, 12, 16, 9));
+    await repo.save(memory('a'));
+    await repo.save(memory('b'));
+    await store.setAll({'b': mark});
+    expect(await store.all(), {'b': mark});
+
+    await repo.softDelete('b');
+    expect(await store.all(), isEmpty);
+    await repo.undoDelete('b');
+    expect(await store.all(), {'b': mark});
+
+    await store.setAll({'b': null});
+    expect(await store.all(), isEmpty);
+
+    await store.setAll({'b': mark});
+    await db.update('memories', {'deleted_at': '2026-01-01T00:00:00Z'}, where: 'id = ?', whereArgs: ['b']);
+    await VaultDatabase.onOpen(db);
+    expect(await db.query('sync_conflicts'), isEmpty);
     await db.close();
   });
 }

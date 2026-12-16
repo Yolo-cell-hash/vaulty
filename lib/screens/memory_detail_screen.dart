@@ -14,6 +14,7 @@ import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
+import '../widgets/conflict_banner.dart';
 import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glyphs.dart';
@@ -186,6 +187,11 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               children: [for (final t in m.tags) TagChip(tag: t, onTap: () => openTag(context, t))],
             ),
           ],
+          ConflictBanner(
+            memory: m,
+            onOpen: (id) =>
+                Navigator.of(context).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: id))),
+          ),
           if (m.hasExpiry) ...[
             const SizedBox(height: 24),
             _Countdown(memory: m, onRenew: m.isRecurring || m.isArchived ? null : () => _renew(m)),
