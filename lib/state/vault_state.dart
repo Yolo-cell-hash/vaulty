@@ -14,6 +14,7 @@ import '../services/backup_service.dart';
 import '../services/calendar_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import 'sync_state.dart';
 
 const repository = MemoryRepository();
 
@@ -90,6 +91,27 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     _schedule(items);
     state = AsyncData(items);
     ref.invalidate(archivedProvider);
+    // Sends the change to the encrypted backup a moment later; does nothing
+    // while accounts are off or nobody is signed in.
+    ref.read(itemSyncProvider.notifier).soon();
+  }
+
+  /// Copies from the encrypted backup, saved as they are: their own edit
+  /// times, and this phone's photos (photos aren't synced yet). [removed] were
+  /// deleted on another phone.
+  Future<void> applySynced({required List<Memory> changed, required List<String> removed}) async {
+    final existing = {for (final m in await snapshot()) m.id: m};
+    for (final incoming in changed) {
+      await repository.save(incoming.copyWith(attachments: existing[incoming.id]?.attachments ?? const []));
+    }
+    for (final id in removed) {
+      _pendingDeletes.remove(id)?.cancel();
+      await repository.delete(id);
+      for (final a in existing[id]?.attachments ?? const <Attachment>[]) {
+        await AttachmentStore.remove(a);
+      }
+    }
+    await _reload();
   }
 
   Future<void> save(Memory memory) async {

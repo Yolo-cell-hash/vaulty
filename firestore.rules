@@ -49,6 +49,43 @@ service cloud.firestore {
         && request.resource.data.box.size() == 73;
     }
 
+    // ----- Encrypted items (item_sync.dart, KEYS.md) -----
+    // One document per item: the item key sealed under the vault key
+    // (1 + 24 + 32 + 16 bytes) and that version's content sealed under the
+    // item key, or a tombstone with neither. The version goes up by exactly
+    // one with each write, so a phone can't overwrite a copy it hasn't seen.
+
+    function validItemId(itemId) {
+      return itemId.size() <= 64 && itemId.matches('[A-Za-z0-9_-]+');
+    }
+
+    function validItem(data) {
+      return data.version is int
+        && data.updated == request.time
+        && data.deleted is bool
+        && (data.deleted
+          ? data.keys().hasOnly(['version', 'updated', 'deleted'])
+          : data.keys().hasOnly(['version', 'updated', 'deleted', 'key', 'box'])
+            && data.keys().hasAll(['key', 'box'])
+            && data.key is bytes
+            && data.key.size() == 73
+            && data.box is bytes
+            && data.box.size() >= 41
+            && data.box.size() <= 262144);
+    }
+
+    match /vaults/{uid}/items/{itemId} {
+      allow read, delete: if signedInAs(uid);
+      allow create: if signedInAs(uid)
+        && validItemId(itemId)
+        && exists(/databases/$(database)/documents/vaults/$(uid))
+        && validItem(request.resource.data)
+        && request.resource.data.version == 1;
+      allow update: if signedInAs(uid)
+        && validItem(request.resource.data)
+        && request.resource.data.version == resource.data.version + 1;
+    }
+
     // Everything else stays shut.
     match /{document=**} {
       allow read, write: if false;

@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/data/memory_repository.dart';
+import 'package:vaulty/data/sync_ledger.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/item_sync.dart';
 
 /// Runs the real schema, migrations and repository against plain SQLite
 /// (SQLCipher only adds encryption on top of the same SQL).
@@ -69,7 +71,7 @@ void main() {
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
     expect(cols, containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at']));
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r['name']);
-    expect(tables, containsAll(['tags', 'memory_tags']));
+    expect(tables, containsAll(['tags', 'memory_tags', 'sync_items']));
 
     VaultDatabase.useForTesting(db);
     final loaded = (await repo.loadAll()).single;
@@ -148,5 +150,24 @@ void main() {
       final ids = (await db.query('memories')).map((r) => r['id']).toSet();
       expect(ids, {'fresh'}, reason: 'a just-deleted item can still be undone');
     });
+  });
+
+  test('the sync ledger keeps each account apart and survives the item it names', () async {
+    final db = await factory.openDatabase('${dir.path}/ledger.db', options: current());
+    VaultDatabase.useForTesting(db);
+    const ledger = DbSyncLedger();
+    final when = DateTime.utc(2026, 6, 1, 8, 30);
+    await ledger.record('u1', 'm1', LedgerEntry(version: 2, updated: when));
+    await ledger.record('u1', 'm1', LedgerEntry(version: 3, updated: when));
+    await ledger.record('u2', 'm1', LedgerEntry(version: 1, updated: when));
+    final mine = await ledger.entries('u1');
+    expect(mine.keys, ['m1']);
+    expect((mine['m1']!.version, mine['m1']!.updated), (3, when));
+    await ledger.record('u1', 'm1', null);
+    expect(await ledger.entries('u1'), isEmpty);
+    expect((await ledger.entries('u2')).keys, ['m1']);
+    await ledger.forget('u2');
+    expect(await ledger.entries('u2'), isEmpty);
+    await db.close();
   });
 }

@@ -65,11 +65,13 @@ SQLCipher database stays the source of truth.
 - **Sign-in only proves who someone is.** Apple or Google never unlock a vault. A phone gets the vault key from
   another of the person's phones, from the phone maker's encrypted keychain, or from the recovery key, never from us.
   Lose all three and nobody, us included, can get it back.
-- **Off by default.** Accounts stay hidden until encrypted backup ships with them. Turn them on in a build with
+- **Off by default.** Accounts stay hidden until they're ready to ship. Turn them on in a build with
   `flutter run --dart-define=ACCOUNTS=true` (`AccountService.enabled`). Without it, the app never starts Firebase
   for an account, and people who never sign in keep today's offline app.
 - **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
-  vault key sealed under the recovery key, plus short-lived device approval requests. Nothing from any item.
+  vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
+  at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
+  delete). Photos stay on the phone for now.
   [firestore.rules](firestore.rules) is the source for the rules; paste it into the Firebase console after a change.
 
 Where the build stands against the plan's phases:
@@ -77,7 +79,7 @@ Where the build stands against the plan's phases:
 | Phase | Status |
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
-| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the iCloud Keychain copy on iPhone, sign-out and account deletion. Not yet: encrypted upload and restore of items, and Android's Block Store copy (Android relies on the recovery key until then). |
+| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the iCloud Keychain copy on iPhone, sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Back up now, and a new phone restores them. Not yet: photos, and Android's Block Store copy (Android relies on the recovery key until then). |
 | 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Not yet: the change feed and conflict copies, photo sync, removing a lost device, and the view-only website approved by QR code. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
@@ -172,7 +174,8 @@ flutter test
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
-database upgrades without data loss, migrations are safe to re-run, and soft delete/undo/purge behave.
+database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, and the sync
+ledger keeps accounts apart.
 `test/adaptive_test.dart` checks that each platform gets its own dialogs, pickers, toasts, menus and sheets, that
 a flow sheet closes whole and holds unsaved changes, and that swipe actions fire.
 `test/backup_reminder_test.dart` and `test/backup_card_test.dart` cover when a backup is due, when the nudge fires,
@@ -190,6 +193,10 @@ account refused) and the per-account key store.
 `test/vault_setup_test.dart` covers the sign-in flows from [KEYS.md](KEYS.md) against a fake server: first sign-in,
 an unconfirmed recovery key, a second phone, two phones racing to make the vault, offline sign-in, deletion, and device
 approval, including a swapped-in key showing a different code. It also covers the recovery key and approval screens.
+`test/item_sync_test.dart` covers encrypted backup and restore between two phones against a fake server that keeps
+versions as [firestore.rules](firestore.rules) does: first upload, restore on a new phone, edits, deletes and
+tombstones, an edit beating a delete, the later edit winning, a write race, boxes moved or replayed by the server,
+another vault key, oversized items and accounts kept apart. The rules themselves aren't emulator-tested yet.
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers.
 
@@ -208,6 +215,7 @@ providers each platform offers.
 | 2 | Tags and people |
 | 3 | Recurrence |
 | 4 | Per-item reminders (`reminder_offsets`, `reminder_minutes`, `remind`) and soft delete (`deleted_at`) |
+| 5 | Sync ledger (`sync_items`): the server version each item was last in step with, per account |
 
 ## Privacy and accessibility
 

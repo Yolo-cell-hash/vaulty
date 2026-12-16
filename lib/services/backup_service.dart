@@ -92,7 +92,7 @@ class VaultBackup {
         'app': 'vaulty',
         'format': formatVersion,
         'exportedAt': DateTime.now().toUtc().toIso8601String(),
-        'memories': [for (final m in memories) _memoryToJson(m, includePhotos ? photos.keys.toSet() : const {})],
+        'memories': [for (final m in memories) memoryToJson(m, includePhotos ? photos.keys.toSet() : const {})],
         'photos': photos,
       }),
     );
@@ -173,7 +173,9 @@ class VaultBackup {
 
   // ------------------------------------------------------------ JSON I/O --
 
-  static Map<String, Object?> _memoryToJson(Memory m, Set<String> photoIds) => {
+  /// One memory as JSON, listing only the photos in [photoIds]. Encrypted
+  /// sync uses the same shape for an item's content (item_sync.dart).
+  static Map<String, Object?> memoryToJson(Memory m, Set<String> photoIds) => {
     'id': m.id,
     'title': m.title,
     'rawContent': m.rawContent,
@@ -207,7 +209,7 @@ class VaultBackup {
         for (final e in (root['photos'] as Map<String, dynamic>? ?? {}).entries) e.key: base64Decode(e.value as String),
       };
       final memories = [
-        for (final raw in root['memories'] as List<dynamic>) _memoryFromJson(raw as Map<String, dynamic>),
+        for (final raw in root['memories'] as List<dynamic>) memoryFromJson(raw as Map<String, dynamic>),
       ];
       return BackupContents(
         memories: memories,
@@ -221,7 +223,9 @@ class VaultBackup {
     }
   }
 
-  static Memory _memoryFromJson(Map<String, dynamic> j) {
+  /// The reverse of [memoryToJson]. Tags get fresh ids; saving matches them
+  /// by name.
+  static Memory memoryFromJson(Map<String, dynamic> j) {
     final expiry = j['expiryDate'] as String?;
     DateTime? day;
     if (expiry != null) {

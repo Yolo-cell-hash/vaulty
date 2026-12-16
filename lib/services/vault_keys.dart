@@ -150,6 +150,34 @@ abstract final class VaultCrypto {
     if (key.length != keyLength) throw const SealError();
     return key;
   }
+
+  /// An item's own key sealed under the vault key, to keep next to the item.
+  static Future<Uint8List> sealItemKey(List<int> itemKey, List<int> vaultKey, {required String uid, required String itemId}) =>
+      seal(itemKey, key: vaultKey, aad: itemKeyAad(uid, itemId));
+
+  static Future<Uint8List> openItemKey(List<int> sealed, List<int> vaultKey, {required String uid, required String itemId}) async {
+    final key = await open(sealed, key: vaultKey, aad: itemKeyAad(uid, itemId));
+    if (key.length != keyLength) throw const SealError();
+    return key;
+  }
+
+  /// One version of an item's content, sealed under that item's key. The
+  /// version is in the associated data, so a box can't pass for another version.
+  static Future<Uint8List> sealItem(
+    List<int> content,
+    List<int> itemKey, {
+    required String uid,
+    required String itemId,
+    required int itemVersion,
+  }) => seal(content, key: itemKey, aad: itemAad(uid, itemId, itemVersion));
+
+  static Future<Uint8List> openItem(
+    List<int> sealed,
+    List<int> itemKey, {
+    required String uid,
+    required String itemId,
+    required int itemVersion,
+  }) => open(sealed, key: itemKey, aad: itemAad(uid, itemId, itemVersion));
 }
 
 /// Handing the vault key to a new phone (KEYS.md, device approval).
