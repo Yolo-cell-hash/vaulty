@@ -28,7 +28,10 @@ flutter run --dart-define=ACCOUNTS=true
 - **Removing a lost phone** ([devices.dart](lib/services/devices.dart), [KEYS.md](KEYS.md#removing-a-phone)): You →
   Account → Your phones lists each phone on the account with when it was last seen. Removing one asks for the
   recovery key and the phone's lock, makes a new vault key that only the phones that stay receive, and re-encrypts
-  every item on the next sync. The removed phone clears its vault and signs out the next time it's online.
+  every item on the next sync. The removed phone clears its vault and signs out the next time it's online. Until
+  then the server already refuses it: each phone works under its own session from the `startDeviceSession` Cloud
+  Function ([functions/](functions/), [KEYS.md](KEYS.md#cutting-a-removed-phone-off)), and the rules refuse a
+  removed phone's session.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
   a change (after the undo window), on sign-in and from You → Account → Back up now, only in the foreground. A local
@@ -66,3 +69,7 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
    instead of later-edit-wins, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
    the rules.
 9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
+10. **Phone sessions:** switch the project to the Blaze plan, give the functions' service account the Service
+    Account Token Creator role on itself, and deploy the function with the rules: `firebase deploy --only
+    functions,firestore:rules`. Deploy them with an app build that has sessions, since the rules refuse older ones.
+    `cloud_functions` is a new plugin, so run `pod install` on a Mac to update `ios/Podfile.lock`.

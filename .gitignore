@@ -53,5 +53,13 @@ android/local.properties
 key.properties
 
 # Firestore rules tests
-firestore_tests/node_modules/
+firestore_tests/node_modules
 firestore_tests/package-lock.json
+
+# Emulator logs
+*-debug.log
+
+# Cloud Functions build
+functions/lib/
+functions/node_modules
+functions/package-lock.json

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/screens/devices_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/device_server.dart';
+import 'package:vaulty/services/device_session.dart';
 import 'package:vaulty/services/devices.dart';
 import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/services/vault_server.dart';
@@ -19,22 +21,28 @@ import 'package:vaulty/theme/app_theme.dart';
 void main() {
   const uid = 'u1';
   late _World world;
+  late _Sessions sessions;
   late RecoveryKey recovery;
   late Uint8List firstKey;
 
   /// Each phone has its own secure storage.
   final phones = <String, Map<String, String>>{};
-  void on(String phone) => FlutterSecureStorage.setMockInitialValues(phones.putIfAbsent(phone, () => {}));
+  void on(String phone) {
+    FlutterSecureStorage.setMockInitialValues(phones.putIfAbsent(phone, () => {}));
+    sessions.phone = phone;
+  }
 
   setUp(() async {
     phones.clear();
     world = _World();
     Devices.server = world;
     Devices.vaultServer = world;
+    Devices.sessions = sessions = _Sessions(world);
     Devices.now = DateTime.now;
     recovery = RecoveryKey.generate();
     firstKey = VaultCrypto.newKey();
     world.recovery = await VaultCrypto.sealVaultKey(firstKey, recovery, uid: uid);
+    world.sessionCheck = await KeyRotation.sessionCheck(firstKey, uid: uid);
     // Three phones that hold the vault key, as if approved.
     for (final p in ['a', 'b', 'lost']) {
       on(p);
@@ -211,6 +219,46 @@ void main() {
     });
   });
 
+  group('Server sessions', () {
+    test('each phone signs in once with its own id in the session', () async {
+      expect(sessions.started.toSet(), {await idOf('a'), await idOf('b'), await idOf('lost')});
+      expect(sessions.started, hasLength(3));
+      await Devices.checkIn(uid);
+      expect(sessions.started, hasLength(3), reason: 'the session already carries this phone’s id');
+    });
+
+    test('a removal moves the server’s check to the new key, so the old key gets no session', () async {
+      await Devices.remove(uid, {await idOf('lost')}, recovery);
+      final newKey = (await VaultKeyStore.deviceKey(uid))!;
+      expect(world.sessionCheck, await KeyRotation.sessionCheck(newKey, uid: uid));
+      expect(world.sessionCheck, isNot(await KeyRotation.sessionCheck(firstKey, uid: uid)));
+      // The lost phone, skipping its wipe and posing as a new phone.
+      await expectLater(
+        sessions.start(
+          uid,
+          deviceId: 'f' * 32,
+          proof: await KeyRotation.sessionProof(firstKey, uid: uid),
+        ),
+        throwsA(isA<SessionRefused>()),
+      );
+    });
+
+    test('a phone that stays picks up the new key before asking for a session', () async {
+      await Devices.remove(uid, {await idOf('lost')}, recovery);
+      on('b');
+      sessions.claims.remove('b'); // signed in again since
+      expect(await Devices.checkIn(uid), isA<DeviceCurrent>());
+      expect(sessions.claims['b'], await idOf('b'));
+    });
+
+    test('a refused session stops the check-in', () async {
+      on('b');
+      sessions.claims.remove('b');
+      world.sessionCheck = randomBytes(32);
+      expect(Devices.checkIn(uid), throwsA(isA<AccountError>()));
+    });
+  });
+
   group('Your phones screen', () {
     test('says when a phone was last seen, no finer than it reports in', () {
       final now = DateTime(2026, 12, 16, 12);
@@ -333,6 +381,7 @@ class _World implements DeviceServer, VaultServer {
   Uint8List recovery = Uint8List(0);
   int version = 1;
   Uint8List? check;
+  Uint8List sessionCheck = Uint8List(0);
   int seenWrites = 0;
   void Function()? beforeRotate;
   final _changes = StreamController<void>.broadcast();
@@ -435,6 +484,7 @@ class _World implements DeviceServer, VaultServer {
     version = plan.toVersion;
     recovery = plan.recoveryBox;
     check = plan.keyCheck;
+    sessionCheck = plan.sessionCheck;
     for (final e in plan.rekeys.entries) {
       final r = records[e.key]!;
       if (r.removed) throw StateError('rules refuse: removed');
@@ -466,7 +516,7 @@ class _World implements DeviceServer, VaultServer {
   Future<Uint8List?> recoveryBox(String uid) async => recovery;
 
   @override
-  Future<bool> createVault(String uid, Uint8List recoveryBox) async => false;
+  Future<bool> createVault(String uid, Uint8List recoveryBox, {required Uint8List sessionCheck}) async => false;
 
   @override
   Future<void> replaceRecoveryBox(String uid, Uint8List recoveryBox) async => recovery = recoveryBox;
@@ -495,4 +545,36 @@ class _World implements DeviceServer, VaultServer {
 class _SignedInAs extends AccountNotifier {
   @override
   Future<Account?> build() async => const Account(uid: 'u1', method: SignInMethod.google, email: 'test@example.com');
+}
+
+/// Like the startDeviceSession function: a session for a phone that proves it
+/// holds the current vault key and isn't removed. One sign-in per phone.
+class _Sessions implements DeviceSessions {
+  _Sessions(this.world);
+
+  final _World world;
+  String phone = 'a';
+  final claims = <String, String>{};
+  final started = <String>[];
+
+  @override
+  Future<String?> current(String uid) async => claims[phone];
+
+  @override
+  Future<void> start(String uid, {required String deviceId, required Uint8List proof}) async {
+    final hash = Uint8List.fromList((await Sha256().hash(proof)).bytes);
+    if (!_same(hash, world.sessionCheck) || (world.records[deviceId]?.removed ?? false)) {
+      throw const SessionRefused();
+    }
+    claims[phone] = deviceId;
+    started.add(deviceId);
+  }
+
+  static bool _same(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }

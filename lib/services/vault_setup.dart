@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'devices.dart';
 import 'vault_keys.dart';
 import 'vault_server.dart';
 
@@ -30,6 +31,12 @@ abstract final class VaultSetup {
   @visibleForTesting
   static VaultServer server = const FirestoreVaultServer();
 
+  /// Brings this phone's session in step before it changes the vault record
+  /// or answers a request, which firestore.rules allow only for a phone still
+  /// on the account.
+  @visibleForTesting
+  static Future<void> Function(String uid) ready = Devices.ready;
+
   static Future<VaultStatus> ensure(String uid) async {
     final onDevice = await VaultKeyStore.deviceKey(uid);
     final synced = await VaultKeyStore.keychainKey(uid);
@@ -51,7 +58,12 @@ abstract final class VaultSetup {
     await VaultKeyStore.saveKeychainKey(uid, vaultKey);
     await VaultKeyStore.setRecoveryConfirmed(uid, false);
     final recovery = RecoveryKey.generate();
-    if (!await server.createVault(uid, await VaultCrypto.sealVaultKey(vaultKey, recovery, uid: uid))) {
+    final created = await server.createVault(
+      uid,
+      await VaultCrypto.sealVaultKey(vaultKey, recovery, uid: uid),
+      sessionCheck: await KeyRotation.sessionCheck(vaultKey, uid: uid),
+    );
+    if (!created) {
       // Another phone made one a moment ago: join that instead.
       if (existing == null) await deleted(uid);
       return ensure(uid);
@@ -80,6 +92,8 @@ abstract final class VaultSetup {
   static Future<RecoveryKey> newRecoveryKey(String uid) async {
     final vaultKey = await VaultKeyStore.deviceKey(uid);
     if (vaultKey == null) throw StateError('No vault key on this phone');
+    // Changing the vault record needs this phone's own session.
+    await ready(uid);
     final recovery = RecoveryKey.generate();
     await server.replaceRecoveryBox(uid, await VaultCrypto.sealVaultKey(vaultKey, recovery, uid: uid));
     await VaultKeyStore.setRecoveryConfirmed(uid, false);
@@ -128,6 +142,7 @@ abstract final class VaultSetup {
   static Future<void> approve(String uid, ApprovalRequest request) async {
     final vaultKey = await VaultKeyStore.deviceKey(uid);
     if (vaultKey == null) throw StateError('No vault key on this phone');
+    await ready(uid);
     final sealed = await DeviceApproval.sealFor(
       vaultKey: vaultKey,
       devicePublicKey: request.publicKey,

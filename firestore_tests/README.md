@@ -16,5 +16,7 @@ npm test
 Each run needs a fresh emulator, because the tests build on what earlier
 steps wrote.
 
-- `devices.test.mjs`: the phones on an account, and removing a lost one
-  (KEYS.md, "Removing a phone").
+- `devices.test.mjs`: the phones on an account, removing a lost one, and the
+  phone sessions that cut a removed phone off (KEYS.md, "Removing a phone" and
+  "Cutting a removed phone off"). Sessions are simulated with a `device` claim;
+  `functions/` tests the function that issues them.

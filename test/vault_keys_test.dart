@@ -1,4 +1,4 @@
-import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
+import 'package:cryptography/cryptography.dart' show Sha256, SimpleKeyPair;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,6 +141,19 @@ void main() {
       expect(a, hasLength(32));
       expect(a, b);
       expect(a, isNot(recovery.bytes));
+    });
+  });
+
+  group('Phone sessions', () {
+    test('the session check is the proof’s hash, and only that key and account make the proof', () async {
+      final key = VaultCrypto.newKey();
+      final proof = await KeyRotation.sessionProof(key, uid: 'u1');
+      expect(proof, hasLength(32));
+      expect(await KeyRotation.sessionCheck(key, uid: 'u1'), (await Sha256().hash(proof)).bytes);
+      expect(await KeyRotation.sessionProof(key, uid: 'u2'), isNot(proof));
+      expect(await KeyRotation.sessionProof(VaultCrypto.newKey(), uid: 'u1'), isNot(proof));
+      // Not the same value as any other MAC under the vault key.
+      expect(await KeyRotation.sessionCheck(key, uid: 'u1'), isNot(proof));
     });
   });
 

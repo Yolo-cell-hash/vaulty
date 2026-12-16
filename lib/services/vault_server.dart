@@ -13,7 +13,7 @@ abstract interface class VaultServer {
 
   /// Records a new vault. False when one already exists, for example made a
   /// moment ago on another phone; the caller then joins that one instead.
-  Future<bool> createVault(String uid, Uint8List recoveryBox);
+  Future<bool> createVault(String uid, Uint8List recoveryBox, {required Uint8List sessionCheck});
 
   /// After a new recovery key. The old one stops opening anything.
   Future<void> replaceRecoveryBox(String uid, Uint8List recoveryBox);
@@ -80,13 +80,14 @@ class FirestoreVaultServer implements VaultServer {
   });
 
   @override
-  Future<bool> createVault(String uid, Uint8List recoveryBox) => _guard(() async {
+  Future<bool> createVault(String uid, Uint8List recoveryBox, {required Uint8List sessionCheck}) => _guard(() async {
     final doc = await _doc(uid);
     return FirebaseFirestore.instance.runTransaction((tx) async {
       if ((await tx.get(doc)).exists) return false;
       tx.set(doc, {
         'version': 1,
         'recovery': Blob(recoveryBox),
+        'sessionCheck': Blob(sessionCheck),
         'created': FieldValue.serverTimestamp(),
         'updated': FieldValue.serverTimestamp(),
       });

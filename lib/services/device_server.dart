@@ -88,6 +88,7 @@ class KeyRotationPlan {
     required this.fromVersion,
     required this.recoveryBox,
     required this.keyCheck,
+    required this.sessionCheck,
     required this.rekeys,
     required this.removals,
   });
@@ -99,6 +100,10 @@ class KeyRotationPlan {
   /// The new vault key sealed under the recovery key.
   final Uint8List recoveryBox;
   final Uint8List keyCheck;
+
+  /// SHA-256 of the new key's session proof, for the startDeviceSession
+  /// function: from this write on, only phones with the new key get a session.
+  final Uint8List sessionCheck;
 
   /// By device id: phones that stay, this one included.
   final Map<String, Rekey> rekeys;
@@ -248,6 +253,7 @@ class FirestoreDeviceServer implements DeviceServer {
         'recovery': Blob(plan.recoveryBox),
         'keyVersion': plan.toVersion,
         'keyCheck': Blob(plan.keyCheck),
+        'sessionCheck': Blob(plan.sessionCheck),
         'updated': FieldValue.serverTimestamp(),
       });
       for (final e in plan.rekeys.entries) {

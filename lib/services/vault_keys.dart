@@ -300,6 +300,17 @@ abstract final class KeyRotation {
     }
   }
 
+  /// What a phone shows the startDeviceSession function to prove it holds the
+  /// current vault key (KEYS.md, "Cutting a removed phone off"). The server
+  /// keeps only [sessionCheck], and can't work back to the vault key from
+  /// either.
+  static Future<Uint8List> sessionProof(List<int> vaultKey, {required String uid}) =>
+      _mac(vaultKey, 'vaulty/v1/session', utf8.encode('vaulty/v1/session/$uid'));
+
+  /// SHA-256 of [sessionProof], stored on the vault record.
+  static Future<Uint8List> sessionCheck(List<int> vaultKey, {required String uid}) async =>
+      Uint8List.fromList((await Sha256().hash(await sessionProof(vaultKey, uid: uid))).bytes);
+
   /// This phone's key pair for receiving a new vault key, from its stored seed.
   static Future<SimpleKeyPair> devicePair(List<int> seed) => _x25519.newKeyPairFromSeed(seed);
 

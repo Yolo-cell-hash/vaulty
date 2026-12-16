@@ -71,8 +71,9 @@ SQLCipher database stays the source of truth.
 - **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
-  delete). Photos stay on the phone for now.
-  [firestore.rules](firestore.rules) is the source for the rules; paste it into the Firebase console after a change.
+  delete), and the phones on the account. Photos stay on the phone for now. One Cloud Function
+  ([functions/](functions/)) gives each phone its own session, so the rules can refuse a phone that was removed.
+  [firestore.rules](firestore.rules) is the source for the rules; deploy it with the function (ACCOUNTS.md).
 
 Where the build stands against the plan's phases:
 
@@ -96,7 +97,7 @@ lib/
   models/        Memory, categories, urgency helpers
   services/      parser, OCR, notifications, app lock, secure keys, encrypted attachments, settings,
                  backups, calendar, usage data, updates and ratings, accounts (account_service,
-                 vault_keys, vault_setup, vault_server, firebase_app)
+                 vault_keys, vault_setup, vault_server, devices, device_session, firebase_app)
   state/         Riverpod providers
   screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
                  calendar import, account, recovery key, device approval
@@ -106,6 +107,9 @@ lib/
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
+firestore_tests/ rules tests on the Firestore emulator
+functions/       the startDeviceSession Cloud Function and its emulator tests
+firebase.json    rules, function and emulator settings for the Firebase CLI
 ```
 
 ## Design

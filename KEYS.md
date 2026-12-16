@@ -60,6 +60,11 @@ vault key the removed phone holds. The removed phone checks it before it clears 
 **Key check:** the 16 bytes `vaulty key check` sealed under the current vault key (57 bytes). A phone opens it to
 learn whether the key it holds is the current one.
 
+**Session proof:** `HMAC(session key, "vaulty/v1/session/<uid>")`, 32 bytes, where the session key is
+`HKDF-SHA256(ikm = vault key, salt = "vaulty/v1/mac-salt", info = "vaulty/v1/session")`. The vault record keeps only
+its SHA-256, the **session check** (32 bytes), so the server can check a proof without being able to make one or work
+back to the vault key.
+
 **Recovery key as shown:** 32 Crockford base32 characters in eight groups of four, for example
 `7K2M-QX4D-…`. Reading it back ignores case, spaces and dashes, reads `I`/`L` as `1` and `O` as `0`, and rejects
 anything else. A wrong key fails the AEAD tag check, so there's no separate checksum to leak information.
@@ -70,8 +75,11 @@ anything else. A wrong key fails the AEAD tag check, so there's no separate chec
 ## On the server
 
 Cloud Firestore in `asia-south1`, one record per account at `vaults/{uid}`: `version` (1), `recovery` (the vault key
-sealed under the recovery key, exactly 73 bytes), `created`, `updated`. [firestore.rules](firestore.rules) lets an
-account reach only its own record, checks the shape and size, and shuts everything else.
+sealed under the recovery key, exactly 73 bytes), `sessionCheck` (32 bytes), `created`, `updated`.
+[firestore.rules](firestore.rules) lets an account reach only its own record, checks the shape and size, and shuts
+everything else. Within an account, reading or writing items, changing the vault record, answering an approval
+request and changing a phone's record need that phone's own session, for a phone still on the list
+([Cutting a removed phone off](#cutting-a-removed-phone-off)).
 
 **Items** at `vaults/{uid}/items/{itemId}`: `version` (1 on create, each write adds exactly 1), `updated` (server
 time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
@@ -86,7 +94,8 @@ id per phone and account, `name` ("iPhone" or "Android phone"), `platform`, `pub
 `rekeyFrom` (32 bytes) and `rekeyBox` (73 bytes) on each phone that stays; `removed`, `removedAt`, `removalProof`
 (32 bytes) and `removalVersion` on each removed phone. The vault record gains `keyVersion` (starts at 1, goes up one
 per removal) and `keyCheck`. A removed record never comes back, and a new key version must come with a new recovery
-box and key check, in the same write as the new boxes.
+box, key check and session check, in the same write as the new boxes. A removed record stays until the account is
+deleted.
 
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
@@ -97,7 +106,7 @@ phones. A server that swapped in its own public key would make the codes differ,
    (first, so a crash can't strand it), then create the record with the vault key sealed under a new recovery key. If
    another phone created one a moment before, drop the new key and join that vault. Show the recovery key once; it
    counts as saved only when its last group is typed back, and until then the next sign-in replaces it with a fresh
-   one.
+   one. The record carries the session check from the start, and the phone then gets its session and joins the list.
 2. **New device:** the server has a record. Use the Keychain copy if there is one. Otherwise ask to be approved: the
    new device posts its public key to `vaults/{uid}/requests`, an existing device shows the request and its code, and
    on approval seals the vault key to it. Requests expire after 10 minutes, and the new device deletes its request
@@ -108,8 +117,10 @@ phones. A server that swapped in its own public key would make the codes differ,
 5. **Sign out:** mark this phone's own record removed (with a proof), forget its device key pair, and delete the
    device copy of the vault key. The Keychain copy stays, so signing back in is easy; the phone then joins the list
    as a new phone.
-6. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
-   the device copy and the Keychain copy.
+6. **Delete account:** sign in again with Google or Apple, delete the items, the server record and then the phones'
+   records (while the account still exists to authorise it), then the account, the device copy and the Keychain copy.
+   The rules accept the deletes from a sign-in made in the last five minutes, so a phone without the vault key can
+   still delete the account.
 
 ## Removing a phone
 
@@ -163,11 +174,42 @@ phone with Vaulty open can't remove the owner's other phones.
   the app; take it off the list for good.
 - It can't: take back what the lost phone already holds. Its local vault (SQLCipher, on the phone) stays readable to
   whoever can unlock that phone and the app, until Vaulty on it next checks in. A changed app can skip the wipe.
-- It can't stop the lost phone using the account's Firebase sign-in. Firestore's rules see an account, not a phone,
-  so the lost phone can still read the server's sealed boxes (useless without the new key) and **can still write**:
-  delete items, overwrite the recovery box with junk, mark other phones removed (they ignore it, without a proof), or
-  write items sealed under the old key. Cutting it off needs a server: a Cloud Function that revokes the account's
-  refresh tokens after a removal, so every phone signs in again, or per-phone tokens checked by the rules.
+- The server cuts the lost phone off at the same moment ([next section](#cutting-a-removed-phone-off)): from the
+  removal's write on, it can't read or write the items, change the vault record, approve a phone or touch the list.
+  It still holds the account's sign-in, so it can read the vault record and the list of phones (sealed boxes and
+  generic names), and ask to be approved like any new phone, which a person would have to accept.
+
+## Cutting a removed phone off
+
+Every phone signs in as the same Firebase account, so the rules can't tell phones apart from the sign-in alone. A
+small Cloud Function, `startDeviceSession` in [functions/](functions/) (`asia-south1`), gives each phone a session of
+its own:
+
+1. At check-in, once the phone holds the current vault key and before it writes anything, it asks for a session if
+   its current sign-in doesn't already carry its device id. It sends its device id and a session proof.
+2. The function checks, in one transaction, that the caller is signed in to the account, that the proof's SHA-256
+   matches the vault record's session check, and that the phone's record isn't marked removed. It then returns a
+   custom token for the same account with the claim `device: <device id>`, and the phone signs in with it. The claim
+   stays in the sign-in's tokens as they refresh.
+3. The rules allow the vault's contents only to a session whose device id names a record that exists and isn't
+   removed. A phone may add its own record only with the session for that id.
+
+A removal writes the new key's session check in the same transaction that marks the phone removed. So at that
+moment the removed phone's session stops working, because its record is removed, and it can't get another under any
+id, because the only key it holds no longer matches. Revoking refresh tokens instead would sign every phone out
+and still let the lost phone sign in again with the same account.
+
+A removed record can't be deleted while the vault exists; otherwise the lost phone could delete it and ask again
+under the same id. Deleting the account doesn't need a session: a Google or Apple sign-in from the last five minutes
+may delete the items, the vault record and then the phones' records. A phone session never counts as such a sign-in,
+because a removed phone could have started one just before its removal.
+
+A vault made before sessions has no session check. The first phone to ask sets it, from whatever key it holds. That
+only matters for accounts made during testing; every new vault has one from the start.
+
+**Deploying** needs the Blaze plan. Deploy the function and the rules together (`firebase deploy --only
+functions,firestore:rules`), with an app build that has sessions, because the rules refuse older builds. The
+functions' service account needs the Service Account Token Creator role on itself to create custom tokens.
 
 ## What the server can learn
 
@@ -191,13 +233,20 @@ title, detail, person, date, photo or search, and never a key it can use.
 
 **Removing a phone**
 
-- The lost phone keeps its Firebase sign-in, and the rules can't tell phones apart, so it can still vandalise the
-  server copy (above). Is a Cloud Function that revokes refresh tokens after a removal needed before launch, or is
-  cryptographic removal plus the cooperative wipe enough for phase 2?
-- Until every phone has re-encrypted, items sealed under the previous key are still accepted. A changed app on the
-  lost phone could write items under the old key in that window, and a phone that stays would re-encrypt them as if
-  genuine. Should items carry a signature or an author tag, or should phones refuse items whose version came after
-  the removal under the old key?
+- Phone sessions answer the earlier question of the lost phone's sign-in. But while the lost phone still held the
+  key, before the removal, it could have added more phones of its own to the list, each with a valid tag. The list
+  shows every phone, and the removal screen lets the person pick several. Should the screen point out phones added
+  recently, or phones never seen since they were added?
+- A vault from before sessions trusts the first phone that asks (above). Should the function refuse instead and
+  make such accounts remove and re-add a phone?
+- A fresh Google or Apple sign-in can delete the account's server copy without a phone session, and for five
+  minutes could also read the sealed items. That needs the account's password, which could delete the account
+  anyway; reading also needs a key that opens them. Is that acceptable, or should deletion go through the function?
+- Items written before the removal under the previous key are still accepted until every phone has re-encrypted.
+  After the removal only phones on the list can write, so the window ends at the removal. Should items still carry an
+  author tag?
+- App Check isn't enforced on the function yet; the proof is what protects it. Should it be enforced once App Check
+  is in the apps?
 - Removal needs the recovery key, because phones don't hold it. Someone who lost a phone and their recovery key must
   first make a new recovery key on a phone they still have. "New recovery key" doesn't ask for the phone's lock
   today; should it, since it's the gate to removal? Alternatively, an asymmetric recovery key would let phones seal

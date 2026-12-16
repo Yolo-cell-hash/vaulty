@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import 'account_service.dart';
 import 'device_server.dart';
+import 'device_session.dart';
 import 'vault_keys.dart';
 import 'vault_server.dart';
 
@@ -76,6 +78,9 @@ abstract final class Devices {
   static VaultServer vaultServer = const FirestoreVaultServer();
 
   @visibleForTesting
+  static DeviceSessions sessions = const FirebaseDeviceSessions();
+
+  @visibleForTesting
   static DateTime Function() now = DateTime.now;
 
   /// How often a phone updates "last seen".
@@ -133,6 +138,9 @@ abstract final class Devices {
       newKey = true;
     }
 
+    // This phone's own session, before it writes (firestore.rules).
+    await _session(uid, identity.id, key);
+
     final publicKey = await KeyRotation.publicKeyOf(await KeyRotation.devicePair(identity.seed));
     if (mine == null) {
       final me = thisPhone;
@@ -181,6 +189,28 @@ abstract final class Devices {
       }
     }
     return DeviceCurrent(newKey: newKey);
+  }
+
+  /// Signs in again with this phone's own session when the current sign-in
+  /// doesn't carry its id: after signing in, or as a new phone on the list.
+  static Future<void> _session(String uid, String deviceId, Uint8List key) async {
+    if (await sessions.current(uid) == deviceId) return;
+    try {
+      await sessions.start(
+        uid,
+        deviceId: deviceId,
+        proof: await KeyRotation.sessionProof(key, uid: uid),
+      );
+    } on SessionRefused {
+      throw const AccountError('Vaulty’s server didn’t accept this phone. Sign out and sign in again.');
+    }
+  }
+
+  /// For a change to the vault record or an approval: checks in, and throws
+  /// unless this phone holds the current key and is still on the account.
+  static Future<void> ready(String uid) async {
+    final check = await checkIn(uid);
+    if (check is! DeviceCurrent) throw StateError('This phone can’t open the vault right now');
   }
 
   /// The proof was made with the vault key this phone holds (or held before
@@ -321,6 +351,7 @@ abstract final class Devices {
         fromVersion: version,
         recoveryBox: await VaultCrypto.sealVaultKey(newKey, recovery, uid: uid),
         keyCheck: await KeyRotation.keyCheck(newKey, uid: uid, keyVersion: next),
+        sessionCheck: await KeyRotation.sessionCheck(newKey, uid: uid),
         rekeys: rekeys,
         removals: removals,
       ),

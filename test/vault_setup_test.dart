@@ -19,7 +19,10 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   late _FakeServer server;
-  setUp(() => VaultSetup.server = server = _FakeServer());
+  setUp(() {
+    VaultSetup.server = server = _FakeServer();
+    VaultSetup.ready = (_) async {}; // the device list has its own tests
+  });
 
   group('Vault setup', () {
     Future<RecoveryKey> created(String uid) async {
@@ -33,6 +36,7 @@ void main() {
       final vaultKey = await VaultKeyStore.deviceKey('u1');
       expect(vaultKey, hasLength(32));
       expect(await VaultCrypto.openVaultKey(server.boxes['u1']!, recovery, uid: 'u1'), vaultKey);
+      expect(server.sessionCheck, await KeyRotation.sessionCheck(vaultKey!, uid: 'u1'));
     });
 
     test('signing in again on the same phone keeps the vault', () async {
@@ -301,8 +305,10 @@ class _FakeServer implements VaultServer {
     return boxes[uid];
   }
 
+  Uint8List? sessionCheck;
+
   @override
-  Future<bool> createVault(String uid, Uint8List recoveryBox) async {
+  Future<bool> createVault(String uid, Uint8List recoveryBox, {required Uint8List sessionCheck}) async {
     _check();
     if (someoneElseCreates) {
       someoneElseCreates = false;
@@ -311,6 +317,7 @@ class _FakeServer implements VaultServer {
     }
     if (boxes.containsKey(uid)) return false;
     boxes[uid] = recoveryBox;
+    this.sessionCheck = sessionCheck;
     return true;
   }
 

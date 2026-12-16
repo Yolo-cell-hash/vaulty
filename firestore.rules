@@ -10,11 +10,42 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    // The server cutoff (functions/, KEYS.md "Cutting a removed phone off").
+    // Every phone on the account signs in as the same account, so the rules
+    // can't tell phones apart from the sign-in alone. A phone that proves it
+    // holds the current vault key gets a session from the startDeviceSession
+    // function carrying its device id. Reading and changing the vault's
+    // contents needs that session, and its phone must still be on the list.
+    function deviceDoc(uid) {
+      return /databases/$(database)/documents/vaults/$(uid)/devices/$(request.auth.token.device);
+    }
+
+    function activeDevice(uid) {
+      return signedInAs(uid)
+        && request.auth.token.get('device', null) is string
+        && exists(deviceDoc(uid))
+        && get(deviceDoc(uid)).data.get('removed', false) == false;
+    }
+
+    // Deleting the account asks the person to sign in again with Google or
+    // Apple first, so such a sign-in from the last five minutes may clear the
+    // server copy even from a phone without a session (one with no vault key).
+    // A phone session never counts: a removed phone could otherwise have
+    // started one just before its removal.
+    function freshSignIn(uid) {
+      return signedInAs(uid)
+        && request.auth.token.firebase.sign_in_provider != 'custom'
+        && request.time.toMillis() / 1000 - request.auth.token.auth_time < 300;
+    }
+
     // The vault key sealed under the recovery key: 1 + 24 + 32 + 16 bytes.
     // keyVersion and keyCheck arrive with the first removal of a phone: which
     // vault key is current, and a box only it opens (1 + 24 + 16 + 16 bytes).
+    // sessionCheck is SHA-256 of a value only the current vault key gives
+    // (32 bytes): the startDeviceSession function checks phones against it.
     function validVault(data) {
-      return data.keys().hasOnly(['version', 'recovery', 'created', 'updated', 'keyVersion', 'keyCheck'])
+      return data.keys().hasOnly(['version', 'recovery', 'created', 'updated', 'keyVersion', 'keyCheck', 'sessionCheck'])
+        && (!('sessionCheck' in data) || (data.sessionCheck is bytes && data.sessionCheck.size() == 32))
         && data.version == 1
         && data.recovery is bytes
         && data.recovery.size() == 73
@@ -28,24 +59,34 @@ service cloud.firestore {
       return data.get('keyVersion', 1);
     }
 
+    // A new phone reads the recovery box before it has a session, and the
+    // first phone creates the record before there is one.
     match /vaults/{uid} {
-      allow read, delete: if signedInAs(uid);
-      allow create: if signedInAs(uid) && validVault(request.resource.data);
+      allow read: if signedInAs(uid);
+      allow delete: if activeDevice(uid) || freshSignIn(uid);
+      allow create: if signedInAs(uid)
+        && validVault(request.resource.data)
+        && 'sessionCheck' in request.resource.data;
       // The key version only goes up, one at a time, and a new one comes with
-      // a new key check and recovery box (KEYS.md, "Removing a phone").
-      allow update: if signedInAs(uid)
+      // a new key check, session check and recovery box (KEYS.md, "Removing a
+      // phone"). The session check changes only with the key.
+      allow update: if activeDevice(uid)
         && validVault(request.resource.data)
         && request.resource.data.created == resource.data.created
-        && (keyVersionOf(request.resource.data) == keyVersionOf(resource.data)
+        && ((keyVersionOf(request.resource.data) == keyVersionOf(resource.data)
+            && request.resource.data.get('sessionCheck', null) == resource.data.get('sessionCheck', null))
           || (keyVersionOf(request.resource.data) == keyVersionOf(resource.data) + 1
             && 'keyCheck' in request.resource.data
             && request.resource.data.keyCheck != resource.data.get('keyCheck', null)
+            && 'sessionCheck' in request.resource.data
+            && request.resource.data.sessionCheck != resource.data.get('sessionCheck', null)
             && request.resource.data.recovery != resource.data.recovery));
     }
 
     // A new phone asking to be approved: its X25519 public key and a name.
     // An approving phone adds its own public key and the vault key sealed to
     // the new phone (73 bytes), once. Neither can be read by the server.
+    // Asking needs only the sign-in; answering needs a phone's session.
     match /vaults/{uid}/requests/{requestId} {
       allow read, delete: if signedInAs(uid);
       allow create: if signedInAs(uid)
@@ -55,7 +96,7 @@ service cloud.firestore {
         && request.resource.data.device is string
         && request.resource.data.device.size() <= 40
         && request.resource.data.created == request.time;
-      allow update: if signedInAs(uid)
+      allow update: if activeDevice(uid)
         && !('box' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approverKey', 'box'])
         && request.resource.data.approverKey is bytes
@@ -90,13 +131,14 @@ service cloud.firestore {
     }
 
     match /vaults/{uid}/items/{itemId} {
-      allow read, delete: if signedInAs(uid);
-      allow create: if signedInAs(uid)
+      // Deleting the account lists the items to delete them.
+      allow read, delete: if activeDevice(uid) || freshSignIn(uid);
+      allow create: if activeDevice(uid)
         && validItemId(itemId)
         && exists(/databases/$(database)/documents/vaults/$(uid))
         && validItem(request.resource.data)
         && request.resource.data.version == 1;
-      allow update: if signedInAs(uid)
+      allow update: if activeDevice(uid)
         && validItem(request.resource.data)
         && request.resource.data.version == resource.data.version + 1;
     }
@@ -107,7 +149,8 @@ service cloud.firestore {
     // phone that stays gets the new vault key sealed to it (rekeyFrom 32 bytes,
     // rekeyBox 73), in the same write as the vault record's new key version;
     // each removed phone is marked with a proof (32 bytes) and keeps no new key.
-    // A removed record never comes back, so the lost phone can't undo it.
+    // A removed record never comes back, so the lost phone can't undo it, and
+    // stays until the account is deleted, so its session stays refused.
 
     function validDeviceId(deviceId) {
       return deviceId.size() == 32 && deviceId.matches('[0-9a-f]+');
@@ -139,7 +182,9 @@ service cloud.firestore {
     match /vaults/{uid}/devices/{deviceId} {
       allow read: if signedInAs(uid);
 
+      // A phone adds its own record, with the session for that id.
       allow create: if signedInAs(uid)
+        && request.auth.token.get('device', null) == deviceId
         && validDeviceId(deviceId)
         && exists(vaultPath(uid))
         && request.resource.data.keys().hasOnly(['name', 'platform', 'publicKey', 'tag', 'tagVersion', 'added', 'lastSeen'])
@@ -147,7 +192,7 @@ service cloud.firestore {
         && request.resource.data.added == request.time
         && request.resource.data.lastSeen == request.time;
 
-      allow update: if signedInAs(uid)
+      allow update: if activeDevice(uid)
         && resource.data.get('removed', false) == false
         && validDevice(request.resource.data)
         && request.resource.data.publicKey == resource.data.publicKey
@@ -178,9 +223,8 @@ service cloud.firestore {
             && changed(['removed', 'removedAt', 'removalProof', 'removalVersion', 'rekeyVersion', 'rekeyFrom', 'rekeyBox']))
         );
 
-      // Only removed records, or every record once the vault itself is gone.
-      allow delete: if signedInAs(uid)
-        && (resource.data.get('removed', false) == true || !exists(vaultPath(uid)));
+      // Only once the vault itself is gone, at account deletion.
+      allow delete: if signedInAs(uid) && !exists(vaultPath(uid));
     }
 
     // Everything else stays shut.
