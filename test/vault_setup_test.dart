@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vaulty/screens/approve_devices_screen.dart';
+import 'package:vaulty/screens/approve_this_phone_screen.dart';
 import 'package:vaulty/screens/recovery_key_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/state/account_state.dart';
@@ -292,6 +293,39 @@ void main() {
       expect(find.text('An Android phone'), findsNothing);
       await tester.runAsync(() => expectLater(pending.approved, throwsA(isA<ApprovalDeclined>())));
     });
+  });
+
+  group('Approve this phone screen', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('asks for approval as soon as it opens and shows the code (${platform.name})', (tester) async {
+        await tester.runAsync(() => VaultSetup.ensure('u1'));
+        // The screen opens right after sign-in, so the account is already known.
+        final container = ProviderContainer(overrides: [accountProvider.overrideWith(_SignedInAs.new)]);
+        addTearDown(container.dispose);
+        await tester.runAsync(() => container.read(accountProvider.future));
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.build(Brightness.light).copyWith(platform: platform),
+              home: const ApproveThisPhoneScreen(),
+            ),
+          ),
+        );
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        expect(tester.takeException(), isNull);
+        expect(server.requests, hasLength(1), reason: 'the request reached the server');
+        final waiting = (await tester.runAsync(() => VaultSetup.waitingForApproval('u1').first))!.single;
+        final code = (await tester.runAsync(() => DeviceApproval.code(waiting.publicKey)))!;
+        expect(find.text(code), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        // Let the request's ten-minute wait run out.
+        await tester.pump(ApprovalRequest.lifetime + const Duration(seconds: 1));
+      });
+    }
   });
 
   group('Recovery key screen', () {
