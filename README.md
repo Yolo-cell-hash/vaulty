@@ -3,8 +3,9 @@
 Your private external brain & expiry engine. Built with Flutter for iOS and Android.
 
 Vaulty stores the little facts you keep forgetting (shoe sizes, paint colors, Wi‑Fi codes) and the
-things that expire (passports, insurance, subscriptions). It warns you before they lapse, and what
-you save never leaves the phone.
+things that expire (passports, insurance, subscriptions). It warns you before they lapse, and in today's
+builds what you save never leaves the phone. Accounts that sync across devices with end-to-end encryption are
+being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progress).
 
 ## Features
 
@@ -54,20 +55,55 @@ you save never leaves the phone.
 - A privacy cover hides the vault in the app switcher, and the app auto-locks after 20 seconds in the
   background.
 
+## Accounts and sync (in progress)
+
+Vaulty is moving from a phone-only vault to accounts that sync across devices, following the
+[online architecture plan](https://claude.ai/artifact/FFN3ru3PqeVCrktv7gk6Fr). The one rule: no server, employee or
+provider can read a vault or reset its key. Every item is to be sealed on the phone before upload, and the phone's
+SQLCipher database stays the source of truth.
+
+- **Sign-in only proves who someone is.** Apple or Google never unlock a vault. A phone gets the vault key from
+  another of the person's phones, from the phone maker's encrypted keychain, or from the recovery key, never from us.
+  Lose all three and nobody, us included, can get it back.
+- **Off by default.** Accounts stay hidden until encrypted backup ships with them. Turn them on in a build with
+  `flutter run --dart-define=ACCOUNTS=true` (`AccountService.enabled`). Without it, the app never starts Firebase
+  for an account, and people who never sign in keep today's offline app.
+- **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
+  vault key sealed under the recovery key, plus short-lived device approval requests. Nothing from any item.
+  [firestore.rules](firestore.rules) is the source for the rules; paste it into the Firebase console after a change.
+
+Where the build stands against the plan's phases:
+
+| Phase | Status |
+|---|---|
+| 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
+| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the iCloud Keychain copy on iPhone, sign-out and account deletion. Not yet: encrypted upload and restore of items, and Android's Block Store copy (Android relies on the recovery key until then). |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Not yet: the change feed and conflict copies, photo sync, removing a lost device, and the view-only website approved by QR code. |
+| 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
+| 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
+
+[ACCOUNTS.md](ACCOUNTS.md) has the Firebase setup and the list of what's left before accounts can ship, including
+updating [PRIVACY.md](PRIVACY.md) and [STORE_PRIVACY.md](STORE_PRIVACY.md). [KEYS.md](KEYS.md) has the keys,
+algorithms, formats and flows; keep it and `lib/services/vault_keys.dart` in step, and have changes reviewed.
+
 ## Project layout
 
 ```
 lib/
   data/          SQLCipher database, schema, FTS5 index, repository
   models/        Memory, categories, urgency helpers
-  services/      parser, OCR, notifications, auth, secure keys, encrypted attachments, settings
+  services/      parser, OCR, notifications, app lock, secure keys, encrypted attachments, settings,
+                 backups, calendar, usage data, updates and ratings, accounts (account_service,
+                 vault_keys, vault_setup, vault_server, firebase_app)
   state/         Riverpod providers
-  screens/       onboarding, home, radar, search, me, capture, editor, detail, lock
-  widgets/       mascot (drawn in code), cards, shared UI kit, iOS/Android system pieces (adaptive,
-                 flow_sheet, nav_bar, swipe_actions)
+  screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
+                 calendar import, account, recovery key, device approval
+  widgets/       mascot (drawn in code), cards, shared UI kit, sheets (sign-in, usage data, reminders,
+                 renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
+firestore.rules  Firestore security rules for the account records (accounts are off by default)
 ```
 
 ## Design
@@ -93,6 +129,7 @@ flutter run
   Deployment target 15.5 (required by ML Kit). Build on macOS with Xcode. On a Mac, run
   `cd ios && pod install` the first time.
 - Both need Flutter 3.44 or newer (Dart 3.12), as set in `pubspec.yaml`.
+- Add `--dart-define=ACCOUNTS=true` to try accounts (see [ACCOUNTS.md](ACCOUNTS.md)).
 
 ## App icon
 
@@ -146,6 +183,15 @@ memories, and which events the Radar shows. The calendar reads and writes are na
 `test/store_test.dart` covers version comparison and the update and rating timing rules.
 `test/analytics_test.dart` covers usage data: nothing from the vault gets in, nothing is sent without permission, who is
 asked first, and which screens are reported.
+`test/large_screen_test.dart` checks that pages, sheets and toasts keep to the centred column on tablets and wide
+windows, and that every tab fits.
+`test/vault_keys_test.dart` covers the recovery key's format, sealed boxes (layout, fresh nonces, wrong key or
+account refused) and the per-account key store.
+`test/vault_setup_test.dart` covers the sign-in flows from [KEYS.md](KEYS.md) against a fake server: first sign-in,
+an unconfirmed recovery key, a second phone, two phones racing to make the vault, offline sign-in, deletion, and device
+approval, including a swapped-in key showing a different code. It also covers the recovery key and approval screens.
+`test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
+providers each platform offers.
 
 ## Database upgrades
 
@@ -167,7 +213,8 @@ asked first, and which screens are reported.
 
 - [PRIVACY.md](PRIVACY.md) is the public privacy policy. [STORE_PRIVACY.md](STORE_PRIVACY.md) has the App Store
   privacy label and Play Data safety answers, including how the ML Kit telemetry is handled on each platform.
-  [ANALYTICS.md](ANALYTICS.md) lists what usage data is sent and how to add to it.
+  [ANALYTICS.md](ANALYTICS.md) lists what usage data is sent and how to add to it. All of these describe today's app
+  without accounts; they need updating before accounts are turned on.
 - `ios/Runner/PrivacyInfo.xcprivacy` is the app's privacy manifest.
 - On Android the vault is excluded from cloud backup and device transfer
   (`res/xml/data_extraction_rules.xml`).
