@@ -122,6 +122,11 @@ flutter:
         - asset: assets/fonts/DMMono-Regular.ttf
         - asset: assets/fonts/DMMono-Medium.ttf
           weight: 500
+    # Only for the "Continue with Google" button (Google's guidelines ask for
+    # Roboto Medium). Variable font; the button picks weight 500.
+    - family: GoogleButtonRoboto
+      fonts:
+        - asset: assets/fonts/Roboto-Variable.ttf
 
 # App icon: "Peekaboo" Vo. Sources in assets/icon/ are rendered from the
 # mascot painter; regenerate with `dart run flutter_launcher_icons`.

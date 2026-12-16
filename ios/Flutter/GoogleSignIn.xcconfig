@@ -1,0 +1,9 @@
+// Google sign-in on iPhone. Info.plist adds this as a URL scheme, so Google
+// can hand the sign-in back to Vaulty.
+//
+// TODO(Jay): paste REVERSED_CLIENT_ID from the latest GoogleService-Info.plist
+// (Firebase -> Project settings -> Vaulty iOS). It starts with
+// com.googleusercontent.apps. and is CLIENT_ID backwards; CLIENT_ID itself goes
+// in lib/services/firebase_ios.dart (googleIosClientId). test/account_test.dart
+// checks the two match. Not secret.
+GOOGLE_REVERSED_CLIENT_ID =

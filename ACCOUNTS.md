@@ -11,7 +11,7 @@ flutter run --dart-define=ACCOUNTS=true
 
 ## What's built
 
-- **You → Account**: "Sign in" opens a sheet with Apple (iPhone) and Google; once signed in, the row shows the
+- **You → Account**: "Sign in" opens a sheet with Apple and Google, in their own button styles; once signed in, the row shows the
   account and opens a page to sign out or delete the account. Items on the phone are never touched.
 - **Firebase starts only when needed**: when someone signs in, or at launch for someone who already has.
   People without an account never touch it ([firebase_app.dart](lib/services/firebase_app.dart)).
@@ -34,24 +34,48 @@ Code: [account_service.dart](lib/services/account_service.dart), [account_state.
 - Authentication turned on, with the **Google** and **Apple** providers.
 - Public name "Vaulty"; support email tech@budgetify.dev (shown on Google's sign-in screen; change it under
   Project settings when Vaulty has its own address).
-- Android debug signing SHA-1 `89:D2:89:…:CA:72` added to the Android app. **Add the release key's SHA-1 too**
-  before publishing, or Google sign-in fails in store builds.
+- Android debug signing SHA-1 `89:D2:89:…:CA:72` added to the Android app. The release and Play signing SHA-1s are
+  still to add (see Android below).
 - The web OAuth client ID is in `AccountService.googleWebClientId`. Not secret.
+
+## Sign-in setup, per platform
+
+The app side is done for both platforms: Apple and Google sign-in in Flutter, with Apple's and Google's own button
+styles ([brand_sign_in_buttons.dart](lib/widgets/brand_sign_in_buttons.dart)). What's left are values and console
+steps only you can do.
+
+**iPhone**
+
+1. **Google**: from the latest `GoogleService-Info.plist` (Firebase → Project settings → Vaulty iOS), put `CLIENT_ID`
+   in `googleIosClientId` ([firebase_ios.dart](lib/services/firebase_ios.dart)) and `REVERSED_CLIENT_ID` in
+   [ios/Flutter/GoogleSignIn.xcconfig](ios/Flutter/GoogleSignIn.xcconfig). Info.plist reads the second as a URL
+   scheme, and `test/account_test.dart` checks the two match. Until then iPhone shows Apple only. Don't add the plist
+   itself to the app (see ANALYTICS.md).
+2. **Apple**: the App ID needs the Sign in with Apple capability in the Apple Developer account. Automatic signing in
+   Xcode adds it; the entitlement is in `ios/Runner/Runner.entitlements`.
+
+**Android**
+
+1. **Google**: release builds now sign with your upload key from `android/key.properties` (copy
+   [key.properties.example](android/key.properties.example); never commit the real one). Add that key's SHA-1, and
+   Play's **app signing key** SHA-1 (Play Console → Test and release → App integrity), to the Android app in Firebase.
+   Get the upload key's with `keytool -list -v -keystore <your.jks> -alias <alias>`, or `./gradlew signingReport` in
+   `android/`. Without them Google sign-in fails in store builds.
+2. **Apple**: Apple sign-in on Android uses Apple's web sign-in. In the Apple Developer account, make a **Services
+   ID**, turn on Sign in with Apple for it with Firebase's return URL (shown under Firebase → Authentication → Apple)
+   and the domain, and make a **Sign in with Apple key**. Enter the Services ID, Team ID, key ID and key in Firebase →
+   Authentication → Apple. Then set `AccountService.appleOnAndroidSetUp` to `true`.
 
 ## Still to do before accounts can ship
 
-1. **Google on iPhone**: put `CLIENT_ID` from the updated `GoogleService-Info.plist` (Firebase → Project settings →
-   Vaulty iOS) into `firebaseIos.iosClientId`, and add `REVERSED_CLIENT_ID` as a URL scheme in Info.plist. Until
-   then iPhone shows Apple only. Don't add the plist itself to the app (see ANALYTICS.md).
-2. **Apple on Android** needs a Services ID and key from the Apple Developer account, entered in Firebase.
-3. **Apple Developer account**: the App ID needs the Sign in with Apple capability. Automatic signing in Xcode adds
-   it; the entitlement is in `ios/Runner/Runner.entitlements`.
-4. **Official buttons**: Apple and Google require their own button styles and logos; replace the plain buttons.
-5. **Privacy policy and store labels**: accounts add email, name and a user ID. Update PRIVACY.md and
-   STORE_PRIVACY.md before turning accounts on.
-6. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
+1. **Privacy policy and store labels**: accounts add email, name and a user ID. A draft is in
+   [ACCOUNTS_PRIVACY_DRAFT.md](ACCOUNTS_PRIVACY_DRAFT.md); fold it into PRIVACY.md and STORE_PRIVACY.md, and set up an
+   account deletion web page, which Play requires, before turning accounts on.
+2. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
-7. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
-8. **Next:** encrypted backup and sync of items. In place on the server: the vault record and device approval
+3. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
+4. **Next:** encrypted backup and sync of items. In place on the server: the vault record and device approval
    requests, Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
-9. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
+5. **Android keychain copy:** a native bridge to Block Store. Until then Android relies on the recovery key.
+6. **Check on a real phone** after the setup above: both sign-ins on both platforms, and deleting an Apple account on
+   Android (Apple's token revocation may not be available there; the account is still deleted).
