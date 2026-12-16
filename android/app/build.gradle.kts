@@ -55,4 +55,6 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // local_auth needs an AppCompat launch theme on Android 8 and below.
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Block Store: the Android keychain copy of a vault key (KEYS.md).
+    implementation("com.google.android.gms:play-services-auth-blockstore:16.4.0")
 }

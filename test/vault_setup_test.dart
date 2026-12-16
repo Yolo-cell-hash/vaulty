@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -100,6 +101,71 @@ void main() {
       await created('u1');
       await created('u2');
       expect(await VaultKeyStore.deviceKey('u1'), isNot(await VaultKeyStore.deviceKey('u2')));
+    });
+  });
+
+  // Tests run as Android, so the keychain copy is the Block Store one.
+  group('Block Store copy', () {
+    const channel = MethodChannel('vaulty/blockstore');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Map<String, Uint8List> stored;
+
+    setUp(() {
+      stored = {};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map<Object?, Object?>;
+        final key = args['key']! as String;
+        switch (call.method) {
+          case 'save':
+            stored[key] = args['bytes']! as Uint8List;
+            return true;
+          case 'read':
+            return stored[key];
+          case 'delete':
+            return stored.remove(key) != null;
+        }
+        return null;
+      });
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    test('the first sign-in keeps a copy of the vault key in Block Store', () async {
+      expect(await VaultSetup.ensure('u1'), isA<VaultCreated>());
+      expect(await VaultKeyStore.keychainKey('u1'), await VaultKeyStore.deviceKey('u1'));
+    });
+
+    test('a new phone with the Block Store copy opens the vault without the recovery key', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.recoveryKeySaved('u1');
+      final vaultKey = await VaultKeyStore.deviceKey('u1');
+      // A new phone: its own storage is empty, but Block Store came across.
+      FlutterSecureStorage.setMockInitialValues({});
+      expect(await VaultSetup.ensure('u1'), isA<VaultReady>());
+      expect(await VaultKeyStore.deviceKey('u1'), vaultKey);
+    });
+
+    test('a vault opened by approval or the recovery key is copied to Block Store', () async {
+      final recovery = (await VaultSetup.ensure('u1') as VaultCreated).recovery;
+      final vaultKey = await VaultKeyStore.deviceKey('u1');
+      stored.clear();
+      await VaultSetup.signedOut('u1');
+      await VaultSetup.restore('u1', recovery);
+      expect(await VaultKeyStore.keychainKey('u1'), vaultKey);
+    });
+
+    test('signing out keeps the Block Store copy; deleting the account removes it', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.signedOut('u1');
+      expect(await VaultKeyStore.keychainKey('u1'), isNotNull);
+      await VaultSetup.deleteServerCopy('u1');
+      await VaultSetup.deleted('u1');
+      expect(stored, isEmpty);
+    });
+
+    test('Block Store failing never stops a sign-in', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async => throw PlatformException(code: 'BLOCKSTORE'));
+      expect(await VaultSetup.ensure('u1'), isA<VaultCreated>());
+      expect(await VaultKeyStore.deviceKey('u1'), hasLength(32));
     });
   });
 

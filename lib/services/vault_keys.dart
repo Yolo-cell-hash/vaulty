@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// The keys that make sync end-to-end encrypted. KEYS.md is the design; keep
@@ -226,12 +227,15 @@ abstract final class DeviceApproval {
 
 /// Where a vault key lives on this phone, per account.
 ///
-/// The device copy never leaves the phone. The keychain copy is synced,
-/// end-to-end encrypted, by Apple's iCloud Keychain so the person can restore
-/// after losing every device. It sits apart from Vaulty's other keychain
-/// entries, so the wipe on a fresh install (SecureKeys) doesn't take it.
-/// Android's Block Store needs a native bridge and comes next; until then
-/// Android has no keychain copy.
+/// The device copy never leaves the phone. The keychain copy is synced, end-to-end
+/// encrypted, so the person can restore after losing every device: by Apple's
+/// iCloud Keychain on iOS, and by Google's Block Store on Android ([BlockStore]).
+/// On iOS it sits apart from Vaulty's other keychain entries, so the wipe on a
+/// fresh install (SecureKeys) doesn't take it.
+///
+/// The keychain copy is a convenience, never the only way back: if it can't be
+/// read or written the person still has device approval and the recovery key,
+/// so its failures on Android never stop a sign-in.
 abstract final class VaultKeyStore {
   static const _device = FlutterSecureStorage(
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
@@ -244,7 +248,11 @@ abstract final class VaultKeyStore {
     ),
   );
 
-  static bool get keychainCopyAvailable => defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
+  /// What people call the place the keychain copy lives.
+  static String get keychainCopyName => _android ? 'Google backup' : 'iCloud Keychain';
 
   static String _deviceName(String uid) => 'vault_key/$uid';
   static String _syncedName(String uid) => 'vault_key_synced/$uid';
@@ -256,16 +264,28 @@ abstract final class VaultKeyStore {
 
   static Future<void> forgetDeviceKey(String uid) => _device.delete(key: _deviceName(uid));
 
-  static Future<Uint8List?> keychainKey(String uid) async =>
-      keychainCopyAvailable ? _decode(await _synced.read(key: _syncedName(uid))) : null;
+  static Future<Uint8List?> keychainKey(String uid) async {
+    if (_ios) return _decode(await _synced.read(key: _syncedName(uid)));
+    if (_android) {
+      final key = await BlockStore.read(uid);
+      return key?.length == VaultCrypto.keyLength ? key : null;
+    }
+    return null;
+  }
 
   static Future<void> saveKeychainKey(String uid, List<int> key) async {
-    if (keychainCopyAvailable) await _synced.write(key: _syncedName(uid), value: base64Encode(key));
+    if (_ios) await _synced.write(key: _syncedName(uid), value: base64Encode(key));
+    if (_android) await BlockStore.save(uid, key);
   }
 
   static Future<void> forgetKeychainKey(String uid) async {
-    if (keychainCopyAvailable) await _synced.delete(key: _syncedName(uid));
+    if (_ios) await _synced.delete(key: _syncedName(uid));
+    if (_android) await BlockStore.delete(uid);
   }
+
+  /// Whether this phone holds a keychain copy for the account, to tell the
+  /// person they likely won't need their recovery key.
+  static Future<bool> hasKeychainCopy(String uid) async => await keychainKey(uid) != null;
 
   /// Whether the person confirmed the current recovery key on this phone.
   /// Null when this phone never made one.
@@ -285,6 +305,45 @@ abstract final class VaultKeyStore {
       final key = base64Decode(value);
       return key.length == VaultCrypto.keyLength ? key : null;
     } on FormatException {
+      return null;
+    }
+  }
+}
+
+/// The Android keychain copy, through `BlockStoreBridge` (MainActivity.kt's
+/// package): Google's Block Store, which survives a reinstall and moves to a
+/// new phone with the person's Google backup.
+///
+/// The native side writes only when Block Store says its cloud backup will be
+/// end-to-end encrypted (Android 9+ with a screen lock), as KEYS.md requires
+/// of this copy; otherwise nothing is written. One entry per account, of the
+/// raw 32-byte vault key. Block Store holds at most 16 entries per app.
+///
+/// Every call fails soft: a phone without Google Play services, or a Block
+/// Store error, reads as no copy, so the person falls back to device approval
+/// or the recovery key.
+abstract final class BlockStore {
+  static const _channel = MethodChannel('vaulty/blockstore');
+
+  @visibleForTesting
+  static String entryName(String uid) => 'com.apex.vaulty.vault_key.$uid';
+
+  /// True once the key is stored and set to back up end-to-end encrypted.
+  /// False when this phone can't (no screen lock, old Android) or it failed.
+  static Future<bool> save(String uid, List<int> key) async =>
+      await _call<bool>('save', {'key': entryName(uid), 'bytes': Uint8List.fromList(key)}) ?? false;
+
+  static Future<Uint8List?> read(String uid) => _call<Uint8List>('read', {'key': entryName(uid)});
+
+  static Future<void> delete(String uid) => _call<bool>('delete', {'key': entryName(uid)});
+
+  static Future<T?> _call<T>(String method, Map<String, Object?> args) async {
+    try {
+      return await _channel.invokeMethod<T>(method, args);
+    } on PlatformException catch (e) {
+      debugPrint('Block Store $method failed: ${e.code}');
+      return null;
+    } on MissingPluginException {
       return null;
     }
   }
