@@ -12,4 +12,14 @@ const firebaseIos = FirebaseOptions(
   projectId: 'vaulty-e33af',
   storageBucket: 'vaulty-e33af.firebasestorage.app',
   iosBundleId: 'com.apex.vaulty.vaulty',
+  iosClientId: googleIosClientId,
 );
+
+/// Google sign-in on iPhone: `CLIENT_ID` from the latest
+/// `GoogleService-Info.plist` (Firebase → Project settings → Vaulty iOS), which
+/// ends in `.apps.googleusercontent.com`. Not secret.
+///
+/// Its reversed form (`REVERSED_CLIENT_ID` in the same file) goes in
+/// ios/Flutter/GoogleSignIn.xcconfig, which Info.plist reads as a URL scheme.
+/// A test checks the two match. While this is empty, iPhone offers Apple only.
+const googleIosClientId = ''; // TODO(Jay): paste CLIENT_ID here.

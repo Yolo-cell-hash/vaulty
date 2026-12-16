@@ -11,6 +11,7 @@ import '../services/vault_setup.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
+import 'brand_sign_in_buttons.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'mascot.dart';
@@ -118,18 +119,16 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
               ),
             ),
             const SizedBox(height: 10),
+            // Apple's and Google's own button styles, which both require.
             if (AccountService.appleAvailable) ...[
-              VButton(
-                label: 'Continue with Apple',
+              AppleSignInButton(
                 busy: _busy == SignInMethod.apple,
                 onPressed: busy ? null : () => _signIn(SignInMethod.apple),
               ),
               const SizedBox(height: 10),
             ],
             if (AccountService.googleAvailable) ...[
-              VButton(
-                label: 'Continue with Google',
-                kind: AccountService.appleAvailable ? ButtonStyleKind.outline : ButtonStyleKind.ink,
+              GoogleSignInButton(
                 busy: _busy == SignInMethod.google,
                 onPressed: busy ? null : () => _signIn(SignInMethod.google),
               ),
