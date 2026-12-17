@@ -15,6 +15,7 @@ import '../services/calendar_service.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import 'account_state.dart';
 import 'sync_state.dart';
 
 const repository = MemoryRepository();
@@ -213,6 +214,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// [clearConflict] also drops the item's conflict mark, once it's saved.
   Future<void> save(Memory memory, {bool clearConflict = false}) => _serial(() async {
+    _writable();
     final previous = await _stored(memory.id);
     await repository.save(
       memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)),
@@ -230,6 +232,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Saves several new memories at once (a calendar import), re-planning
   /// reminders once rather than after each.
   Future<void> saveAll(List<Memory> memories) => _serial(() async {
+    _writable();
     final now = DateTime.now();
     for (final m in memories) {
       await repository.save(m.copyWith(updatedAt: now));
@@ -238,6 +241,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   Future<void> setArchived(String id, bool archived) => _serial(() async {
+    _writable();
     await repository.setArchived(id, archived, at: _editTime((await _stored(id))?.updatedAt));
     Analytics.track(UsageEvent.itemArchived(archived: archived));
     await _reload();
@@ -249,6 +253,12 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     Analytics.track(UsageEvent.itemRenewed());
   }
 
+  /// Refuses a change while the vault is open read-only (signed out and
+  /// offline). The screens say so before it gets here.
+  void _writable() {
+    if (ref.read(readOnlyProvider)) throw const ReadOnlyVault();
+  }
+
   final _pendingDeletes = <String, Timer>{};
 
   /// The items behind [_pendingDeletes], as they were when deleted.
@@ -258,6 +268,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// removed for good (with its photos) once [VaultDatabase.undoWindow] passes.
   /// If the app is closed first, the purge on next open finishes the job.
   Future<void> delete(Memory memory) => _serial(() async {
+    _writable();
     await repository.softDelete(memory.id);
     _pendingDeletes.remove(memory.id)?.cancel();
     _pendingDeletes[memory.id] = Timer(VaultDatabase.undoWindow, () => _finishDelete(memory));
@@ -293,6 +304,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// Renames or re-emojis a person/tag; renaming onto an existing name merges.
   Future<String> updateTag(Tag tag) async {
+    _writable();
     final survivor = await repository.updateTag(tag);
     Analytics.track(UsageEvent.personRenamed());
     await _reload();
@@ -300,6 +312,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   }
 
   Future<void> deleteTag(String tagId) async {
+    _writable();
     await repository.deleteTag(tagId);
     Analytics.track(UsageEvent.personRemoved());
     await _reload();
@@ -311,6 +324,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Merges a decrypted backup. For ids that already exist, the copy that
   /// was edited most recently wins, so an old backup never clobbers new edits.
   Future<RestoreSummary> restore(BackupContents backup) => _serial(() async {
+    _writable();
     final existing = {for (final m in await snapshot()) m.id: m};
     var added = 0, updated = 0, skipped = 0;
     for (final incoming in backup.memories) {
@@ -339,22 +353,32 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     return RestoreSummary(added: added, updated: updated, skipped: skipped);
   });
 
-  Future<void> nuke() async {
+  /// Erases the vault from this phone. [signedOut]: the account keeps it, so
+  /// this isn't counted as erasing it.
+  Future<void> nuke({bool signedOut = false}) async {
     for (final t in _pendingDeletes.values) {
       t.cancel();
     }
     _pendingDeletes.clear();
     _pendingMemories.clear();
-    await NotificationService.cancelAll();
+    await NotificationService.cancelAll().catchError((Object e) => debugPrint('cancelling reminders failed: $e'));
     // Vaulty's calendar holds item titles, so it goes too.
     if (ref.read(settingsProvider).calendarSync) {
       await stopCalendarSync().catchError((Object e) => debugPrint('calendar removal failed: $e'));
     }
     await AttachmentStore.wipe();
     await VaultDatabase.destroy();
-    Analytics.track(UsageEvent.vaultErased());
+    if (!signedOut) Analytics.track(UsageEvent.vaultErased());
     state = const AsyncData([]);
   }
+}
+
+/// A change asked for while the vault is open read-only.
+class ReadOnlyVault implements Exception {
+  const ReadOnlyVault();
+
+  @override
+  String toString() => 'The vault is open read-only until you sign in';
 }
 
 class RestoreSummary {

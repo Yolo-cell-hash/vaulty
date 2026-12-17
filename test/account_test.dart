@@ -3,57 +3,60 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/firebase_ios.dart';
+import 'package:vaulty/services/reachability.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/brand_sign_in_buttons.dart';
-import 'package:vaulty/widgets/sign_in_sheet.dart';
 
-/// Accounts: hidden until they ship, and an honest sign-in sheet.
+/// Accounts: on for everyone, and an honest sign-in gate.
 void main() {
-  Future<bool?> openSheet(WidgetTester tester) async {
-    bool? result;
+  // The sign-in gate, which everyone from before accounts meets.
+  Future<void> openGate(WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    Reachability.check = () async => true;
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(
-          theme: AppTheme.build(Brightness.light),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(onPressed: () async => result = await showSignIn(context), child: const Text('go')),
-            ),
-          ),
-        ),
+        child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const SignInGateScreen()),
       ),
     );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-    addTearDown(() => result);
-    return result;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
   }
 
-  test('accounts stay off unless the build turns them on', () async {
-    expect(AccountService.enabled, isFalse);
+  test('accounts are on unless the build turns them off', () async {
+    expect(AccountService.enabled, isTrue);
+    FlutterSecureStorage.setMockInitialValues({});
     final c = ProviderContainer();
     addTearDown(c.dispose);
-    // Never reaches Firebase, which isn't set up in tests.
+    // Nobody signed in on this phone yet: never reaches Firebase, which isn't
+    // set up in tests.
     expect(await c.read(accountProvider.future), isNull);
   });
 
   testWidgets('iPhone offers Apple, and Google once its iOS client is set', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await openSheet(tester);
+    await openGate(tester);
     expect(find.text('Continue with Apple'), findsOneWidget);
     expect(find.text('Continue with Google'), AccountService.googleAvailable ? findsOneWidget : findsNothing);
     debugDefaultTargetPlatformOverride = null;
+    // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('Android offers Google, and Apple once its Services ID is set up', (tester) async {
-    await openSheet(tester);
+    await openGate(tester);
     expect(find.text('Continue with Apple'), AccountService.appleOnAndroidSetUp ? findsOneWidget : findsNothing);
     expect(find.text('Continue with Google'), findsOneWidget);
+    // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('uses Apple\'s and Google\'s own button styles, in light and dark', (tester) async {
@@ -98,17 +101,22 @@ void main() {
     if (googleIosClientId.isNotEmpty) expect(googleIosClientId, endsWith('.apps.googleusercontent.com'));
   });
 
-  testWidgets('says plainly that sign-in never unlocks the vault', (tester) async {
-    await openSheet(tester);
-    expect(find.textContaining('never unlocks your vault'), findsOneWidget);
-    expect(find.textContaining('everything stays on this phone'), findsOneWidget);
+  testWidgets('says plainly that we can’t read the vault', (tester) async {
+    await openGate(tester);
+    expect(find.textContaining('so we can’t read it'), findsWidgets);
+    expect(find.textContaining('Everything already here stays'), findsOneWidget);
+    // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('"Not now" closes without signing in', (tester) async {
-    await openSheet(tester);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SignInSheet), findsNothing);
+  testWidgets('online, there’s no way past it but signing in', (tester) async {
+    await openGate(tester);
+    expect(find.text('Not now'), findsNothing);
+    expect(find.text('Open my vault read-only'), findsNothing);
+    // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('every button stays in view on a short phone with large text', (tester) async {
@@ -119,14 +127,16 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await openSheet(tester);
+    await openGate(tester);
     expect(find.text('Continue with Apple').hitTestable(), findsOneWidget);
     expect(
       find.text('Continue with Google').hitTestable(),
       AccountService.googleAvailable ? findsOneWidget : findsNothing,
     );
     expect(find.text('Continue with email').hitTestable(), findsOneWidget);
-    expect(find.text('Not now').hitTestable(), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
+    // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 }

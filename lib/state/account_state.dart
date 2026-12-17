@@ -1,25 +1,53 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/photo_ledger.dart';
 import '../data/sync_ledger.dart';
-
+import '../data/vault_owner.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/photo_server.dart';
+import '../services/settings.dart';
 import '../services/vault_keys.dart';
 import '../services/vault_server.dart';
 import '../services/vault_setup.dart';
 import 'sync_state.dart';
+import 'vault_state.dart';
 
-/// The signed-in account, or null. Always null while accounts are turned off.
+/// The signed-in account, or null. Always null in a build without accounts.
 final accountProvider = AsyncNotifierProvider<AccountNotifier, Account?>(AccountNotifier.new);
 
+/// True while someone who must sign in, and can't (offline), looks at their
+/// vault without changing it. Never stored: the next launch asks again.
+final readOnlyProvider = NotifierProvider<ReadOnlyNotifier, bool>(ReadOnlyNotifier.new);
+
+class ReadOnlyNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+/// Signing in as one account over another account's items on this phone.
+class OtherAccountsVault implements Exception {
+  const OtherAccountsVault();
+
+  String get message => 'This phone holds another account’s vault. Sign in with that account, or erase it first.';
+
+  @override
+  String toString() => message;
+}
+
 class AccountNotifier extends AsyncNotifier<Account?> {
+  /// Sign-in itself. Tests swap in a fake.
+  @visibleForTesting
+  static AccountAuth auth = const FirebaseAccountAuth();
+
   @override
   Future<Account?> build() async {
-    final account = AccountService.enabled ? await AccountService.current() : null;
+    final account = AccountService.enabled ? await auth.current() : null;
     // Already signed in at launch: catch up with the encrypted backup.
     if (account != null) Future(() => ref.read(itemSyncProvider.notifier).soon());
     return account;
@@ -31,21 +59,33 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Null when the person backed out. Otherwise signed in, with where this
   /// phone stands with the account's vault. For [SignInMethod.email], call
   /// this once the email screens have signed in with a verified email.
-  Future<SignedIn?> signIn(SignInMethod method) async {
-    final account = await AccountService.signIn(method);
+  ///
+  /// Items already on this phone go up to the account: a vault from before
+  /// accounts becomes this account's. Another account's items never do. Then
+  /// [eraseOther] asks whether to erase them from this phone first; without a
+  /// yes, the sign-in is undone and [OtherAccountsVault] thrown.
+  Future<SignedIn?> signIn(SignInMethod method, {Future<bool> Function()? eraseOther}) async {
+    final account = await auth.signIn(method);
     if (account == null) return null;
     final VaultStatus vault;
     try {
+      if (!await VaultOwner.mayOpen(account.uid)) {
+        if (!(await eraseOther?.call() ?? false)) throw const OtherAccountsVault();
+        await _eraseLocal();
+      }
       vault = await VaultSetup.ensure(account.uid);
+      // Only once signed in for good, so a failed sign-in claims nothing.
+      await VaultOwner.claim(account.uid);
     } catch (_) {
       // Signed in without a vault would be a half state: undo the sign-in.
-      await AccountService.signOut();
+      await auth.signOut();
       rethrow;
     }
+    ref.read(readOnlyProvider.notifier).set(false);
     state = AsyncData(account);
     Analytics.track(UsageEvent.signedIn(method));
     if (vault is! VaultNeedsRecoveryKey) _syncNow();
-    return SignedIn(vault);
+    return SignedIn(account, vault);
   }
 
   /// Opens the account's vault on this phone. Throws SealError for a wrong key.
@@ -58,13 +98,39 @@ class AccountNotifier extends AsyncNotifier<Account?> {
 
   String get _uid => state.value?.uid ?? (throw StateError('Not signed in'));
 
-  Future<void> signOut() async {
+  /// Signs out and erases the vault from this phone; the account keeps it.
+  /// Syncs once more first. When changes still haven't reached the account
+  /// (offline, say), [eraseUnsynced] is asked with how many there are (0: it
+  /// couldn't be checked); false keeps everyone signed in and returns false.
+  Future<bool> signOut({Future<bool> Function(int unsynced)? eraseUnsynced}) async {
     final uid = state.value?.uid;
+    if (uid != null) {
+      final sync = ref.read(itemSyncProvider.notifier);
+      int? unsynced;
+      try {
+        await sync.now();
+        if (ref.read(itemSyncProvider).error == null) unsynced = await sync.unsynced(uid);
+      } catch (e) {
+        debugPrint('last sync before sign-out failed: $e');
+      }
+      if (unsynced != 0 && !(await eraseUnsynced?.call(unsynced ?? 0) ?? false)) return false;
+    }
     ref.read(itemSyncProvider.notifier).cancel();
-    await AccountService.signOut();
+    await auth.signOut();
     if (uid != null) await VaultSetup.signedOut(uid);
+    await _eraseLocal();
+    // Back to onboarding, at sign-in. The phone's own settings stay.
+    await ref.read(settingsProvider.notifier).change((s) => s.copyWith(onboarded: false, signedOut: true));
     state = const AsyncData(null);
     Analytics.track(UsageEvent.signedOut());
+    return true;
+  }
+
+  /// Every item, photo and reminder on this phone, and the sync records with
+  /// them. Settings stay.
+  Future<void> _eraseLocal() async {
+    await ref.read(vaultProvider.notifier).nuke(signedOut: true);
+    ref.invalidate(vaultProvider);
   }
 
   /// True once deleted; false when the person backed out. An email account
@@ -72,11 +138,13 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   Future<bool> delete({Future<String?> Function()? password}) async {
     final uid = state.value?.uid;
     ref.read(itemSyncProvider.notifier).cancel();
-    if (!await AccountService.deleteAccount(beforeDelete: _deleteServerCopies, password: password)) return false;
+    if (!await auth.deleteAccount(beforeDelete: _deleteServerCopies, password: password)) return false;
     if (uid != null) {
       await VaultSetup.deleted(uid);
       await const DbSyncLedger().forget(uid);
       await const DbPhotoLedger().forgetAccount(uid);
+      // The items stay here, and go up with the next account signed in.
+      await VaultOwner.release();
     }
     state = const AsyncData(null);
     Analytics.track(UsageEvent.accountDeleted());
@@ -120,6 +188,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
 }
 
 class SignedIn {
-  const SignedIn(this.vault);
+  const SignedIn(this.account, this.vault);
+  final Account account;
   final VaultStatus vault;
 }

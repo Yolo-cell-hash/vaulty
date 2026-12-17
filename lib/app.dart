@@ -11,11 +11,14 @@ import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
 import 'screens/memory_detail_screen.dart';
 import 'screens/onboarding/onboarding_flow.dart';
+import 'screens/sign_in_gate_screen.dart';
+import 'services/account_service.dart';
 import 'services/analytics.dart';
 import 'services/attachment_store.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 import 'services/settings.dart';
+import 'state/account_state.dart';
 import 'state/calendar_state.dart';
 import 'state/sync_state.dart';
 import 'state/usage_state.dart';
@@ -138,7 +141,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
       darkTheme: AppTheme.build(Brightness.dark),
       themeMode: settings.themeMode,
       scrollBehavior: const _ScrollBehavior(),
-      home: const _RootGate(),
+      home: const RootGate(),
       // Honour the system text size up to 2x; past that the serif display
       // lines stop fitting on a phone. Dense widgets clamp lower themselves.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -168,12 +171,35 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   }
 }
 
-class _RootGate extends ConsumerWidget {
-  const _RootGate();
+/// Onboarding, then sign-in, then the vault. Everyone signs in: someone who
+/// set Vaulty up before accounts, or whose sign-in ended, meets the sign-in
+/// gate, and can open the vault read-only while offline.
+class RootGate extends ConsumerWidget {
+  const RootGate({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final onboarded = ref.watch(settingsProvider.select((s) => s.onboarded));
+    final signedOut = ref.watch(settingsProvider.select((s) => s.signedOut));
+    final Widget child;
+    if (!onboarded) {
+      // After a sign-out, onboarding opens at sign-in.
+      child = OnboardingFlow(key: ValueKey(signedOut), startAtSignIn: signedOut && AccountService.enabled);
+    } else if (!AccountService.enabled) {
+      child = const HomeShell();
+    } else {
+      final account = ref.watch(accountProvider);
+      if (!account.hasValue && account.isLoading) {
+        // A moment at launch, under the intro.
+        child = const SizedBox.shrink(key: ValueKey('account'));
+      } else if (account.value != null) {
+        child = const HomeShell();
+      } else if (ref.watch(readOnlyProvider)) {
+        child = const ReadOnlyHome();
+      } else {
+        child = const SignInGateScreen();
+      }
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 500),
       switchInCurve: Curves.easeOutCubic,
@@ -181,7 +207,7 @@ class _RootGate extends ConsumerWidget {
         opacity: anim,
         child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(anim), child: child),
       ),
-      child: onboarded ? const HomeShell() : const OnboardingFlow(),
+      child: child,
     );
   }
 }

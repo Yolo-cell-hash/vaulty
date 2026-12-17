@@ -65,9 +65,9 @@ SQLCipher database stays the source of truth.
 - **Sign-in only proves who someone is.** Apple, Google or an email password never unlock a vault. A phone gets the vault key from
   another of the person's phones, from the phone maker's encrypted keychain, or from the recovery key, never from us.
   Lose all three and nobody, us included, can get it back.
-- **Off by default.** Accounts stay hidden until they're ready to ship. Turn them on in a build with
-  `flutter run --dart-define=ACCOUNTS=true` (`AccountService.enabled`). Without it, the app never starts Firebase
-  for an account, and people who never sign in keep today's offline app.
+- **Required.** Everyone signs in: new people during onboarding, people from before accounts at a sign-in gate on
+  their next open (offline, they can open the vault read-only). Signing out erases the phone; the account keeps the
+  encrypted vault. A build can leave accounts out with `--dart-define=ACCOUNTS=false` (`AccountService.enabled`).
 - **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
@@ -140,7 +140,7 @@ flutter run
   Deployment target 15.5 (required by ML Kit). Build on macOS with Xcode. On a Mac, run
   `cd ios && pod install` the first time.
 - Both need Flutter 3.44 or newer (Dart 3.12), as set in `pubspec.yaml`.
-- Add `--dart-define=ACCOUNTS=true` to try accounts (see [ACCOUNTS.md](ACCOUNTS.md)).
+- Accounts are on by default (see [ACCOUNTS.md](ACCOUNTS.md)); `--dart-define=ACCOUNTS=false` builds without them.
 
 ## App icon
 

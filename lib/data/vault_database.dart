@@ -21,17 +21,27 @@ class VaultDatabase {
   ///
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
-  /// v6 conflict copies · v7 photo sync ledger.
-  static const schemaVersion = 8;
+  /// v6 conflict copies · v7 photo sync ledger · v8 photos by file name ·
+  /// v9 the account the vault belongs to.
+  static const schemaVersion = 9;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
+  ///
+  /// [reopen] opens a fresh one after [destroy], in place of the file.
   @visibleForTesting
-  static void useForTesting(Database db) => _db = db;
+  static void useForTesting(Database db, {Future<Database> Function()? reopen}) {
+    _db = db;
+    _reopenForTesting = reopen;
+  }
+
+  static Future<Database> Function()? _reopenForTesting;
 
   static Future<Database> get instance {
     final db = _db;
     if (db != null && db.isOpen) return Future.value(db);
+    final reopen = _reopenForTesting;
+    if (reopen != null) return _opening ??= reopen().then((db) => _db = db).whenComplete(() => _opening = null);
     return _opening ??= _open().whenComplete(() => _opening = null);
   }
 
@@ -71,6 +81,7 @@ class VaultDatabase {
     if (from < 6) await _migrateToV6(db);
     if (from < 7) await _migrateToV7(db);
     if (from < 8) await _migrateToV8(db);
+    if (from < 9) await _migrateToV9(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -206,6 +217,14 @@ class VaultDatabase {
     await batch.commit(noResult: true);
   }
 
+  /// v9: small facts about the vault itself, such as the account it belongs
+  /// to (vault_owner.dart).
+  static Future<void> _migrateToV9(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS vault_meta (
+        meta_key TEXT PRIMARY KEY NOT NULL,
+        meta_value TEXT NOT NULL
+      )''');
+
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);
 
@@ -279,6 +298,7 @@ class VaultDatabase {
   static Future<void> destroy() async {
     await _db?.close();
     _db = null;
+    if (_reopenForTesting != null) return;
     await deleteDatabase(await _path());
   }
 }

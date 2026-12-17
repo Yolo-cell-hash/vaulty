@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
@@ -103,6 +104,7 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
   }
 
   Future<void> _import() async {
+    if (blockedWhileReadOnly(context)) return;
     final memories = [
       for (final c in _candidates)
         if (_picked.contains(c.event.id)) c.memory,

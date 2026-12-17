@@ -17,6 +17,7 @@ import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/reminder_sheet.dart';
@@ -74,7 +75,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   }
 
   Future<void> _archive(Memory m) async {
-    if (!mounted) return;
+    if (!mounted || blockedWhileReadOnly(context)) return;
     final notifier = ref.read(vaultProvider.notifier);
     final nav = Navigator.of(context);
     final toast = toaster(context);
@@ -84,7 +85,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   }
 
   Future<void> _delete(Memory m) async {
-    if (!mounted) return;
+    if (!mounted || blockedWhileReadOnly(context)) return;
     final notifier = ref.read(vaultProvider.notifier);
     final nav = Navigator.of(context);
     final toast = toaster(context);
@@ -95,6 +96,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   }
 
   Future<void> _renew(Memory m) async {
+    if (blockedWhileReadOnly(context)) return;
     final date = await showRenewSheet(context, m);
     if (date == null || !mounted) return;
     final toast = toaster(context);
@@ -104,6 +106,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   }
 
   Future<void> _editReminders(Memory m) async {
+    if (blockedWhileReadOnly(context)) return;
     final defaults = ref.read(settingsProvider).reminders;
     final choice = await showReminderSheet(
       context,
@@ -166,6 +169,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
             G.pen,
             label: 'Edit',
             onTap: () async {
+              if (blockedWhileReadOnly(context)) return;
               if (m.isSensitive && !_revealed) {
                 await _reveal();
                 if (!_revealed || !context.mounted) return;

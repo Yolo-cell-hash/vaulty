@@ -14,6 +14,7 @@ import '../widgets/common.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/tag_widgets.dart';
@@ -411,6 +412,7 @@ class _EmptyVault extends ConsumerWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: Pressable(
                 onTap: () {
+                  if (blockedWhileReadOnly(context)) return;
                   Analytics.track(UsageEvent.captureStarted(CaptureSource.example));
                   presentFlow<void>(
                     context,

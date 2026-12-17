@@ -29,6 +29,7 @@ class AppSettings {
     this.appStoreId = '',
     this.analytics,
     this.hideValues = false,
+    this.signedOut = false,
   });
 
   final bool onboarded;
@@ -86,6 +87,10 @@ class AppSettings {
   /// fixed mask until it's opened again. Secrets stay masked either way.
   final bool hideValues;
 
+  /// Signed out on this phone, which erased the vault here: onboarding opens
+  /// at sign-in, not at the start.
+  final bool signedOut;
+
   ReminderDefaults get reminders => ReminderDefaults(offsets: reminderOffsets, minutes: reminderMinutes);
 
   String get displayName => name.trim().isEmpty ? 'friend' : name.trim();
@@ -114,6 +119,7 @@ class AppSettings {
     String? appStoreId,
     bool? analytics,
     bool? hideValues,
+    bool? signedOut,
   }) => AppSettings(
     onboarded: onboarded ?? this.onboarded,
     name: name ?? this.name,
@@ -138,6 +144,7 @@ class AppSettings {
     appStoreId: appStoreId ?? this.appStoreId,
     analytics: analytics ?? this.analytics,
     hideValues: hideValues ?? this.hideValues,
+    signedOut: signedOut ?? this.signedOut,
   );
 
   static Future<AppSettings> load() async {
@@ -170,6 +177,7 @@ class AppSettings {
         _ => null,
       },
       hideValues: all['pref_hide_values'] == '1',
+      signedOut: all['pref_signed_out'] == '1',
     );
   }
 
@@ -201,6 +209,7 @@ class AppSettings {
       null => '',
     });
     await SecureKeys.write('pref_hide_values', hideValues ? '1' : '0');
+    await SecureKeys.write('pref_signed_out', signedOut ? '1' : '0');
   }
 
   static List<int>? _offsets(String? raw) {

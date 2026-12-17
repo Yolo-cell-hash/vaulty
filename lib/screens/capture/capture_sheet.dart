@@ -12,12 +12,14 @@ import '../../widgets/adaptive.dart';
 import '../../widgets/common.dart';
 import '../../widgets/flow_sheet.dart';
 import '../../widgets/glyphs.dart';
+import '../../widgets/read_only.dart';
 import '../memory_editor_screen.dart';
 import 'draft.dart';
 import 'quick_capture_screen.dart';
 import 'scan_screen.dart';
 
-Future<void> showCaptureSheet(BuildContext context) {
+Future<void> showCaptureSheet(BuildContext context) async {
+  if (blockedWhileReadOnly(context)) return;
   return showVSheet<void>(context, (_) => const _CaptureSheet(), isScrollControlled: true, screen: AppScreen.capture);
 }
 

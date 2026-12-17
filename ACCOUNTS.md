@@ -3,17 +3,30 @@
 Sign-in with Apple, Google, or email and password, the first step of the online plan: accounts with end-to-end encryption, where our
 servers never hold a readable vault or a key to one. Sign-in only proves who someone is; it never unlocks a vault.
 
-**Off by default.** Accounts stay hidden until encrypted backup ships with them. Turn them on in a build with:
-
-```bash
-flutter run --dart-define=ACCOUNTS=true
-```
+**Required.** Everyone signs in (December 2026). The account holds the encrypted copy of the vault; the phone keeps
+the items in full, encrypted. A build can still leave accounts out with `--dart-define=ACCOUNTS=false`, and tests turn
+them off with `AccountService.enabledForTesting`.
 
 ## What's built
 
-- **You → Account**: "Sign in" opens a sheet with Apple and Google, in their own button styles, and "Continue with
-  email"; once signed in, the row shows the account and opens a page to sign out or delete the account. Items on the
-  phone are never touched.
+- **Onboarding** asks for an account after the questions and before the vault is made: Apple and Google, in their own
+  button styles, and "Continue with email", with no way to skip. The welcome page also has **I already have an
+  account**, which signs in, restores the vault from the account and skips the questions.
+- **The sign-in gate** ([sign_in_gate_screen.dart](lib/screens/sign_in_gate_screen.dart)) meets anyone onboarded
+  without an account: people from before accounts, on their next open, and anyone whose sign-in ended. Their items
+  stay; signing in uploads them, encrypted. Offline, or after a failed sign-in, **Open my vault read-only** shows the
+  vault with a "Connect to the internet to sign in" banner, and every change is refused until they sign in (the vault
+  notifier itself refuses, as well as the screens). Nobody is locked out.
+- **Whose vault it is**: the phone's database records the account that owns it (`vault_meta`, schema v9,
+  [vault_owner.dart](lib/data/vault_owner.dart)). A vault from before accounts goes to the first account signed in.
+  Signing in as another account over a vault that holds items asks to erase it first, and without a yes undoes the
+  sign-in, so one account's items never go up to another. Deleting the account releases the vault, so the items left
+  on the phone go to the next account signed in.
+- **Signing out** (You → Account) syncs once more, then erases the vault from the phone: items, photos, reminders, the
+  sync records and the owner. If anything hasn't reached the account (the ledgers show unsent items, deletes or
+  photos, or the last sync failed), it warns first. The app returns to onboarding's sign-in; the phone's settings
+  stay. Signing back in restores everything.
+- **You → Account** shows the account and opens a page to sync, approve phones, sign out or delete the account.
 - **Email and password** ([email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart),
   [email_auth.dart](lib/services/email_auth.dart)), the same Flutter code on Android and iPhone:
   - **Create an account** with an email and a password of at least 8 characters. Firebase sends a link to confirm
@@ -22,13 +35,15 @@ flutter run --dart-define=ACCOUNTS=true
     a vault. "I've confirmed my email" checks with Firebase; "Send the link again" waits 30 seconds between links.
     Signing in with an unconfirmed email sends a fresh link and shows the same step. Leaving it signs out.
   - **Forgot password?** sends Firebase's reset email. The screen never says whether an account exists for the email,
-    and treats Firebase's answer the same either way.
+    and treats Firebase's answer the same either way. It says what a reset does: it resets the login only, and the
+    vault then reopens from the keychain copy, another phone or the recovery key. With all three lost, the vault is
+    gone.
   - **The password never touches a key.** It only signs in to Firebase, like Apple or Google. A reset gets someone
     into the account, not the vault: a new phone still needs another phone's approval or the recovery key.
   - Errors are in plain words: wrong email or password (one message for both, as Firebase's email enumeration
     protection gives), email already used, weak password, too many tries, no connection, provider not turned on.
-- **Firebase starts only when needed**: when someone signs in, or at launch for someone who already has.
-  People without an account never touch it ([firebase_app.dart](lib/services/firebase_app.dart)).
+- **Firebase starts only when needed**: at sign-in, or at launch for someone who already has
+  ([firebase_app.dart](lib/services/firebase_app.dart)). Onboarding reaches it only at the account step.
 - **Deleting an account** asks the person to confirm with Apple, Google or their password first, as Firebase
   requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks.
 - **Usage data**: `signed_in` (with `method`: `apple`, `google` or `email`), `signed_out`, `account_deleted`, and the
@@ -56,7 +71,8 @@ flutter run --dart-define=ACCOUNTS=true
   how many copies are waiting. Whatever the person picks reaches the other phones as an ordinary edit or delete.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
-[sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart),
+[sign_in_choices.dart](lib/widgets/sign_in_choices.dart), [sign_in_gate_screen.dart](lib/screens/sign_in_gate_screen.dart),
+[account_screen.dart](lib/screens/account_screen.dart),
 [email_auth.dart](lib/services/email_auth.dart), [email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart).
 
 ## Set up in Firebase (project `vaulty-e33af`)
@@ -103,9 +119,10 @@ steps only you can do.
 
 ## Still to do before accounts can ship
 
-1. **Privacy policy and store labels**: accounts add email, name and a user ID. A draft is in
-   [ACCOUNTS_PRIVACY_DRAFT.md](ACCOUNTS_PRIVACY_DRAFT.md); fold it into PRIVACY.md and STORE_PRIVACY.md, and set up an
-   account deletion web page, which Play requires, before turning accounts on.
+1. **Privacy policy and store labels**: [PRIVACY.md](PRIVACY.md) and [STORE_PRIVACY.md](STORE_PRIVACY.md) now cover
+   required accounts: an account ID, email and name, plus the encrypted vault we can't read. Still to do: an account
+   deletion web page (`[ACCOUNT-DELETION-URL]`), which Play requires, the iOS privacy manifest entries, and a demo
+   account for App Review.
 2. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 3. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
@@ -130,3 +147,5 @@ steps only you can do.
    is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
 9. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).
+10. **Erase everything** (You) erases the phone only. With a signed-in account, the next sync brings the vault back
+    from the account. It should become "sign out" or "delete account" now that accounts are required.
