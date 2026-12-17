@@ -93,6 +93,30 @@ void main() {
     });
   });
 
+  group('Items under the vault key', () {
+    test('open only for the same account, item and version', () async {
+      final vaultKey = VaultCrypto.newKey(), itemKey = VaultCrypto.newKey();
+      final keyBox = await VaultCrypto.sealItemKey(itemKey, vaultKey, uid: 'u1', itemId: 'i1');
+      expect(keyBox, hasLength(73));
+      expect(await VaultCrypto.openItemKey(keyBox, vaultKey, uid: 'u1', itemId: 'i1'), itemKey);
+      expect(VaultCrypto.openItemKey(keyBox, vaultKey, uid: 'u1', itemId: 'i2'), throwsA(isA<SealError>()));
+      expect(VaultCrypto.openItemKey(keyBox, vaultKey, uid: 'u2', itemId: 'i1'), throwsA(isA<SealError>()));
+      expect(VaultCrypto.openItemKey(keyBox, VaultCrypto.newKey(), uid: 'u1', itemId: 'i1'), throwsA(isA<SealError>()));
+
+      final content = Uint8List.fromList('Passport K1234567'.codeUnits);
+      final box = await VaultCrypto.sealItem(content, itemKey, uid: 'u1', itemId: 'i1', itemVersion: 3);
+      expect(await VaultCrypto.openItem(box, itemKey, uid: 'u1', itemId: 'i1', itemVersion: 3), content);
+      expect(VaultCrypto.openItem(box, itemKey, uid: 'u1', itemId: 'i1', itemVersion: 4), throwsA(isA<SealError>()));
+      expect(VaultCrypto.openItem(box, itemKey, uid: 'u1', itemId: 'i2', itemVersion: 3), throwsA(isA<SealError>()));
+    });
+
+    test('an item key box must hold a whole key', () async {
+      final vaultKey = VaultCrypto.newKey();
+      final short = await VaultCrypto.seal(Uint8List(16), key: vaultKey, aad: VaultCrypto.itemKeyAad('u1', 'i1'));
+      expect(VaultCrypto.openItemKey(short, vaultKey, uid: 'u1', itemId: 'i1'), throwsA(isA<SealError>()));
+    });
+  });
+
   group('Vault key under the recovery key', () {
     test('comes back with the recovery key', () async {
       final vaultKey = VaultCrypto.newKey();

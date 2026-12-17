@@ -1,17 +1,30 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/sync_ledger.dart';
 
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
 import '../services/vault_server.dart';
 import '../services/vault_setup.dart';
+import 'sync_state.dart';
 
 /// The signed-in account, or null. Always null while accounts are turned off.
 final accountProvider = AsyncNotifierProvider<AccountNotifier, Account?>(AccountNotifier.new);
 
 class AccountNotifier extends AsyncNotifier<Account?> {
   @override
-  Future<Account?> build() async => AccountService.enabled ? AccountService.current() : null;
+  Future<Account?> build() async {
+    final account = AccountService.enabled ? await AccountService.current() : null;
+    // Already signed in at launch: catch up with the encrypted backup.
+    if (account != null) Future(() => ref.read(itemSyncProvider.notifier).soon());
+    return account;
+  }
+
+  /// Backs up and restores items now that this phone may hold the vault key.
+  void _syncNow() => unawaited(ref.read(itemSyncProvider.notifier).now());
 
   /// Null when the person backed out. Otherwise signed in, with where this
   /// phone stands with the account's vault.
@@ -28,11 +41,15 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     }
     state = AsyncData(account);
     Analytics.track(UsageEvent.signedIn(method));
+    if (vault is! VaultNeedsRecoveryKey) _syncNow();
     return SignedIn(vault);
   }
 
   /// Opens the account's vault on this phone. Throws SealError for a wrong key.
-  Future<void> restore(RecoveryKey recovery) => VaultSetup.restore(_uid, recovery);
+  Future<void> restore(RecoveryKey recovery) async {
+    await VaultSetup.restore(_uid, recovery);
+    _syncNow();
+  }
 
   Future<void> recoveryKeySaved() => VaultSetup.recoveryKeySaved(_uid);
 
@@ -40,6 +57,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
 
   Future<void> signOut() async {
     final uid = state.value?.uid;
+    ref.read(itemSyncProvider.notifier).cancel();
     await AccountService.signOut();
     if (uid != null) await VaultSetup.signedOut(uid);
     state = const AsyncData(null);
@@ -49,15 +67,30 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// True once deleted; false when the person backed out.
   Future<bool> delete() async {
     final uid = state.value?.uid;
-    if (!await AccountService.deleteAccount(beforeDelete: VaultSetup.deleteServerCopy)) return false;
-    if (uid != null) await VaultSetup.deleted(uid);
+    ref.read(itemSyncProvider.notifier).cancel();
+    if (!await AccountService.deleteAccount(beforeDelete: _deleteServerCopies)) return false;
+    if (uid != null) {
+      await VaultSetup.deleted(uid);
+      await const DbSyncLedger().forget(uid);
+    }
     state = const AsyncData(null);
     Analytics.track(UsageEvent.accountDeleted());
     return true;
   }
 
+  /// Items first, then the vault record, while the account still exists to
+  /// authorise both.
+  static Future<void> _deleteServerCopies(String uid) async {
+    await ItemSyncNotifier.server.deleteAll(uid);
+    await VaultSetup.deleteServerCopy(uid);
+  }
+
   /// On a new phone: asks a phone with the vault to approve this one.
-  Future<PendingApproval> requestApproval({required String device}) => VaultSetup.requestApproval(_uid, device: device);
+  Future<PendingApproval> requestApproval({required String device}) async {
+    final pending = await VaultSetup.requestApproval(_uid, device: device);
+    pending.approved.then((_) => _syncNow(), onError: (Object _) {});
+    return pending;
+  }
 
   /// On a phone with the vault: new phones waiting for approval.
   Stream<List<ApprovalRequest>> waitingForApproval() => VaultSetup.waitingForApproval(_uid);

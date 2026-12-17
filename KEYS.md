@@ -55,6 +55,13 @@ Cloud Firestore in `asia-south1`, one record per account at `vaults/{uid}`: `ver
 sealed under the recovery key, exactly 73 bytes), `created`, `updated`. [firestore.rules](firestore.rules) lets an
 account reach only its own record, checks the shape and size, and shuts everything else.
 
+**Items** at `vaults/{uid}/items/{itemId}`: `version` (1 on create, each write adds exactly 1), `updated` (server
+time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
+sealed under the item key, at most 256 KiB). A delete keeps only `version`, `updated` and `deleted: true`. The item
+key is made when the item is first uploaded and kept across its later versions; an edit after a delete gets a new one.
+The box holds `{"format": 1, "memory": …}` as JSON, the same item shape as the `.vault` backup, without photos.
+Writes go through a transaction that checks the version it read, so two phones can't silently overwrite each other.
+
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
 
@@ -108,3 +115,8 @@ title, detail, person, date, photo or search, and never a key it can use.
   for a direct phone-to-phone transfer, stored by Play services without end-to-end encryption. We chose not to, to keep
   every keychain copy end-to-end encrypted. Is that the right trade?
 - Should signing out also remove the Keychain copy, at the cost of a harder sign-back-in?
+- Items: the version is in the associated data, so the server can't replay an old box as a newer version or move a
+  box to another item or account. It can still hold back new writes, show an older version with its own number, or
+  hide an item. Is that acceptable for phase 1, or should a phone keep a signed list of what it last saw?
+- Items: the later edit wins by the phones' own clocks, to the second. Box sizes show roughly how long an item is
+  (no padding). Should boxes be padded to size buckets?

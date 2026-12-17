@@ -26,6 +26,11 @@ flutter run --dart-define=ACCOUNTS=true
 - **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
   Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
   The recovery key is the fallback.
+- **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
+  under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
+  a change (after the undo window), on sign-in and from You → Account → Back up now, only in the foreground. A local
+  ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. When two phones edit one
+  item, the later edit wins for now. Photos stay on the phone. Deleting the account deletes the backup too.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
 [sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart).
@@ -75,8 +80,10 @@ steps only you can do.
 2. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 3. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
-4. **Next:** encrypted backup and sync of items. In place on the server: the vault record and device approval
-   requests, Firestore in `asia-south1`, rules in [firestore.rules](firestore.rules).
+4. **Items:** encrypted upload and restore is built. Still to do: **publish the updated
+   [firestore.rules](firestore.rules)** (the items section) in the Firebase console, photo sync, conflict copies
+   instead of later-edit-wins, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
+   the rules.
 5. **Android keychain copy:** built ([BlockStoreBridge.kt](android/app/src/main/kotlin/com/apex/vaulty/vaulty/BlockStoreBridge.kt)).
    Test it on real phones before shipping: a restore through device setup, and a reinstall with Google backup on. It
    needs Google Play services, a screen lock and a Google account on the phone; without them Android relies on

@@ -5,6 +5,7 @@ import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
 import '../state/account_state.dart';
+import '../state/sync_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
@@ -87,12 +88,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
+  /// Every item is sealed on this phone before it goes; photos stay here.
+  static String _backupLine(SyncStatus sync) {
+    if (sync.running) return 'Backing up…';
+    if (sync.error != null) return sync.error!;
+    if (sync.lastSynced != null) return 'Up to date. Items are encrypted before they leave this phone';
+    return 'Items are encrypted before they leave this phone';
+  }
+
+  Future<void> _backUp() async {
+    final toast = toaster(context);
+    final result = await ref.read(itemSyncProvider.notifier).now();
+    if (!mounted) return;
+    final error = ref.read(itemSyncProvider).error;
+    if (error != null) {
+      toast(error, icon: G.warning);
+    } else if (result == null) {
+      toast('Unlock your vault on this phone first', icon: G.warning);
+    } else {
+      toast('Backed up', icon: G.check);
+    }
+  }
+
   Future<void> _delete(Account account) async {
     final ok = await confirmDialog(
       context,
       title: 'Delete your account?',
       message:
-          'This deletes your Vaulty account. Items on this phone stay. '
+          'This deletes your Vaulty account and its encrypted backup. Items on this phone stay. '
           'You’ll confirm with ${account.method.label} first.',
       confirm: 'Delete',
       destructive: true,
@@ -147,6 +170,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             ),
             ListGroup(
               children: [
+                ListRow(
+                  title: 'Back up now',
+                  subtitle: _backupLine(ref.watch(itemSyncProvider)),
+                  glyph: G.lock,
+                  chevron: false,
+                  onTap: _busy || ref.watch(itemSyncProvider).running ? null : _backUp,
+                ),
                 ListRow(
                   title: 'Approve a new phone',
                   subtitle: 'Let another phone open your vault',

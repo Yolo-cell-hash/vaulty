@@ -21,8 +21,8 @@ class VaultDatabase {
   /// Bump when adding a `_migrateToVn` step; each step must be idempotent.
   ///
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
-  /// v4 per-item reminders + soft delete (undo).
-  static const schemaVersion = 4;
+  /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger.
+  static const schemaVersion = 5;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -67,6 +67,7 @@ class VaultDatabase {
     if (from < 2) await _migrateToV2(db);
     if (from < 3) await _migrateToV3(db);
     if (from < 4) await _migrateToV4(db);
+    if (from < 5) await _migrateToV5(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -146,6 +147,18 @@ class VaultDatabase {
     await _addColumn(db, 'memories', 'remind', 'INTEGER NOT NULL DEFAULT 1');
     await _addColumn(db, 'memories', 'deleted_at', 'TEXT');
   }
+
+  /// v5: the version of each item this phone last agreed with the sync
+  /// server, per account (item_sync.dart). No foreign key: a row outlives its
+  /// memory, which is how a delete on this phone is noticed.
+  static Future<void> _migrateToV5(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_items (
+        account TEXT NOT NULL,
+        memory_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account, memory_id)
+      )''');
 
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);
