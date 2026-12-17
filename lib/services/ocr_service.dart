@@ -12,9 +12,17 @@ class OcrService {
 
   static final _picker = ImagePicker();
 
+  /// Longest side of a stored photo, in pixels. Text on a card or a document
+  /// stays sharp, and a photo comes to about 200–500 KB, so storage holds
+  /// more of them (PhotoSync.defaultQuota counts what's stored).
+  static const maxSide = 1600.0;
+
+  /// JPEG quality of a stored photo.
+  static const quality = 80;
+
   static Future<File?> pickImage(ImageSource source) async {
     final x = await AuthService.guardExternal(
-      () => _picker.pickImage(source: source, maxWidth: 2000, imageQuality: 85),
+      () => _picker.pickImage(source: source, maxWidth: maxSide, maxHeight: maxSide, imageQuality: quality),
     );
     return x == null ? null : File(x.path);
   }

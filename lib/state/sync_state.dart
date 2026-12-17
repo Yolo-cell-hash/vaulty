@@ -22,6 +22,23 @@ export '../services/live_sync.dart' show SyncStatus;
 
 final itemSyncProvider = NotifierProvider<ItemSyncNotifier, SyncStatus>(ItemSyncNotifier.new);
 
+/// How full the signed-in account's photo storage is, from 0 to 1 (can pass 1
+/// by a little), as the server counts it. Null when signed out.
+final storageUsedProvider = StreamProvider<double?>((ref) {
+  final uid = ref.watch(accountProvider).value?.uid;
+  if (uid == null) return Stream.value(null);
+  return ItemSyncNotifier.photoServer.watchUsedBytes(uid).map((bytes) => bytes / PhotoSync.defaultQuota);
+});
+
+/// How full storage is, for people: a percentage, never bytes. It shows 100%
+/// only when it's really full, and never 0% once anything is stored.
+String storageLabel(double used) {
+  if (used <= 0) return 'Nothing stored yet';
+  if (used >= 1) return 'Full';
+  if (used < .01) return 'Less than 1% used';
+  return '${(used * 100).floor().clamp(1, 99)}% used';
+}
+
 /// Runs [LiveSync] for the signed-in account: after sign-in, after the vault
 /// key arrives, a moment after each change, when another phone changes an
 /// item (the change feed), when the connection comes back, and when asked.
@@ -145,8 +162,8 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     if (stopped == PhotoFailure.denied) return 'Your sign-in has expired. Sign in again to back up photos.';
     if (up.overQuota > 0) {
       return up.overQuota == 1
-          ? 'Photo backup is full, so 1 photo stays on this phone for now.'
-          : 'Photo backup is full, so ${up.overQuota} photos stay on this phone for now.';
+          ? 'Your storage is full, so 1 photo stays on this phone for now.'
+          : 'Your storage is full, so ${up.overQuota} photos stay on this phone for now.';
     }
     if (stopped == PhotoFailure.offline) return 'Some photos will finish backing up next time you’re online.';
     if (stopped != null || waiting > 0) return 'Some photos didn’t back up just now. They’ll try again next time.';
