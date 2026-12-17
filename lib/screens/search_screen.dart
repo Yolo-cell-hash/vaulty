@@ -10,6 +10,7 @@ import '../services/analytics.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
@@ -284,15 +285,17 @@ extension on Widget {
 }
 
 /// The top hit, presented like an instant answer.
-class _AnswerCard extends StatelessWidget {
+class _AnswerCard extends ConsumerWidget {
   const _AnswerCard({required this.memory});
 
   final Memory memory;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final head = memory.headline;
+    // The home screen's eye hides values here too.
+    final hidden = memory.isSensitive || valuesHidden(ref);
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.l, 22, Space.l, 0),
       child: VCard(
@@ -316,7 +319,9 @@ class _AnswerCard extends StatelessWidget {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  Expanded(child: Text(maskedValue(memory, head.value), style: context.type.mono(24))),
+                  Expanded(
+                    child: MaskedValue(value: head.value, hidden: hidden, style: context.type.mono(24)),
+                  ),
                   if (memory.isSensitive) VIcon(G.lock, size: 18, color: c.inkFaint),
                 ],
               ),

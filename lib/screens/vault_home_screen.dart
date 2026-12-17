@@ -208,7 +208,7 @@ class _Header extends ConsumerWidget {
           children: [
             Row(
               children: [
-                if (settings.streak > 1) _Streak(days: settings.streak) else const Wordmark(size: 26),
+                if (settings.streak > 1) Flexible(child: _Streak(days: settings.streak)) else const Wordmark(size: 26),
                 const Spacer(),
                 // Like Hide amounts in budgetify: one tap masks every value
                 // on the cards for when someone's looking over your shoulder.
@@ -335,23 +335,35 @@ class _Streak extends StatelessWidget {
     return Semantics(
       label: '$days day streak',
       excludeSemantics: true,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.fromLTRB(7, 0, 15, 0),
-        decoration: glassDecoration(context, radius: 999),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(color: context.isDark ? c.acid : c.ink, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: VIcon(G.flame, size: 16, color: context.isDark ? const Color(0xFF151419) : c.acid, stroke: 2),
-            ),
-            const SizedBox(width: 8),
-            Text('$days-day streak', style: context.type.item.copyWith(fontSize: 14)),
-          ],
+      child: LayoutBuilder(
+        // On a narrow phone (or with large text) the header can't fit the
+        // full label beside its three buttons: the flame and the number carry it.
+        builder: (context, box) => Container(
+          height: 44,
+          padding: const EdgeInsets.fromLTRB(7, 0, 15, 0),
+          decoration: glassDecoration(context, radius: 999),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: context.isDark ? c.acid : c.ink, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: VIcon(G.flame, size: 16, color: context.isDark ? const Color(0xFF151419) : c.acid, stroke: 2),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  box.maxWidth >= MediaQuery.textScalerOf(context).scale(170) ? '$days-day streak' : '$days',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  style: context.type.item.copyWith(fontSize: 14),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

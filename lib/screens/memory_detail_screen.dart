@@ -361,16 +361,35 @@ class _Countdown extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('${days.abs()}', style: context.type.numeral(96, onHero)),
-                const SizedBox(width: 10),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    days < 0 ? 'days overdue' : memory.countdownUnit,
-                    style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // Three or four digits at 96pt don't fit a narrow phone: the
+                      // numeral shrinks to fit and the unit wraps, never overflows.
+                      Flexible(
+                        flex: 3,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: Text('${days.abs()}', style: context.type.numeral(96, onHero)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        flex: 2,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            days < 0 ? 'days overdue' : memory.countdownUnit,
+                            style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: VIcon(memory.dateGlyph, size: 22, color: onHero),

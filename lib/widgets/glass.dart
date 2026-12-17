@@ -245,6 +245,8 @@ class EyeToggle extends StatelessWidget {
       toggled: !hidden,
       label: hidden ? 'Show hidden values' : 'Hide values',
       excludeSemantics: true,
+      // The gesture detector's own tap is excluded with its semantics.
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -280,16 +282,30 @@ class EyeToggle extends StatelessWidget {
 /// A value that may be hidden: the [kMask] with a closed eye while
 /// [hidden], the value itself otherwise. Tapping the mask asks to [onReveal].
 class MaskedValue extends StatelessWidget {
-  const MaskedValue({super.key, required this.value, required this.hidden, required this.style, this.onReveal});
+  const MaskedValue({
+    super.key,
+    required this.value,
+    required this.hidden,
+    required this.style,
+    this.onReveal,
+    this.maxLines,
+  });
 
   final String value;
   final bool hidden;
   final TextStyle style;
   final VoidCallback? onReveal;
 
+  /// Cuts the shown value off with an ellipsis after this many lines. Null
+  /// (the default) wraps it in full: a detail like an IBAN or an address
+  /// must be readable end to end. Only compact cards set it.
+  final int? maxLines;
+
   @override
   Widget build(BuildContext context) {
-    if (!hidden) return Text(value, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    if (!hidden) {
+      return Text(value, style: style, maxLines: maxLines, overflow: maxLines == null ? null : TextOverflow.ellipsis);
+    }
     final mask = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -299,9 +315,10 @@ class MaskedValue extends StatelessWidget {
       ],
     );
     return Semantics(
-      label: 'Hidden',
+      label: onReveal == null ? 'Hidden' : 'Hidden. Show',
       button: onReveal != null,
       excludeSemantics: true,
+      onTap: onReveal,
       child: onReveal == null ? mask : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onReveal, child: mask),
     );
   }

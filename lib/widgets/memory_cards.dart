@@ -45,13 +45,13 @@ void openMemory(BuildContext context, Memory m) {
 
 /// "Up next": the screen's one hero surface (ink glass in light, indigo glass
 /// in dark) with a big countdown.
-class HeroCard extends StatelessWidget {
+class HeroCard extends ConsumerWidget {
   const HeroCard({super.key, required this.memory});
 
   final Memory memory;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final days = memory.daysLeft!;
     final overdue = days < 0;
@@ -61,7 +61,7 @@ class HeroCard extends StatelessWidget {
     return Pressable(
       onTap: () => openMemory(context, memory),
       scale: .98,
-      semanticLabel: 'Up next. ${memorySemantics(memory)}',
+      semanticLabel: 'Up next. ${memorySemantics(memory, hideAll: valuesHidden(ref))}',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
@@ -274,6 +274,7 @@ class FactCard extends ConsumerWidget {
               value: head.value,
               hidden: memory.isSensitive || hideAll,
               style: context.type.mono(17).copyWith(fontWeight: FontWeight.w500),
+              maxLines: 1,
             ),
           ] else if (memory.hasExpiry)
             CountdownTag(memory: memory, compact: true)

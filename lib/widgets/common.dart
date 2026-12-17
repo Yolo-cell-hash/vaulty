@@ -127,30 +127,38 @@ class _PressableState extends State<Pressable> {
       duration: const Duration(milliseconds: 150),
       child: widget.child,
     );
+    final VoidCallback? onTap = widget.onTap == null
+        ? null
+        : () {
+            // iOS keeps plain taps silent, like UIKit buttons; only
+            // selection controls (tabs, chips, options) tick.
+            if (widget.haptic && (!ios || widget.selected != null)) HapticFeedback.selectionClick();
+            widget.onTap!();
+          };
+    final VoidCallback? onLongPress = widget.onLongPress == null
+        ? null
+        : () {
+            HapticFeedback.mediumImpact();
+            widget.onLongPress!();
+          };
+    final exclude = widget.semanticLabel != null && (widget.excludeSemantics ?? true);
     return Semantics(
       button: enabled,
       label: widget.semanticLabel,
       selected: widget.selected,
-      excludeSemantics: widget.semanticLabel != null && (widget.excludeSemantics ?? true),
+      excludeSemantics: exclude,
+      // Excluding the children's semantics drops the gesture detector's
+      // actions too, so the node carries them itself; without this, TalkBack
+      // and VoiceOver announce a button that a double tap can't press.
+      onTap: exclude ? onTap : null,
+      onLongPress: exclude ? onLongPress : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: enabled ? (_) => _set(true) : null,
         onTapUp: enabled ? (_) => _set(false) : null,
         onTapCancel: () => _set(false),
-        onTap: widget.onTap == null
-            ? null
-            : () {
-                // iOS keeps plain taps silent, like UIKit buttons; only
-                // selection controls (tabs, chips, options) tick.
-                if (widget.haptic && (!ios || widget.selected != null)) HapticFeedback.selectionClick();
-                widget.onTap!();
-              },
-        onLongPress: widget.onLongPress == null
-            ? null
-            : () {
-                HapticFeedback.mediumImpact();
-                widget.onLongPress!();
-              },
+        onTap: onTap,
+        onLongPress: onLongPress,
         child: widget.highlight && ios
             ? AnimatedContainer(
                 duration: Duration(milliseconds: _down ? 0 : 250),
