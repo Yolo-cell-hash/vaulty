@@ -6,6 +6,7 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/capture/draft.dart';
 import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/services/calendar_service.dart';
+import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/calendar_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
@@ -293,6 +294,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            settingsProvider.overrideWith(_Settings.new),
             vaultProvider.overrideWith(() => _Vault([item('Car insurance', date: tomorrow)])),
             upcomingEventsProvider.overrideWith(
               (ref) async => [
@@ -322,6 +324,11 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
   });
+}
+
+class _Settings extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(onboarded: true);
 }
 
 class _Vault extends VaultNotifier {

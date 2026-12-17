@@ -1,29 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
 import '../screens/memory_detail_screen.dart';
 import '../services/analytics.dart';
+import '../services/settings.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
+import 'glass.dart';
 import 'glyphs.dart';
 
 final dateFmt = DateFormat('d MMM yyyy');
 final _dayFmt = DateFormat('d');
 final _monFmt = DateFormat('MMM');
 
-String maskedValue(Memory m, String value) => m.isSensitive ? '•' * value.length.clamp(4, 8) : value;
+/// A value as a card may show it: the fixed [kMask] for a secret, or for
+/// anything while [hideAll] (the home screen's eye) is on. The mask never
+/// changes width, so it doesn't give away how long the value is.
+String maskedValue(Memory m, String value, {bool hideAll = false}) => m.isSensitive || hideAll ? kMask : value;
+
+/// Whether the home screen's eye is closed.
+bool valuesHidden(WidgetRef ref) => ref.watch(settingsProvider.select((s) => s.hideValues));
 
 /// One sentence a screen reader can say for a memory card: what it is, when
 /// it's due, the value you came for (never a hidden one), and who it's for.
-String memorySemantics(Memory m) {
+String memorySemantics(Memory m, {bool hideAll = false}) {
   final head = m.headline;
   final next = m.nextDate;
   return [
     m.title.isEmpty ? 'Untitled' : m.title,
     m.isOccasion ? 'Occasion' : m.category.label,
     if (next != null) '${_capitalised(m.spokenCountdown)}, ${DateFormat('d MMMM yyyy').format(next)}',
-    if (m.isSensitive) 'Hidden details' else if (head != null) '${head.key} ${head.value}',
+    if (m.isSensitive || (hideAll && head != null)) 'Hidden details' else if (head != null) '${head.key} ${head.value}',
     if (m.people.isNotEmpty) 'for ${m.people.map((p) => p.name).join(', ')}',
   ].join('. ');
 }
@@ -34,36 +43,35 @@ void openMemory(BuildContext context, Memory m) {
   Navigator.of(context).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: m.id)));
 }
 
-/// "Up next": an ink pass-style card with a big serif countdown.
-class HeroCard extends StatelessWidget {
+/// "Up next": the screen's one hero surface (ink glass in light, indigo glass
+/// in dark) with a big countdown.
+class HeroCard extends ConsumerWidget {
   const HeroCard({super.key, required this.memory});
 
   final Memory memory;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final days = memory.daysLeft!;
     final overdue = days < 0;
-    final numeralColor = overdue ? const Color(0xFFFF7A7F) : c.acid;
-    // Ink card stays dark in both themes; in dark mode lift it slightly.
-    final bg = context.isDark ? const Color(0xFF232329) : c.ink;
-    const fg = Color(0xFFF6F4EF);
-    const fgSoft = Color(0xFFA9A6B0);
+    final numeralColor = overdue ? kHeroAlert : c.acid;
+    const fg = Color(0xFFFFFFFF);
+    const fgSoft = Color(0xD1FFFFFF);
     return Pressable(
       onTap: () => openMemory(context, memory),
       scale: .98,
-      semanticLabel: 'Up next. ${memorySemantics(memory)}',
+      semanticLabel: 'Up next. ${memorySemantics(memory, hideAll: valuesHidden(ref))}',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(Radii.xl)),
+        decoration: heroDecoration(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Text('UP NEXT', style: context.type.eyebrow.copyWith(color: numeralColor)),
+                Text('UP NEXT', style: context.type.eyebrow.copyWith(color: overdue ? fg : c.acid)),
                 const Spacer(),
                 VIcon(memory.category.glyph, size: 16, color: fgSoft),
                 const SizedBox(width: 6),
@@ -96,7 +104,7 @@ class HeroCard extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('${days.abs()}', style: context.type.numeral(days.abs() > 999 ? 48 : 68, numeralColor)),
+                    Text('${days.abs()}', style: context.type.numeral(days.abs() > 999 ? 52 : 76, numeralColor)),
                     const SizedBox(height: 4),
                     Text(memory.countdownUnit, style: context.type.caption.copyWith(color: fgSoft)),
                   ],
@@ -138,22 +146,23 @@ class DateBlock extends StatelessWidget {
 }
 
 /// The one list row used everywhere (home timeline, radar, search, people).
-class MemoryRow extends StatelessWidget {
+class MemoryRow extends ConsumerWidget {
   const MemoryRow({super.key, required this.memory, this.subtitle});
 
   final Memory memory;
   final String? subtitle;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
+    final hideAll = valuesHidden(ref);
     final next = memory.nextDate;
     final head = memory.headline;
     final meta =
         subtitle ??
         [
           if (memory.people.isNotEmpty) memory.people.map((p) => p.name).join(', '),
-          if (next == null && head != null) '${head.key} ${maskedValue(memory, head.value)}',
+          if (next == null && head != null) '${head.key} ${maskedValue(memory, head.value, hideAll: hideAll)}',
           if (next != null && memory.milestone != null) memory.milestone!,
           if (next != null && memory.milestone == null) memory.category.label,
           if (next == null && head == null) memory.category.label,
@@ -162,7 +171,7 @@ class MemoryRow extends StatelessWidget {
       onTap: () => openMemory(context, memory),
       scale: .99,
       highlight: true,
-      semanticLabel: memorySemantics(memory),
+      semanticLabel: memorySemantics(memory, hideAll: hideAll),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -226,18 +235,20 @@ class MemoryList extends StatelessWidget {
 }
 
 /// Memory Bank card: category, title, and the one value you came for.
-class FactCard extends StatelessWidget {
+class FactCard extends ConsumerWidget {
   const FactCard({super.key, required this.memory});
 
   final Memory memory;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final head = memory.headline;
+    final hideAll = valuesHidden(ref);
     return VCard(
       onTap: () => openMemory(context, memory),
-      semanticLabel: memorySemantics(memory),
+      semanticLabel: memorySemantics(memory, hideAll: hideAll),
+      radius: Radii.l,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,7 +259,7 @@ class FactCard extends StatelessWidget {
               if (memory.isSensitive) VIcon(G.lock, size: 14, color: c.inkFaint),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(memory.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.item),
           const SizedBox(height: 10),
           if (head != null) ...[
@@ -259,17 +270,19 @@ class FactCard extends StatelessWidget {
               style: context.type.caption.copyWith(fontSize: 12),
             ),
             const SizedBox(height: 2),
-            Text(
-              maskedValue(memory, head.value),
+            MaskedValue(
+              value: head.value,
+              hidden: memory.isSensitive || hideAll,
+              style: context.type.mono(17).copyWith(fontWeight: FontWeight.w500),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.type.mono(17),
             ),
           ] else if (memory.hasExpiry)
             CountdownTag(memory: memory, compact: true)
           else
             Text(
-              memory.isSensitive ? 'Hidden' : (memory.rawContent.isEmpty ? 'No details yet' : memory.rawContent),
+              memory.isSensitive || hideAll
+                  ? kMask
+                  : (memory.rawContent.isEmpty ? 'No details yet' : memory.rawContent),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: context.type.caption,

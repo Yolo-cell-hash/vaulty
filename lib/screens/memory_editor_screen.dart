@@ -308,7 +308,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                         padding: EdgeInsets.zero,
                         child: ListRow(
                           title: 'Keep it secret',
-                          subtitle: 'Blurred until you unlock with your face or fingerprint',
+                          subtitle: 'Shows as •••• until you unlock with your face or fingerprint',
                           glyph: G.lock,
                           chevron: false,
                           trailing: Switch.adaptive(

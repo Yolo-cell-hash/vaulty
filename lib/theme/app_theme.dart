@@ -1,12 +1,14 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Vaulty design tokens ("Editorial Vault", see DESIGN.md).
+import '../widgets/glass.dart';
+
+/// Vaulty design tokens ("Liquid Glass", see DESIGN.md).
 ///
-/// Paper + ink carry the interface; violet is reserved for brand moments and
-/// lime is a tiny, sharp accent. Status colours are only used for countdowns.
+/// Clear glass floats over soft colour fields; ink carries the text and the
+/// primary actions, violet marks brand moments and lime is the sharp accent.
+/// Status colours are only used for countdowns.
 @immutable
 class VaultyColors extends ThemeExtension<VaultyColors> {
   const VaultyColors({
@@ -20,6 +22,7 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
     required this.onInk,
     required this.brand,
     required this.brandSoft,
+    required this.brandDeep,
     required this.acid,
     required this.danger,
     required this.dangerSoft,
@@ -33,6 +36,19 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
     required this.slate,
     required this.mascot,
     required this.mascotShade,
+    required this.glassTop,
+    required this.glassMid,
+    required this.glassBottom,
+    required this.glassRim,
+    required this.glassShadow,
+    required this.lens,
+    required this.heroTop,
+    required this.heroBottom,
+    required this.heroRim,
+    required this.orbLilac,
+    required this.orbLime,
+    required this.orbSky,
+    required this.orbPink,
   });
 
   /// Page background ("paper").
@@ -59,6 +75,10 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
   final Color brand;
   final Color brandSoft;
 
+  /// Filled brand surfaces with white on them (switch track, add button).
+  /// Darker than [brand] in dark mode, where brand is a light lavender.
+  final Color brandDeep;
+
   /// Lime: the one loud accent. Active dots, streaks, "new". Tiny doses.
   final Color acid;
 
@@ -78,59 +98,111 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
   final Color mascot;
   final Color mascotShade;
 
+  /// Liquid Glass: the three-stop fill of a clear glass surface (top-left,
+  /// middle, bottom-right), its bright rim and its soft lift shadow.
+  final Color glassTop;
+  final Color glassMid;
+  final Color glassBottom;
+  final Color glassRim;
+  final Color glassShadow;
+
+  /// The near-solid "lens" that marks what's selected (tab, focused field).
+  final Color lens;
+
+  /// The one hero surface per screen: ink glass in light, violet glass in dark.
+  final Color heroTop;
+  final Color heroBottom;
+  final Color heroRim;
+
+  /// The soft colour fields the glass floats over (see `GlassBackdrop`).
+  final Color orbLilac;
+  final Color orbLime;
+  final Color orbSky;
+  final Color orbPink;
+
   // Text tokens (ink, inkSoft, inkFaint, status and category colours) are
-  // tuned to at least 4.5:1 on bg, surface and sunken, and status colours on
-  // their soft fills (WCAG AA). Check again when changing any of them.
+  // tuned to at least 4.5:1 on bg, surface and sunken, on glass cards, and on
+  // the brightest point of each background orb; status colours also on their
+  // soft fills (WCAG AA). The orbs are kept faint partly so this holds. Check
+  // again when changing any text token or orb.
   static const light = VaultyColors(
-    bg: Color(0xFFF6F4EF),
+    bg: Color(0xFFF1EEFF),
     surface: Color(0xFFFFFFFF),
-    sunken: Color(0xFFEFECE5),
-    line: Color(0xFFE4E0D8),
+    sunken: Color(0xFFECE9F8),
+    line: Color(0xFFDCD7EC),
     ink: Color(0xFF151419),
-    inkSoft: Color(0xFF54525A),
-    inkFaint: Color(0xFF6D6974),
+    inkSoft: Color(0xFF45424D),
+    inkFaint: Color(0xFF56525E),
     onInk: Color(0xFFF6F4EF),
-    brand: Color(0xFF5B44F2),
+    brand: Color(0xFF5039E0),
     brandSoft: Color(0xFFEBE8FF),
+    brandDeep: Color(0xFF5039E0),
     acid: Color(0xFFD4F54A),
-    danger: Color(0xFFCC2933),
+    danger: Color(0xFFB5222C),
     dangerSoft: Color(0xFFFBE9E9),
-    warn: Color(0xFF985D0E),
+    warn: Color(0xFF86510A),
     warnSoft: Color(0xFFFAF0DE),
-    ok: Color(0xFF277953),
+    ok: Color(0xFF216B49),
     okSoft: Color(0xFFE3F3EA),
-    ochre: Color(0xFF926016),
-    rose: Color(0xFFC0345B),
-    teal: Color(0xFF18776F),
-    slate: Color(0xFF5A6273),
+    ochre: Color(0xFF805310),
+    rose: Color(0xFFAC2B51),
+    teal: Color(0xFF146A63),
+    slate: Color(0xFF505868),
     mascot: Color(0xFF9D89FF),
     mascotShade: Color(0xFF7760F2),
+    glassTop: Color(0xB8FFFFFF),
+    glassMid: Color(0x66FFFFFF),
+    glassBottom: Color(0x85FFFFFF),
+    glassRim: Color(0xC7FFFFFF),
+    glassShadow: Color(0x1A2B188C),
+    lens: Color(0xEBFFFFFF),
+    heroTop: Color(0xEB2C2648),
+    heroBottom: Color(0xDB121118),
+    heroRim: Color(0x33FFFFFF),
+    orbLilac: Color(0x389C8CFF),
+    orbLime: Color(0x36D4F54A),
+    orbSky: Color(0x2B8EDCFF),
+    orbPink: Color(0x3DFF9ACB),
   );
 
   static const dark = VaultyColors(
-    bg: Color(0xFF0D0D0F),
-    surface: Color(0xFF17171B),
-    sunken: Color(0xFF202026),
-    line: Color(0xFF2A2A31),
+    bg: Color(0xFF09080F),
+    surface: Color(0xFF17161F),
+    sunken: Color(0xFF1F1D29),
+    line: Color(0xFF2E2B3A),
     ink: Color(0xFFF3F1EC),
-    inkSoft: Color(0xFFB4B1BA),
-    inkFaint: Color(0xFF8A8690),
+    inkSoft: Color(0xFFBDB9C6),
+    inkFaint: Color(0xFFA9A5B3),
     onInk: Color(0xFF111114),
-    brand: Color(0xFF9788FF),
+    brand: Color(0xFFA99DFF),
     brandSoft: Color(0xFF231F3F),
+    brandDeep: Color(0xFF6450DD),
     acid: Color(0xFFD4F54A),
-    danger: Color(0xFFFF6369),
+    danger: Color(0xFFFF7A7F),
     dangerSoft: Color(0xFF34181B),
     warn: Color(0xFFF2A93B),
     warnSoft: Color(0xFF33260F),
     ok: Color(0xFF4CC38A),
     okSoft: Color(0xFF12291E),
     ochre: Color(0xFFE0A54A),
-    rose: Color(0xFFF07397),
+    rose: Color(0xFFF58BA9),
     teal: Color(0xFF45C2B6),
-    slate: Color(0xFF9AA3B5),
+    slate: Color(0xFFAAB2C2),
     mascot: Color(0xFF9D89FF),
     mascotShade: Color(0xFF7760F2),
+    glassTop: Color(0x2EFFFFFF),
+    glassMid: Color(0x0FFFFFFF),
+    glassBottom: Color(0x1CFFFFFF),
+    glassRim: Color(0x33FFFFFF),
+    glassShadow: Color(0x6B000000),
+    lens: Color(0x33FFFFFF),
+    heroTop: Color(0xB85F4CC9),
+    heroBottom: Color(0xA2312284),
+    heroRim: Color(0x53BEB4F8),
+    orbLilac: Color(0x3D5B3CFF),
+    orbLime: Color(0x198DB31A),
+    orbSky: Color(0x211F6FFF),
+    orbPink: Color(0x3BD42A78),
   );
 
   @override
@@ -151,6 +223,7 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
       onInk: l(onInk, other.onInk),
       brand: l(brand, other.brand),
       brandSoft: l(brandSoft, other.brandSoft),
+      brandDeep: l(brandDeep, other.brandDeep),
       acid: l(acid, other.acid),
       danger: l(danger, other.danger),
       dangerSoft: l(dangerSoft, other.dangerSoft),
@@ -164,42 +237,74 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
       slate: l(slate, other.slate),
       mascot: l(mascot, other.mascot),
       mascotShade: l(mascotShade, other.mascotShade),
+      glassTop: l(glassTop, other.glassTop),
+      glassMid: l(glassMid, other.glassMid),
+      glassBottom: l(glassBottom, other.glassBottom),
+      glassRim: l(glassRim, other.glassRim),
+      glassShadow: l(glassShadow, other.glassShadow),
+      lens: l(lens, other.lens),
+      heroTop: l(heroTop, other.heroTop),
+      heroBottom: l(heroBottom, other.heroBottom),
+      heroRim: l(heroRim, other.heroRim),
+      orbLilac: l(orbLilac, other.orbLilac),
+      orbLime: l(orbLime, other.orbLime),
+      orbSky: l(orbSky, other.orbSky),
+      orbPink: l(orbPink, other.orbPink),
     );
   }
 }
 
-const _serif = 'InstrumentSerif';
 const _sans = 'InstrumentSans';
 const _mono = 'DMMono';
 
-/// The type scale. Three families, each with one job:
-/// serif = display & big numerals, sans = everything you read/tap,
-/// mono = data you'd copy (codes, sizes, prices).
+/// The type scale. Two families, each with one job:
+/// sans = everything (heavy and tightly tracked for display and numerals),
+/// mono = data you'd copy (codes, sizes, prices). The serif is kept only for
+/// the mascot's moments and nothing else.
 class VType {
   const VType(this.c);
   final VaultyColors c;
 
   /// Screen hero lines ("Good morning, Sam").
-  TextStyle get display => TextStyle(fontFamily: _serif, fontSize: 40, height: 1.02, letterSpacing: -0.6, color: c.ink);
+  TextStyle get display => TextStyle(
+    fontFamily: _sans,
+    fontSize: 40,
+    fontWeight: FontWeight.w700,
+    height: 1.04,
+    letterSpacing: -1.5,
+    color: c.ink,
+  );
 
   /// Detail titles, sheet titles.
-  TextStyle get headline =>
-      TextStyle(fontFamily: _serif, fontSize: 30, height: 1.08, letterSpacing: -0.3, color: c.ink);
+  TextStyle get headline => TextStyle(
+    fontFamily: _sans,
+    fontSize: 28,
+    fontWeight: FontWeight.w700,
+    height: 1.1,
+    letterSpacing: -.9,
+    color: c.ink,
+  );
 
   /// Countdown numerals.
-  TextStyle numeral(double size, [Color? color]) =>
-      TextStyle(fontFamily: _serif, fontSize: size, height: .9, letterSpacing: -1, color: color ?? c.ink);
+  TextStyle numeral(double size, [Color? color]) => TextStyle(
+    fontFamily: _sans,
+    fontSize: size,
+    fontWeight: FontWeight.w700,
+    height: .95,
+    letterSpacing: -size * .045,
+    color: color ?? c.ink,
+  );
 
-  /// Italic serif for a single emphasised word inside a headline.
-  TextStyle get accent => TextStyle(fontFamily: _serif, fontStyle: FontStyle.italic, color: c.brand);
+  /// The one emphasised word inside a headline, in brand colour.
+  TextStyle get accent => TextStyle(fontFamily: _sans, fontWeight: FontWeight.w700, color: c.brand);
 
   /// Section titles.
   TextStyle get title => TextStyle(
     fontFamily: _sans,
-    fontSize: 17,
-    fontWeight: FontWeight.w600,
-    height: 1.25,
-    letterSpacing: -.2,
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    height: 1.2,
+    letterSpacing: -.5,
     color: c.ink,
   );
 
@@ -221,8 +326,8 @@ class VType {
   TextStyle get eyebrow => TextStyle(
     fontFamily: _sans,
     fontSize: 11,
-    fontWeight: FontWeight.w600,
-    letterSpacing: 1.2,
+    fontWeight: FontWeight.w700,
+    letterSpacing: .9,
     height: 1.2,
     color: c.inkFaint,
   );
@@ -268,7 +373,7 @@ class Space {
 }
 
 class Radii {
-  static const s = 10.0, m = 14.0, l = 20.0, xl = 28.0;
+  static const s = 12.0, m = 16.0, l = 22.0, xl = 28.0;
 }
 
 class AppTheme {
@@ -290,7 +395,10 @@ class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       fontFamily: _sans,
-      scaffoldBackgroundColor: c.bg,
+      // Transparent: every page sits on a GlassBackdrop, added by the page
+      // transition below, so the glass has colour to float over.
+      scaffoldBackgroundColor: Colors.transparent,
+      canvasColor: c.bg,
       splashFactory: NoSplash.splashFactory,
       highlightColor: c.ink.withValues(alpha: .04),
       dividerColor: c.line,
@@ -304,7 +412,7 @@ class AppTheme {
         selectionHandleColor: c.brand,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: c.bg,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -317,20 +425,20 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: c.surface,
+        fillColor: c.lens,
         hintStyle: t.body.copyWith(color: c.inkFaint),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Radii.m),
-          borderSide: BorderSide(color: c.line),
+          borderRadius: BorderRadius.circular(Radii.l),
+          borderSide: BorderSide(color: c.glassRim),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Radii.m),
-          borderSide: BorderSide(color: c.line),
+          borderRadius: BorderRadius.circular(Radii.l),
+          borderSide: BorderSide(color: c.glassRim),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Radii.m),
-          borderSide: BorderSide(color: c.ink, width: 1.4),
+          borderRadius: BorderRadius.circular(Radii.l),
+          borderSide: BorderSide(color: c.brand, width: 1.6),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -343,7 +451,8 @@ class AppTheme {
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: c.bg,
+        // Frosted, near-solid: sheets sit over content, not over the colour fields.
+        backgroundColor: brightness == Brightness.dark ? const Color(0xF5191724) : const Color(0xF7F8F6FF),
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         // iOS: the system grabber (tertiary label, 36x5) and its lighter dim.
@@ -354,7 +463,7 @@ class AppTheme {
         modalBarrierColor: !ios
             ? null
             : (brightness == Brightness.dark ? const Color(0x7A000000) : const Color(0x33000000)),
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.xl))),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(36))),
         // Lines up with the page column on wide windows.
         constraints: const BoxConstraints(maxWidth: Space.column),
       ),
@@ -367,7 +476,9 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.ink : c.line),
+        // On is a deep violet in both themes. Ink would be near-white in dark
+        // mode, leaving a white thumb on a white track.
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.brandDeep : c.line),
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
       datePickerTheme: DatePickerThemeData(
@@ -390,11 +501,10 @@ class AppTheme {
         elevation: 0,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: c.ink, linearTrackColor: c.sunken),
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        },
+      // The iOS slide everywhere, with each page on its own GlassBackdrop so a
+      // sliding page is opaque and the one beneath never shows through.
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {for (final p in TargetPlatform.values) p: const GlassPageTransitionsBuilder()},
       ),
     );
   }
