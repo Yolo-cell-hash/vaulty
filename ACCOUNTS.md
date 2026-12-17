@@ -147,5 +147,5 @@ steps only you can do.
    is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
 9. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).
-9. **Erase everything** (You) erases the phone only. With a signed-in account, the next sync brings the vault back
-   from the account. It should become "sign out" or "delete account" now that accounts are required.
+10. **Erase everything** (You) erases the phone only. With a signed-in account, the next sync brings the vault back
+    from the account. It should become "sign out" or "delete account" now that accounts are required.
