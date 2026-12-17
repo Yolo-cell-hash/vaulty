@@ -58,6 +58,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     final vault = ref.watch(vaultProvider);
     final items = vault.value ?? const <Memory>[];
     final radar = ref.watch(radarProvider);
+    final comingUp = ref.watch(comingUpProvider);
     final people = ref.watch(peopleProvider).where((p) => p.uses > 0).toList();
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     final (lastBackup, backupEvery, backupSnoozed) = ref.watch(
@@ -103,22 +104,23 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                 child: _BackupCard(count: items.length, lastBackup: lastBackup, everyDays: backupEvery),
               ),
             ),
-          if (radar.isNotEmpty) ...[
+          if (comingUp.isNotEmpty) ...[
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 20, Space.l, 0),
-                child: HeroCard(memory: radar.first),
+                child: HeroCard(memory: comingUp.first),
               ),
             ),
-            if (radar.length > 1) ...[
+            if (comingUp.length > 1) ...[
               SliverToBoxAdapter(
                 child: SectionHeader(
                   title: 'Coming up',
-                  action: radar.length > 5 ? 'All ${radar.length}' : 'Radar',
+                  // The Radar also holds what's too far off for the home screen.
+                  action: radar.length > comingUp.take(5).length ? 'All ${radar.length}' : 'Radar',
                   onAction: widget.onOpenRadar,
                 ),
               ),
-              SliverToBoxAdapter(child: MemoryList(items: radar.skip(1).take(4).toList())),
+              SliverToBoxAdapter(child: MemoryList(items: comingUp.skip(1).take(4).toList())),
             ],
           ],
           if (people.isNotEmpty) ...[

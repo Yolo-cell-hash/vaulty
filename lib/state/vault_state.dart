@@ -392,6 +392,26 @@ final radarProvider = Provider<List<Memory>>((ref) {
   return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
 });
 
+/// How many days ahead the home screen shows a document (passport, licence,
+/// insurance): early enough to sort out a renewal.
+const homeDocumentDays = 150;
+
+/// How many days ahead the home screen shows everything else (subscriptions,
+/// birthdays, other dates). Further out, they stay on the Radar only.
+const homeOtherDays = 60;
+
+/// Whether [m] is close enough to show on the home screen. Overdue items
+/// always are.
+bool showsOnHome(Memory m) {
+  final days = m.daysLeft;
+  if (days == null) return false;
+  return days <= (m.category == MemoryCategory.expiryDoc ? homeDocumentDays : homeOtherDays);
+}
+
+/// The Radar's items that are close enough for the home screen, most urgent
+/// first. The Radar itself keeps everything.
+final comingUpProvider = Provider<List<Memory>>((ref) => ref.watch(radarProvider).where(showsOnHome).toList());
+
 final memoryByIdProvider = Provider.family<Memory?, String>((ref, id) {
   final items = ref.watch(vaultProvider).value ?? const <Memory>[];
   return items.where((m) => m.id == id).firstOrNull;
