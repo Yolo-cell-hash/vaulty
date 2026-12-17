@@ -9,7 +9,8 @@ import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/email_auth.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/password_prompt.dart';
-import 'package:vaulty/widgets/sign_in_sheet.dart';
+import 'package:vaulty/screens/sign_in_gate_screen.dart';
+import 'package:vaulty/services/reachability.dart';
 
 /// Stands in for Firebase: records what was asked and answers as told.
 class FakeEmailAuth implements EmailAuth {
@@ -301,6 +302,9 @@ void main() {
       await fill(tester, email: 'jay@example.com');
       await press(tester, 'Forgot password?');
       expect(find.text('Reset password'), findsWidgets);
+      // It says what a reset does and doesn't do: the login, never the vault.
+      expect(find.textContaining('It resets your sign-in only'), findsOneWidget);
+      expect(find.textContaining('another phone that has it, or your recovery key'), findsOneWidget);
       // The email typed on sign-in carries over.
       expect(find.text('jay@example.com'), findsOneWidget);
       await press(tester, 'Send reset link');
@@ -350,42 +354,49 @@ void main() {
     });
   });
 
-  group('sign-in sheet', () {
-    Future<void> openSheet(WidgetTester tester) async {
+  group('sign-in gate', () {
+    Future<void> openGate(WidgetTester tester) async {
+      Reachability.check = () async => true;
       await tester.pumpWidget(
         ProviderScope(
-          child: MaterialApp(
-            theme: AppTheme.build(Brightness.light),
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: TextButton(onPressed: () => showSignIn(context), child: const Text('go')),
-              ),
-            ),
-          ),
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const SignInGateScreen()),
         ),
       );
-      await tester.tap(find.text('go'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
     }
 
     testWidgets('offers email on Android', (tester) async {
-      await openSheet(tester);
+      await openGate(tester);
       expect(find.text('Continue with email'), findsOneWidget);
+      // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('offers email on iPhone', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      await openSheet(tester);
+      await openGate(tester);
       expect(find.text('Continue with email'), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
+      // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('"Continue with email" opens the email screen', (tester) async {
-      await openSheet(tester);
+      await openGate(tester);
       await tester.tap(find.text('Continue with email'));
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
       expect(find.byType(EmailSignInScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+      // Vo’s blink waits on a plain delay; let it lapse once he’s gone.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

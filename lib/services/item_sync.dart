@@ -474,6 +474,27 @@ class ItemSync {
   }
 
   /// Compared to the second: that's what the phone's database keeps.
+  /// How many of this phone's changes the server doesn't have: items added
+  /// or edited since they were last agreed, deletes not passed on, and photos
+  /// not uploaded (those too big to back up included, since they live only
+  /// here). [photos] is the photo ledger's records.
+  static int pending({
+    required List<Memory> mine,
+    required Map<String, LedgerEntry> known,
+    Map<String, PhotoRecord> photos = const {},
+  }) {
+    final here = {for (final m in mine) m.id};
+    var n = known.keys.where((id) => !here.contains(id)).length;
+    for (final m in mine) {
+      final e = known[m.id];
+      if (e == null || _newer(m.updatedAt, e.updated)) n++;
+      for (final a in m.attachments) {
+        if (!a.isPending && !(photos[a.id]?.uploaded ?? false)) n++;
+      }
+    }
+    return n;
+  }
+
   static bool _newer(DateTime a, DateTime b) => _seconds(a) > _seconds(b);
   static int _seconds(DateTime d) => d.toUtc().millisecondsSinceEpoch ~/ 1000;
 }

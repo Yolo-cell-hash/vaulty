@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/nav_bar.dart';
 
@@ -109,6 +110,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   // --------------------------------------------------------------- restore --
 
   Future<void> _restore() async {
+    if (blockedWhileReadOnly(context)) return;
     final picked = await AuthService.guardExternal(
       () => FilePicker.pickFile(dialogTitle: 'Pick a .vault backup', type: FileType.any),
     );

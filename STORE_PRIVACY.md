@@ -7,8 +7,9 @@ The answers to give in App Store Connect ("App Privacy") and Play Console ("Data
 1. **Google Analytics** (added December 2026) reports how the app is used, on both platforms. [ANALYTICS.md](ANALYTICS.md) lists every event. Google lists what its SDK collects here: [Android](https://support.google.com/analytics/answer/11582702), [iOS](https://support.google.com/analytics/answer/10285841).
 2. **Google ML Kit** text recognition is built to send diagnostics to Google: [Android](https://developers.google.com/ml-kit/android-data-disclosure), [iOS](https://developers.google.com/ml-kit/ios-data-disclosure).
 3. **Update checks** on iOS ask Apple's App Store lookup for Vaulty's own listing (see [Update checks](#update-checks)).
+4. **Accounts are required** (December 2026, [ACCOUNTS.md](ACCOUNTS.md)): Firebase Authentication keeps an account ID, the email address and the name if Apple or Google shares it. The vault goes to the account only encrypted on the phone, with keys we never hold (KEYS.md): sealed items in Firestore, sealed photos in Cloud Storage, the vault key sealed under the recovery key.
 
-Nothing from the vault is part of any of them.
+Nothing readable from the vault is part of any of them.
 
 ## Usage data
 
@@ -45,19 +46,26 @@ Re-check after any dependency change. `flutter build apk --release`, then check 
 
 **Do you or your third-party partners collect data from this app?** Yes. "Third-party partners" includes SDKs: Google Analytics and ML Kit.
 
-Choose these data types and answer the same way for each:
+Choose these data types:
 
 | Data type (Apple's category) | What it covers | Linked to the user? | Used for tracking? | Purpose |
 |---|---|---|---|---|
+| Contact Info → **Email Address** | Account email from Apple, Google or email sign-up | **Yes** | No | App Functionality |
+| Contact Info → **Name** | Name, if Apple or Google shares it | **Yes** | No | App Functionality |
+| Identifiers → **User ID** | Firebase account ID | **Yes** | No | App Functionality |
 | Usage Data → **Product Interaction** | Analytics: screens, taps, which features are on, rough counts | No | No | Analytics |
 | Location → **Coarse Location** | Analytics: Google derives it from the masked IP address. Vaulty never asks for location. | No | No | Analytics |
 | Identifiers → **Device ID** | Firebase's app instance and installation IDs and ML Kit's per-installation ID, all random. None is linked to the user; declared to be safe. | No | No | Analytics |
 | Diagnostics → **Performance Data** | ML Kit: latency and other performance metrics | No | No | Analytics |
 | Diagnostics → **Other Diagnostic Data** | ML Kit: device model and OS, app version, API configuration, event types, error codes | No | No | Analytics |
 
-Everything else: **not collected**. That covers contact info, user content, photos, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and purchases. Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
+The encrypted vault (sealed items, photos and vault key) is stored with us, but we hold no key to it. Apple counts data as collected when the developer can access it, so it is left out. ⚠️ Check Apple's current App Privacy guidance on end-to-end encrypted data before submitting; if in doubt, declare **User Content → Other User Content**, linked, for App Functionality.
 
-The resulting label reads **"Data Not Linked to You: Location, Identifiers, Usage Data, Diagnostics"**, with no tracking section.
+Everything else: **not collected**. That covers other contact info, readable user content, photos, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and purchases. Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
+
+The resulting label reads **"Data Linked to You: Contact Info, Identifiers"** and **"Data Not Linked to You: Location, Identifiers, Usage Data, Diagnostics"**, with no tracking section. Add `NSPrivacyCollectedDataTypeEmailAddress`, `NSPrivacyCollectedDataTypeName` and `NSPrivacyCollectedDataTypeUserID` (linked, not tracking, App Functionality) to `ios/Runner/PrivacyInfo.xcprivacy` to match.
+
+Also for App Review: Sign in with Apple is offered next to Google (guideline 4.8), and **You → Account → Delete account** deletes the account in the app, revoking Apple's sign-in too (guideline 5.1.1(v)). Signing in is required to use the app; give App Review a demo account (an email account) in the review notes.
 
 These match `ios/Runner/PrivacyInfo.xcprivacy`, which Xcode merges with ML Kit's own manifest when it generates the app's privacy report. ML Kit has shipped privacy manifests since its February 2024 release ([release notes](https://developers.google.com/ml-kit/release-notes)). Before submitting, open **Product → Archive → Generate Privacy Report** and confirm the report and the label agree.
 
@@ -69,27 +77,32 @@ Also in App Store Connect:
 
 ## Google Play: Data safety
 
-Play counts data as **collected** only when it is transmitted off the device. The vault, OCR images and results never are. Usage data is.
+Play counts data as **collected** only when it is transmitted off the device. The account is, and usage data is. The vault goes only end-to-end encrypted, which Play doesn't count as collected; OCR images and results never leave the phone. ⚠️ Confirm Play's guidance on end-to-end encrypted data still says so before relying on it.
 
 | Question | Answer |
 |---|---|
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** |
-| Account creation | The app doesn't allow it |
-| Do you provide a way for users to request that their data is deleted? | **No**. Turning the switch off resets the analytics ID, but Play means a request to us, and we can't tell whose data is whose. |
+| Account creation | **My app allows users to create an account**: login via **Username and password** and **OAuth** (Apple and Google) |
+| Delete account URL | `[ACCOUNT-DELETION-URL]` (required) |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. Usage data can't be tied to an account; turning the switch off resets its ID. |
 
 | Data type | Collected | Shared | Ephemeral | Required | Purpose |
 |---|---|---|---|---|---|
+| Personal info → **Name** | Yes | No | No | **Required** | Account management |
+| Personal info → **Email address** | Yes | No | No | **Required** | Account management |
+| Personal info → **User IDs** | Yes | No | No | **Required** | Account management |
 | App activity → App interactions | Yes | No | No | **Optional** | Analytics |
 | Location → Approximate location | Yes | No | No | **Optional** | Analytics |
 | Device or other IDs | Yes | No | No | **Optional** | Analytics |
 
-- **Optional**, because there is a switch (**You → Share usage data**).
+- Account data is **Required**: everyone signs in. (Name is only there when Apple or Google shares it.)
+- Usage data is **Optional**, because there is a switch (**You → Share usage data**).
 - **Not shared**: Play doesn't count a service provider working for you as sharing.
 
 **If Play asks about ML Kit**, for example because its SDK Index flags it as a data collector:
 
-> Google ML Kit text recognition runs on-device. The app's manifest removes the datatransport backend (CctBackendFactory) that ML Kit logs its diagnostics through, so they are not transmitted. All user content is stored locally, encrypted (SQLCipher AES-256, key in Android Keystore), and is excluded from cloud backup and device transfer.
+> Google ML Kit text recognition runs on-device. The app's manifest removes the datatransport backend (CctBackendFactory) that ML Kit logs its diagnostics through, so they are not transmitted. User content is stored on the phone encrypted (SQLCipher AES-256, key in Android Keystore) and excluded from cloud backup and device transfer; the copy in the user's account is end-to-end encrypted on the phone first.
 
 Other Play Console items:
 
@@ -107,8 +120,12 @@ Other Play Console items:
 
 | Data | Leaves the device? |
 |---|---|
-| Vault database | Never. The only way out is a user-initiated `.vault` export, protected by a password. |
-| Photos and OCR text | Never |
+| Account: ID, email, name if shared, provider | To Firebase Authentication |
+| Vault items | Only sealed on the phone (each under its own key, locked by the vault key), to Firestore, with a version, a change time and a deleted flag. Also a user-initiated `.vault` export, protected by a password. |
+| Photos | Only sealed on the phone, to Cloud Storage for Firebase |
+| Vault key | Only sealed under the recovery key, to Firestore; also to iCloud Keychain (iPhone) or Block Store (Android), in the user's own account |
+| Device approval request | To Firestore: a public key, "An iPhone"/"An Android phone", a time; deleted after use |
+| OCR text | Never, except as part of a sealed item |
 | Your name and reminder times | Never. Stored in the Keychain or Keystore. |
 | Usage data: screens, taps, goals, which features are on, rough counts | To Google Analytics, unless the person says no or switches it off |
 | Notifications | Local scheduler only. They show titles, never field values. |

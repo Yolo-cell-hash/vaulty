@@ -1,0 +1,173 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../services/account_service.dart';
+import '../services/analytics.dart';
+import '../services/reachability.dart';
+import '../state/account_state.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import '../widgets/glyphs.dart';
+import '../widgets/mascot.dart';
+import '../widgets/read_only.dart';
+import '../widgets/sign_in_choices.dart';
+import 'home_shell.dart';
+import 'onboarding/onboarding_widgets.dart';
+
+/// For someone who set Vaulty up before accounts, or whose sign-in ended:
+/// everyone signs in now. Their items stay on this phone and go up to the
+/// account, encrypted, once they do.
+///
+/// Never a dead end: offline, or when sign-in fails, they can open the vault
+/// read-only until it works.
+class SignInGateScreen extends ConsumerStatefulWidget {
+  const SignInGateScreen({super.key});
+
+  @override
+  ConsumerState<SignInGateScreen> createState() => _SignInGateScreenState();
+}
+
+class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
+  late final AppLifecycleListener _lifecycle;
+  SignInMethod? _busy;
+  bool _offline = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Analytics.show(AppScreen.signInGate);
+    _lifecycle = AppLifecycleListener(onResume: _checkConnection);
+    _checkConnection();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkConnection() async {
+    final online = await Reachability.check();
+    if (mounted) setState(() => _offline = !online);
+  }
+
+  Future<void> _signIn(SignInMethod method) async {
+    setState(() => _busy = method);
+    final outcome = await signInWith(context, ref, method);
+    // Once signed in, the app swaps this screen for the vault.
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      if (outcome == SignInOutcome.offline) _offline = true;
+      if (outcome == SignInOutcome.failed) _failed = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vc;
+    final sides = context.pageInsets + const EdgeInsets.symmetric(horizontal: Space.page);
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: Space.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: sides,
+                  children: [
+                    const Align(alignment: Alignment.centerLeft, child: Wordmark()),
+                    const SizedBox(height: 28),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Mascot(size: 96, prop: MascotProp.key),
+                    ),
+                    const SizedBox(height: 18),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Sign in to keep\nyour vault '),
+                          TextSpan(text: 'safe.', style: context.type.accent),
+                        ],
+                      ),
+                      style: context.type.headline.copyWith(fontSize: 34),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Vaulty now keeps an encrypted copy of your vault in your account, so losing this phone '
+                      'doesn’t mean losing it. Everything already here stays, and goes up once you sign in.',
+                      style: context.type.bodySoft,
+                    ),
+                    const SizedBox(height: 22),
+                    const FeatureLine(glyph: G.lock, text: 'Encrypted on this phone first, so we can’t read it'),
+                    const FeatureLine(glyph: G.phone, text: 'Use it on more than one phone'),
+                    const FeatureLine(glyph: G.key, text: 'Get it back if you lose your phone'),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: sides,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_offline) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(color: c.warnSoft, borderRadius: BorderRadius.circular(14)),
+                        child: Row(
+                          children: [
+                            VIcon(G.warning, size: 18, color: c.ink),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Connect to the internet to sign in.',
+                                style: context.type.caption.copyWith(color: c.ink, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    SignInChoices(busy: _busy, onPick: _signIn),
+                    if (_offline || _failed) ...[
+                      const SizedBox(height: 4),
+                      VButton(
+                        label: 'Open my vault read-only',
+                        kind: ButtonStyleKind.ghost,
+                        height: 44,
+                        onPressed: _busy != null ? null : () => ref.read(readOnlyProvider.notifier).set(true),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    const AccountPromise(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The vault for someone who must sign in and can't yet: everything to look
+/// at, nothing to change, and a banner saying why.
+class ReadOnlyHome extends StatelessWidget {
+  const ReadOnlyHome({super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const ReadOnlyBanner(),
+      Expanded(
+        child: MediaQuery.removePadding(context: context, removeTop: true, child: const HomeShell()),
+      ),
+    ],
+  );
+}

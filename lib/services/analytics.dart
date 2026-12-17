@@ -34,6 +34,7 @@ enum AppScreen {
   update,
   account,
   signIn,
+  signInGate,
   emailSignIn,
   recoveryKey,
   enterRecoveryKey,
@@ -50,7 +51,9 @@ enum AppScreen {
   onboardingName,
   onboardingLock,
   onboardingNotifications,
+  onboardingAccount,
   onboardingPersonalizing,
+  onboardingSignIn,
 }
 
 /// Where a new item came from.

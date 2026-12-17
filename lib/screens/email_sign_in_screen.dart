@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/account_service.dart';
 import '../services/email_auth.dart';
+import '../services/vault_keys.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
@@ -352,7 +353,11 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
   ];
 
   List<Widget> _forgotForm(BuildContext context) => [
-    Text('Enter your account’s email and we’ll send a link to choose a new password.', style: context.type.bodySoft),
+    Text(
+      'Enter your account’s email and we’ll send a link to choose a new password. It resets your sign-in only: '
+      'your vault is locked with its own key, which a password never opens.',
+      style: context.type.bodySoft,
+    ),
     const SizedBox(height: 24),
     ..._messages(context),
     _emailField(action: TextInputAction.done, submit: _sendReset),
@@ -366,8 +371,8 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
     ),
     const SizedBox(height: 20),
     Text(
-      'A new password gets you back into your account. To open your vault on a new phone you still need another '
-      'phone to approve it, or your recovery key.',
+      'Once you’re signed in, your vault reopens from your ${VaultKeyStore.keychainCopyName}, another phone that '
+      'has it, or your recovery key. Without any of them it can’t be opened, by you or by us.',
       style: context.type.caption,
     ),
   ];

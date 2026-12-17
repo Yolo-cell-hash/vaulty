@@ -10,6 +10,7 @@ import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
@@ -30,6 +31,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   late String _tagId = widget.tagId;
 
   Future<void> _rename(Tag tag) async {
+    if (blockedWhileReadOnly(context)) return;
     final name = context.isCupertino
         ? await showTextAlert(
             context,
@@ -55,6 +57,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   }
 
   Future<void> _delete(Tag tag) async {
+    if (blockedWhileReadOnly(context)) return;
     final ok = await confirmDialog(
       context,
       title: 'Remove ${tag.label}?',

@@ -49,14 +49,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Sign out?',
-      message: 'Everything stays on this phone. Sign in again any time.',
+      message:
+          'Your vault stays in your account and comes back when you sign in again. '
+          'Signing out erases it from this phone.',
       confirm: 'Sign out',
     );
     if (!ok || !mounted) return;
-    await _run(() async {
-      await ref.read(accountProvider.notifier).signOut();
-      return true;
-    }, 'Signed out');
+    await _run(
+      () => ref.read(accountProvider.notifier).signOut(eraseUnsynced: _eraseUnsynced),
+      'Signed out. Your vault is erased from this phone',
+    );
+  }
+
+  /// Asked when the last sync before signing out left changes behind.
+  Future<bool> _eraseUnsynced(int unsynced) async {
+    if (!mounted) return false;
+    return confirmDialog(
+      context,
+      title: switch (unsynced) {
+        0 => 'Couldn’t check your sync',
+        1 => '1 change hasn’t synced',
+        _ => '$unsynced changes haven’t synced',
+      },
+      message:
+          'Signing out erases this phone’s vault, so anything not in your account yet is lost. '
+          'Connect to the internet and sync first, or sign out anyway.',
+      confirm: 'Sign out anyway',
+      destructive: true,
+    );
   }
 
   Future<void> _newRecoveryKey() async {
@@ -134,8 +154,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       context,
       title: 'Delete your account?',
       message:
-          'This deletes your Vaulty account and its encrypted backup. Items on this phone stay. '
-          'You’ll confirm with $confirmWith first.',
+          'This deletes your Vaulty account and its encrypted backup. Items on this phone stay, '
+          'and go up to the next account you sign in with. You’ll confirm with $confirmWith first.',
       confirm: 'Delete',
       destructive: true,
     );
@@ -263,8 +283,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 ),
               ],
             ),
-          ] else
-            Text('Not signed in.', style: context.type.bodySoft),
+          ],
         ],
       ),
     );

@@ -1,0 +1,553 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vaulty/app.dart';
+import 'package:vaulty/data/vault_database.dart';
+import 'package:vaulty/data/vault_owner.dart';
+import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/home_shell.dart';
+import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
+import 'package:vaulty/screens/onboarding/personalizing_step.dart';
+import 'package:vaulty/screens/sign_in_gate_screen.dart';
+import 'package:vaulty/services/account_service.dart';
+import 'package:vaulty/services/attachment_store.dart';
+import 'package:vaulty/services/auth_service.dart';
+import 'package:vaulty/services/item_sync.dart';
+import 'package:vaulty/services/photo_sync.dart';
+import 'package:vaulty/services/reachability.dart';
+import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/services/vault_keys.dart';
+import 'package:vaulty/services/vault_server.dart';
+import 'package:vaulty/services/vault_setup.dart';
+import 'package:vaulty/state/account_state.dart';
+import 'package:vaulty/state/sync_state.dart';
+import 'package:vaulty/state/vault_state.dart';
+import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/read_only.dart';
+import 'package:vaulty/widgets/splash_intro.dart';
+
+/// Everyone signs in: onboarding asks for an account, someone from before
+/// accounts meets the gate (and can open the vault read-only offline),
+/// sign-out erases the phone, and one account's items never go up to another.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+
+  late _Auth auth;
+  late _VaultServer vaults;
+  late Directory files;
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    Future<Database> open() => databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: VaultDatabase.schemaVersion,
+        onConfigure: VaultDatabase.onConfigure,
+        onCreate: VaultDatabase.onCreate,
+        onUpgrade: VaultDatabase.onUpgrade,
+        onOpen: VaultDatabase.onOpen,
+      ),
+    );
+    VaultDatabase.useForTesting(await open(), reopen: open);
+    files = Directory.systemTemp.createTempSync('vaulty_sign_in');
+    AttachmentStore.supportDirectory = () async => files;
+    AttachmentStore.useKeyForTesting(SecretKey(List.filled(32, 7)));
+    auth = _Auth();
+    AccountNotifier.auth = auth;
+    vaults = _VaultServer();
+    VaultSetup.server = vaults;
+    Reachability.check = () async => true;
+    initialSettings = const AppSettings(onboarded: true, name: 'Sam');
+    addTearDown(() async {
+      (await VaultDatabase.instance).close();
+      AccountNotifier.auth = const FirebaseAccountAuth();
+      VaultSetup.server = const FirestoreVaultServer();
+      AttachmentStore.useKeyForTesting(null);
+      files.deleteSync(recursive: true);
+    });
+  });
+
+  /// An account whose vault is already set up, with its key on this phone:
+  /// signing in on this phone opens it straight away.
+  Future<void> existingVault(String uid) async {
+    final key = VaultCrypto.newKey();
+    vaults.boxes[uid] = await VaultCrypto.sealVaultKey(key, RecoveryKey.generate(), uid: uid);
+    await VaultKeyStore.saveDeviceKey(uid, key);
+  }
+
+  Memory item(String id, {List<Attachment> attachments = const []}) => Memory(
+    id: id,
+    title: 'Item $id',
+    createdAt: DateTime.utc(2026, 1, 1),
+    updatedAt: DateTime.utc(2026, 1, 1),
+    attachments: attachments,
+  );
+
+  Future<int> itemsInDb() async =>
+      (await (await VaultDatabase.instance).rawQuery('SELECT COUNT(*) AS n FROM memories')).first['n'] as int;
+
+  test('accounts are on unless a build turns them off', () {
+    expect(AccountService.enabled, isTrue);
+  });
+
+  group('sign-out', () {
+    late ProviderContainer container;
+    late _Sync sync;
+
+    setUp(() async {
+      sync = _Sync();
+      auth.signedIn = const Account(uid: 'u1', method: SignInMethod.google, email: 'sam@example.com');
+      container = ProviderContainer(overrides: [itemSyncProvider.overrideWith(() => sync)]);
+      addTearDown(container.dispose);
+      expect((await container.read(accountProvider.future))?.uid, 'u1');
+      await VaultOwner.claim('u1');
+      final photo = await AttachmentStore.importBytes(Uint8List.fromList([1, 2, 3]));
+      await container.read(vaultProvider.future);
+      await container.read(vaultProvider.notifier).save(item('a', attachments: [photo]));
+      expect(Directory('${files.path}/vault_media').listSync(), isNotEmpty);
+    });
+
+    test('syncs once more, then erases the vault, photos and owner from this phone', () async {
+      expect(await container.read(accountProvider.notifier).signOut(), isTrue);
+
+      expect(sync.nowCalls, 1, reason: 'a last sync before anything is erased');
+      expect(auth.signOuts, 1);
+      expect(container.read(accountProvider).value, isNull);
+      expect(await itemsInDb(), 0);
+      expect(await container.read(vaultProvider.future), isEmpty);
+      final media = Directory('${files.path}/vault_media');
+      expect(!media.existsSync() || media.listSync().isEmpty, isTrue);
+      expect(await VaultOwner.read(), isNull);
+      // Back to onboarding, at sign-in; the phone's own settings stay.
+      final settings = container.read(settingsProvider);
+      expect(settings.onboarded, isFalse);
+      expect(settings.signedOut, isTrue);
+      expect(settings.name, 'Sam');
+    });
+
+    test('asks before erasing changes that haven’t synced, and No keeps everything', () async {
+      sync.unsyncedCount = 2;
+      int? asked;
+      final out = await container
+          .read(accountProvider.notifier)
+          .signOut(
+            eraseUnsynced: (n) async {
+              asked = n;
+              return false;
+            },
+          );
+      expect(out, isFalse);
+      expect(asked, 2);
+      expect(auth.signOuts, 0);
+      expect(container.read(accountProvider).value?.uid, 'u1');
+      expect(await itemsInDb(), 1);
+      expect(container.read(settingsProvider).onboarded, isTrue);
+
+      expect(await container.read(accountProvider.notifier).signOut(eraseUnsynced: (_) async => true), isTrue);
+      expect(await itemsInDb(), 0);
+    });
+
+    test('a failed last sync counts as unsynced', () async {
+      sync.failNext = true;
+      int? asked;
+      await container
+          .read(accountProvider.notifier)
+          .signOut(
+            eraseUnsynced: (n) async {
+              asked = n;
+              return false;
+            },
+          );
+      expect(asked, 0, reason: 'couldn’t be checked');
+      expect(await itemsInDb(), 1);
+    });
+  });
+
+  group('whose vault this is', () {
+    late ProviderContainer container;
+    late _Sync sync;
+
+    setUp(() async {
+      sync = _Sync();
+      container = ProviderContainer(overrides: [itemSyncProvider.overrideWith(() => sync)]);
+      addTearDown(container.dispose);
+      expect(await container.read(accountProvider.future), isNull);
+      await container.read(vaultProvider.future);
+      await container.read(vaultProvider.notifier).save(item('mine'));
+      await existingVault('u2');
+      auth.next = const Account(uid: 'u2', method: SignInMethod.google, email: 'alex@example.com');
+    });
+
+    test('a vault from before accounts goes up to the first account signed in, without asking', () async {
+      expect(await VaultOwner.read(), isNull);
+      final done = await container
+          .read(accountProvider.notifier)
+          .signIn(SignInMethod.google, eraseOther: () async => fail('nothing to ask'));
+      expect(done!.vault, isA<VaultReady>());
+      expect(await VaultOwner.read(), 'u2');
+      expect(await itemsInDb(), 1, reason: 'kept, to upload');
+      expect(sync.nowCalls, 1, reason: 'uploads straight away');
+    });
+
+    test('another account’s items are never taken up: without a yes, the sign-in is undone', () async {
+      await VaultOwner.claim('u1');
+      await expectLater(
+        container.read(accountProvider.notifier).signIn(SignInMethod.google, eraseOther: () async => false),
+        throwsA(isA<OtherAccountsVault>()),
+      );
+      expect(auth.signOuts, 1);
+      expect(container.read(accountProvider).value, isNull);
+      expect(await VaultOwner.read(), 'u1');
+      expect(await itemsInDb(), 1);
+      expect(sync.nowCalls, 0);
+    });
+
+    test('with a yes, this phone’s copy is erased and the new account’s vault opens', () async {
+      await VaultOwner.claim('u1');
+      final done = await container
+          .read(accountProvider.notifier)
+          .signIn(SignInMethod.google, eraseOther: () async => true);
+      expect(done!.account.uid, 'u2');
+      expect(await itemsInDb(), 0);
+      expect(await VaultOwner.read(), 'u2');
+    });
+
+    test('signing back in as the same account asks nothing', () async {
+      await VaultOwner.claim('u2');
+      await container
+          .read(accountProvider.notifier)
+          .signIn(SignInMethod.google, eraseOther: () async => fail('nothing to ask'));
+      expect(await itemsInDb(), 1);
+    });
+  });
+
+  test('counts what hasn’t reached the account: new, edited, deleted and photos not uploaded', () {
+    final t = DateTime.utc(2026, 1, 1);
+    LedgerEntry at(DateTime d) => LedgerEntry(version: 1, updated: d);
+    const photo = Attachment(id: 'p', filePath: 'p.vault', mimeType: 'image/jpeg');
+    const arriving = Attachment(id: 'q', filePath: '', mimeType: 'image/jpeg');
+    final synced = item('synced');
+    final known = {'synced': at(t), 'edited': at(t), 'gone': at(t), 'withPhoto': at(t)};
+    expect(ItemSync.pending(mine: [synced], known: {'synced': at(t)}), 0);
+    final mine = [
+      synced,
+      item('edited').copyWith(updatedAt: t.add(const Duration(seconds: 5))),
+      item('new'),
+      item('withPhoto', attachments: [photo, arriving]),
+    ];
+    // edited, new, gone, and the photo; one still arriving isn't this phone's.
+    expect(ItemSync.pending(mine: mine, known: known), 4);
+    final uploaded = PhotoRecord(
+      id: 'p',
+      itemId: 'withPhoto',
+      key: Uint8List(32),
+      mimeType: 'image/jpeg',
+      size: 3,
+      uploaded: true,
+    );
+    expect(ItemSync.pending(mine: mine, known: known, photos: {'p': uploaded}), 3);
+  });
+
+  group('the sign-in gate', () {
+    late _Sync sync;
+
+    Future<ProviderContainer> pumpApp(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      sync = _Sync();
+      final container = ProviderContainer(
+        overrides: [
+          itemSyncProvider.overrideWith(() => sync),
+          tagsProvider.overrideWith((ref) async => const <Tag>[]),
+          archivedProvider.overrideWith((ref) async => const <Memory>[]),
+          biometricProvider.overrideWith((ref) async => Biometric.faceId),
+          splashDoneProvider.overrideWith(() => _Splash(true)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const RootGate()),
+        ),
+      );
+      await _settle(tester);
+      return container;
+    }
+
+    testWidgets('meets someone onboarded before accounts, who isn’t signed in', (tester) async {
+      await pumpApp(tester);
+      expect(find.byType(SignInGateScreen), findsOneWidget);
+      expect(find.byType(HomeShell), findsNothing);
+      expect(find.text('Continue with email'), findsOneWidget);
+      // Online: signing in is the way in.
+      expect(find.text('Open my vault read-only'), findsNothing);
+      await _finish(tester);
+    });
+
+    testWidgets('isn’t there for someone signed in', (tester) async {
+      auth.signedIn = const Account(uid: 'u1', method: SignInMethod.google);
+      await pumpApp(tester);
+      expect(find.byType(SignInGateScreen), findsNothing);
+      expect(find.byType(HomeShell), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('signing in there uploads the vault already on this phone', (tester) async {
+      final container = await pumpApp(tester);
+      await tester.runAsync(() async {
+        await container.read(vaultProvider.notifier).save(item('mine'));
+        await existingVault('u1');
+      });
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      await tester.tap(find.text('Continue with Google'));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(SignInGateScreen), findsNothing);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(sync.nowCalls, greaterThan(0));
+      expect(await tester.runAsync(VaultOwner.read), 'u1');
+      await _finish(tester);
+    });
+
+    testWidgets('offline, opens the vault read-only, and nothing can change until sign-in', (tester) async {
+      Reachability.check = () async => false;
+      final container = await pumpApp(tester);
+      expect(find.text('Connect to the internet to sign in.'), findsOneWidget);
+      await tester.tap(find.text('Open my vault read-only'));
+      await _settle(tester);
+      expect(find.byType(ReadOnlyHome), findsOneWidget);
+      expect(find.byType(ReadOnlyBanner), findsOneWidget);
+      expect(find.byType(HomeShell), findsOneWidget);
+
+      // The vault itself refuses a change, whatever asks for it.
+      await tester.runAsync(
+        () => expectLater(container.read(vaultProvider.notifier).save(item('new')), throwsA(isA<ReadOnlyVault>())),
+      );
+      // The add button says why instead of opening.
+      await tester.tap(find.bySemanticsLabel('Add a memory'));
+      await tester.pump();
+      expect(find.textContaining('read-only until you sign in'), findsOneWidget);
+
+      // The banner leads back to signing in.
+      await tester.pump(const Duration(seconds: 4));
+      await tester.tap(find.text('Sign in'));
+      await _settle(tester);
+      expect(find.byType(SignInGateScreen), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('a failed sign-in offers the read-only vault too, so nobody is locked out', (tester) async {
+      await pumpApp(tester);
+      auth.failWith = const AccountError('Sign-in didn’t work. Try again in a moment.');
+      await tester.tap(find.text('Continue with Google'));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Open my vault read-only'), findsOneWidget);
+      await _finish(tester);
+    });
+  });
+
+  group('onboarding', () {
+    late _Sync sync;
+
+    Future<ProviderContainer> pumpOnboarding(WidgetTester tester, {bool startAtSignIn = false}) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      initialSettings = const AppSettings();
+      sync = _Sync();
+      final container = ProviderContainer(
+        overrides: [
+          itemSyncProvider.overrideWith(() => sync),
+          biometricProvider.overrideWith((ref) async => Biometric.faceId),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light),
+            home: OnboardingFlow(startAtSignIn: startAtSignIn),
+          ),
+        ),
+      );
+      await _settle(tester);
+      return container;
+    }
+
+    Future<void> signInWithGoogle(WidgetTester tester) async {
+      await tester.tap(find.text('Continue with Google'));
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('"I already have an account" signs in, restores, and skips the questions', (tester) async {
+      await tester.runAsync(() => existingVault('u1'));
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      final container = await pumpOnboarding(tester);
+      await tester.tap(find.text('I already have an account'));
+      await _settle(tester);
+      expect(find.textContaining('Sign in and your vault comes back'), findsOneWidget);
+      await signInWithGoogle(tester);
+
+      final settings = container.read(settingsProvider);
+      expect(settings.onboarded, isTrue);
+      expect(settings.goals, isEmpty, reason: 'never asked');
+      expect(container.read(accountProvider).value?.uid, 'u1');
+      expect(sync.nowCalls, greaterThan(0), reason: 'the vault comes down from the account');
+      await _finish(tester);
+    });
+
+    testWidgets('after a sign-out it opens at sign-in, with a way to start afresh', (tester) async {
+      await pumpOnboarding(tester, startAtSignIn: true);
+      expect(find.textContaining('Sign in and your vault comes back'), findsOneWidget);
+      await tester.tap(find.text('New to Vaulty? Get started'));
+      await _settle(tester);
+      expect(find.text('Sounds good'), findsOneWidget);
+      await _finish(tester);
+    });
+
+    testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
+      await tester.runAsync(() => existingVault('u1'));
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      final container = await pumpOnboarding(tester);
+      Future<void> tap(String text) async {
+        await tester.tap(find.text(text));
+        await _settle(tester);
+      }
+
+      await tap('Get started');
+      await tap('Sounds good');
+      await tap('Remember sizes & specs');
+      await tap('Continue');
+      await tap('Morning, around 9');
+      await tap('About a week before');
+      await tap('Skip');
+      await tap('Maybe later');
+      await tap('Not now');
+      expect(find.textContaining('Your account keeps it if you lose your phone'), findsOneWidget);
+      expect(find.text('Skip'), findsNothing);
+      expect(find.text('Not now'), findsNothing);
+      expect(container.read(settingsProvider).onboarded, isFalse);
+
+      await signInWithGoogle(tester);
+      expect(container.read(accountProvider).value?.uid, 'u1');
+      // On to the personalizing step, which finishes onboarding (it needs the
+      // notification plugin, which tests don't have).
+      await _settle(tester);
+      expect(find.byType(PersonalizingStep), findsOneWidget);
+      await _finish(tester);
+    });
+  });
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 150));
+  }
+}
+
+/// Vo's blink waits on a plain delay; let it lapse once he's gone.
+Future<void> _finish(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 5));
+}
+
+class _Auth implements AccountAuth {
+  Account? signedIn;
+  Account? next;
+  AccountError? failWith;
+  var signOuts = 0;
+
+  @override
+  Future<Account?> current() async => signedIn;
+
+  @override
+  Future<Account?> signIn(SignInMethod method) async {
+    final fail = failWith;
+    if (fail != null) throw fail;
+    return signedIn = next;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    signedIn = null;
+  }
+
+  @override
+  Future<bool> deleteAccount({
+    Future<void> Function(String uid)? beforeDelete,
+    Future<String?> Function()? password,
+  }) async => true;
+}
+
+/// Sync, counted rather than run.
+class _Sync extends ItemSyncNotifier {
+  var nowCalls = 0;
+  var unsyncedCount = 0;
+  var failNext = false;
+
+  @override
+  Future<SyncResult?> now() async {
+    nowCalls++;
+    if (failNext) {
+      failNext = false;
+      state = const SyncStatus(error: 'No connection');
+    }
+    return null;
+  }
+
+  @override
+  void soon() {}
+
+  @override
+  void resumed() {}
+
+  @override
+  Future<int> unsynced(String uid) async => unsyncedCount;
+}
+
+class _Splash extends SplashDone {
+  _Splash(this._done);
+
+  final bool _done;
+
+  @override
+  bool build() => _done;
+}
+
+/// Only what signing in needs of the vault server.
+class _VaultServer implements VaultServer {
+  final boxes = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List?> recoveryBox(String uid) async => boxes[uid];
+
+  @override
+  Future<bool> createVault(String uid, Uint8List recoveryBox) async {
+    if (boxes.containsKey(uid)) return false;
+    boxes[uid] = recoveryBox;
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/account_service.dart';
 import '../../services/analytics.dart';
 import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
@@ -14,18 +15,23 @@ import '../../widgets/adaptive.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glyphs.dart';
 import '../../widgets/mascot.dart';
+import '../../widgets/sign_in_choices.dart';
 import 'onboarding_widgets.dart';
 import 'personalizing_step.dart';
 
 class OnboardingFlow extends ConsumerStatefulWidget {
-  const OnboardingFlow({super.key});
+  const OnboardingFlow({super.key, this.startAtSignIn = false});
+
+  /// Opens at sign-in for someone with an account (after a sign-out), not at
+  /// the welcome.
+  final bool startAtSignIn;
 
   @override
   ConsumerState<OnboardingFlow> createState() => _OnboardingFlowState();
 }
 
 class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
-  int _step = 0;
+  late int _step = widget.startAtSignIn ? _signInStep : 0;
   bool _forward = true;
   final Set<String> _goals = {};
   int? _reminderMinutes;
@@ -33,8 +39,17 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   final _name = TextEditingController();
   bool _lock = false;
 
-  /// Steps that show the progress rule (goals → reminders).
-  static const _firstCounted = 2, _lastCounted = 7;
+  /// The sign-in under way, if any.
+  SignInMethod? _busy;
+
+  /// Steps that show the progress rule (goals → account).
+  static const _firstCounted = 2, _lastCounted = 8;
+
+  /// The required account step, then the personalizing animation.
+  static const _accountStep = 8, _personalizingStep = 9;
+
+  /// "I already have an account": sign in, and skip the questions.
+  static const _signInStep = 10;
 
   static const _goalOptions = [
     (G.clock, Goals.expiries),
@@ -56,7 +71,9 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     AppScreen.onboardingName,
     AppScreen.onboardingLock,
     AppScreen.onboardingNotifications,
+    AppScreen.onboardingAccount,
     AppScreen.onboardingPersonalizing,
+    AppScreen.onboardingSignIn,
   ];
 
   @override
@@ -80,8 +97,35 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     Analytics.show(_screens[step]);
   }
 
-  void _next() => _go(_step + 1);
-  void _back() => _go(_step - 1);
+  void _next() {
+    // A build without accounts goes straight from the questions to the end.
+    if (_step + 1 == _accountStep && !AccountService.enabled) return _go(_personalizingStep);
+    _go(_step + 1);
+  }
+
+  void _back() => _go(_step == _signInStep ? 0 : _step - 1);
+
+  Future<void> _signIn(SignInMethod method, {required bool returning}) async {
+    setState(() => _busy = method);
+    final outcome = await signInWith(context, ref, method);
+    if (!mounted) return;
+    setState(() => _busy = null);
+    if (outcome != SignInOutcome.signedIn) return;
+    if (returning) {
+      await _finishReturning();
+    } else {
+      _go(_personalizingStep);
+    }
+  }
+
+  /// Back in an account that already has a vault: it restores from there,
+  /// and the questions are skipped. This phone's own settings stay as they are.
+  Future<void> _finishReturning() async {
+    await ref
+        .read(settingsProvider.notifier)
+        .change((s) => s.copyWith(onboarded: true, signedOut: false).withStreakTick(DateTime.now()));
+    ref.read(unlockedProvider.notifier).set(true);
+  }
 
   Future<void> _finish() async {
     await ref
@@ -100,6 +144,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
                 lockEnabled: _lock,
                 reminderMinutes: _reminderMinutes,
                 reminderOffsets: _leadOffsets,
+                signedOut: false,
               )
               .withStreakTick(DateTime.now()),
         );
@@ -109,9 +154,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _step == 0,
+      canPop: _step == 0 || (_step == _signInStep && widget.startAtSignIn),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step > 0 && _step < 8) _back();
+        if (didPop || _busy != null) return;
+        if ((_step > 0 && _step < _personalizingStep) || _step == _signInStep) _back();
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -161,6 +207,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     5 => _nameStep(),
     6 => _lockStep(),
     7 => _notifyStep(),
+    _accountStep => _accountStepView(),
+    _signInStep => _signInStepView(),
     _ => PersonalizingStep(onDone: _finish),
   };
 
@@ -203,50 +251,65 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   // ---------------------------------------------------------------- steps --
 
   Widget _welcome() {
+    // Spaced out to fill the screen, and scrolls on one too short for it.
     return SafeArea(
-      child: Padding(
-        padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 16, Space.page, Space.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Wordmark(),
-            const Spacer(),
-            const Mascot(size: 150, wave: true),
-            const SizedBox(height: 22),
-            Text.rich(
-              TextSpan(
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 16, Space.page, Space.l),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight - 16 - Space.l),
+            child: IntrinsicHeight(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const TextSpan(text: 'Your second brain,\n'),
-                  TextSpan(text: 'locked tight.', style: context.type.accent),
+                  const Wordmark(),
+                  const Spacer(),
+                  const Mascot(size: 150, wave: true),
+                  const SizedBox(height: 22),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'Your second brain,\n'),
+                        TextSpan(text: 'locked tight.', style: context.type.accent),
+                      ],
+                    ),
+                    style: context.type.display.copyWith(fontSize: 44),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Sizes, codes, renewals and birthdays. Locked on your phone, remembered on time.',
+                    style: context.type.bodySoft,
+                  ),
+                  const SizedBox(height: 26),
+                  const FeatureLine(glyph: G.shield, text: 'Encrypted on this phone, so only you can read it'),
+                  const FeatureLine(glyph: G.sparkle, text: 'Understands plain English'),
+                  const FeatureLine(glyph: G.bell, text: 'Reminds you before things lapse'),
+                  const Spacer(),
+                  VButton(label: 'Get started', icon: G.arrowRight, onPressed: _next),
+                  if (AccountService.enabled) ...[
+                    const SizedBox(height: 4),
+                    VButton(
+                      label: 'I already have an account',
+                      kind: ButtonStyleKind.ghost,
+                      height: 44,
+                      onPressed: () => _go(_signInStep),
+                    ),
+                  ],
+                  // Where people are asked first, the home screen asks (see usage_sheet.dart).
+                  if (ref.watch(usageAllowedProvider) ?? false) ...[
+                    const SizedBox(height: 6),
+                    Center(
+                      child: Text(
+                        'Vaulty counts screens and taps to get better, never what you save. You can turn that off under You.',
+                        style: context.type.caption.copyWith(color: context.vc.inkFaint),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
                 ],
               ),
-              style: context.type.display.copyWith(fontSize: 44),
             ),
-            const SizedBox(height: 14),
-            Text(
-              'Sizes, codes, renewals and birthdays. Kept on your phone, remembered on time.',
-              style: context.type.bodySoft,
-            ),
-            const SizedBox(height: 26),
-            const FeatureLine(glyph: G.shield, text: 'Encrypted on this phone'),
-            const FeatureLine(glyph: G.sparkle, text: 'Understands plain English'),
-            const FeatureLine(glyph: G.bell, text: 'Reminds you before things lapse'),
-            const Spacer(),
-            VButton(label: 'Get started', icon: G.arrowRight, onPressed: _next),
-            const SizedBox(height: 10),
-            Center(child: Text('No account. No sign-up.', style: context.type.caption)),
-            // Where people are asked first, the home screen asks (see usage_sheet.dart).
-            if (ref.watch(usageAllowedProvider) ?? false) ...[
-              const SizedBox(height: 6),
-              Center(
-                child: Text(
-                  'Vaulty counts screens and taps to get better, never what you save. You can turn that off under You.',
-                  style: context.type.caption.copyWith(color: context.vc.inkFaint),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -338,7 +401,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       body: [
         Text('What should we call you?', style: context.type.headline),
         const SizedBox(height: 8),
-        Text('It stays on this phone, like everything else.', style: context.type.bodySoft),
+        Text('It stays on this phone.', style: context.type.bodySoft),
         const SizedBox(height: 28),
         TextField(
           controller: _name,
@@ -438,6 +501,82 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         ),
         const SizedBox(height: 8),
         VButton(label: 'Not now', kind: ButtonStyleKind.ghost, height: 44, onPressed: _next),
+      ],
+    );
+  }
+
+  /// Required: the account holds the encrypted copy of the vault.
+  Widget _accountStepView() {
+    return _frame(
+      body: [
+        const Mascot(size: 96, prop: MascotProp.key),
+        const SizedBox(height: 16),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'Keep it safe in\nyour '),
+              TextSpan(text: 'account.', style: context.type.accent),
+            ],
+          ),
+          style: context.type.headline.copyWith(fontSize: 34),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Your vault is encrypted on this phone before it’s backed up, so only you can open it. '
+          'Your account keeps it if you lose your phone, and lets you use it on more than one.',
+          style: context.type.bodySoft,
+        ),
+      ],
+      actions: [
+        SignInChoices(busy: _busy, onPick: (m) => _signIn(m, returning: false)),
+        const SizedBox(height: 10),
+        const AccountPromise(),
+      ],
+    );
+  }
+
+  /// "I already have an account": straight to sign-in, then the vault.
+  Widget _signInStepView() {
+    return _frame(
+      progress: false,
+      body: [
+        if (!widget.startAtSignIn)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: VIconButton(G.chevronLeft, label: 'Back', onTap: _busy == null ? _back : null),
+          )
+        else
+          const Wordmark(),
+        const SizedBox(height: 22),
+        const Mascot(size: 96, wave: true),
+        const SizedBox(height: 16),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'Welcome '),
+              TextSpan(text: 'back.', style: context.type.accent),
+            ],
+          ),
+          style: context.type.headline.copyWith(fontSize: 34),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Sign in and your vault comes back to this phone. It opens with your keychain, another phone, '
+          'or your recovery key.',
+          style: context.type.bodySoft,
+        ),
+      ],
+      actions: [
+        SignInChoices(busy: _busy, onPick: (m) => _signIn(m, returning: true)),
+        if (widget.startAtSignIn) ...[
+          const SizedBox(height: 4),
+          VButton(
+            label: 'New to Vaulty? Get started',
+            kind: ButtonStyleKind.ghost,
+            height: 44,
+            onPressed: _busy == null ? () => _go(1) : null,
+          ),
+        ],
       ],
     );
   }

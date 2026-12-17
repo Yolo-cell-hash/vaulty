@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
-import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
@@ -19,11 +18,11 @@ import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/reminder_sheet.dart';
-import '../widgets/sign_in_sheet.dart';
 import '../widgets/update_prompt.dart';
 import 'account_screen.dart';
 import 'backup_screen.dart';
@@ -78,24 +77,18 @@ class MeScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 28),
-        if (AccountService.enabled) ...[
+        // Signed out, the app shows sign-in instead; read-only, the banner
+        // above leads there.
+        if (account != null) ...[
           ListGroup(
             header: 'Account',
             children: [
-              if (account == null)
-                ListRow(
-                  title: 'Sign in',
-                  subtitle: 'Back up and use Vaulty on more devices',
-                  glyph: G.profile,
-                  onTap: () => showSignIn(context),
-                )
-              else
-                ListRow(
-                  title: account.display,
-                  subtitle: 'Signed in with ${account.method.label}',
-                  glyph: G.profile,
-                  onTap: () => push(AppScreen.account, const AccountScreen()),
-                ),
+              ListRow(
+                title: account.display,
+                subtitle: 'Signed in with ${account.method.label}',
+                glyph: G.profile,
+                onTap: () => push(AppScreen.account, const AccountScreen()),
+              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -413,6 +406,7 @@ class MeScreen extends ConsumerWidget {
   }
 
   Future<void> _nuke(BuildContext context, WidgetRef ref) async {
+    if (blockedWhileReadOnly(context)) return;
     final ok = await confirmDialog(
       context,
       title: 'Erase everything?',

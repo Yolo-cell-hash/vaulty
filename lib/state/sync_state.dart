@@ -26,10 +26,10 @@ final itemSyncProvider = NotifierProvider<ItemSyncNotifier, SyncStatus>(ItemSync
 /// key arrives, a moment after each change, when another phone changes an
 /// item (the change feed), when the connection comes back, and when asked.
 /// Each pass sends new photos first, then the items, then fetches photos other
-/// phones added and clears photos nobody names any more. Off unless the build
-/// turns accounts on (the same switch, `ACCOUNTS`), and off for anyone who
-/// isn't signed in or whose phone doesn't hold the vault key yet. Only while
-/// the app is in the foreground.
+/// phones added and clears photos nobody names any more. Off in a build
+/// without accounts (the `ACCOUNTS` switch), and off for anyone who isn't
+/// signed in or whose phone doesn't hold the vault key yet. Only while the app
+/// is in the foreground.
 class ItemSyncNotifier extends Notifier<SyncStatus> {
   /// Where sealed items go. Tests swap in a fake.
   static ItemServer server = const FirestoreItemServer();
@@ -107,6 +107,13 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
   /// Syncs now. Null when there's nothing to sync with: accounts off, signed
   /// out, or no vault key on this phone yet.
   Future<SyncResult?> now() async => _forAccount()?.now();
+
+  /// How many changes on this phone haven't reached [uid]'s account yet.
+  Future<int> unsynced(String uid) async => ItemSync.pending(
+    mine: await ref.read(vaultProvider.notifier).syncSnapshot(),
+    known: await const DbSyncLedger().entries(uid),
+    photos: await photoLedger.entries(uid),
+  );
 
   /// The app is back in the foreground: catch up, and listen again.
   void resumed() {

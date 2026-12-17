@@ -6,6 +6,7 @@ import '../models/memory.dart';
 import '../services/calendar_service.dart';
 import '../services/review_service.dart';
 import '../state/calendar_state.dart';
+import '../state/account_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/calendar_events.dart';
@@ -177,6 +178,8 @@ class _SwipeToArchive extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Nothing to swipe while the vault is read-only.
+    if (ref.watch(readOnlyProvider)) return child;
     final c = context.vc;
     final renewable = !memory.isRecurring;
     if (context.isCupertino) {

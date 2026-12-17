@@ -38,11 +38,40 @@ class Account {
 
 /// A sign-in step that failed for a reason worth telling the person.
 class AccountError implements Exception {
-  const AccountError(this.message);
+  const AccountError(this.message, {this.offline = false});
   final String message;
+
+  /// It failed for want of a connection.
+  final bool offline;
 
   @override
   String toString() => message;
+}
+
+/// What the account state asks of sign-in. Tests swap in a fake.
+abstract interface class AccountAuth {
+  Future<Account?> current();
+  Future<Account?> signIn(SignInMethod method);
+  Future<void> signOut();
+  Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete, Future<String?> Function()? password});
+}
+
+/// [AccountService], through Firebase.
+class FirebaseAccountAuth implements AccountAuth {
+  const FirebaseAccountAuth();
+
+  @override
+  Future<Account?> current() => AccountService.current();
+
+  @override
+  Future<Account?> signIn(SignInMethod method) => AccountService.signIn(method);
+
+  @override
+  Future<void> signOut() => AccountService.signOut();
+
+  @override
+  Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete, Future<String?> Function()? password}) =>
+      AccountService.deleteAccount(beforeDelete: beforeDelete, password: password);
 }
 
 /// Sign-in with Apple, Google, or email and password, through Firebase
@@ -50,11 +79,16 @@ class AccountError implements Exception {
 /// the email is verified, [signIn] with [SignInMethod.email] records it.
 ///
 /// Firebase starts only once someone signs in, or at launch for someone who
-/// already has, so people without an account never touch it.
+/// already has.
 abstract final class AccountService {
-  /// Accounts stay hidden until backup and sync ship with them. Turn them on
-  /// in a build with `--dart-define=ACCOUNTS=true`.
-  static const enabled = bool.fromEnvironment('ACCOUNTS');
+  /// Everyone signs in: the account holds the encrypted copy of the vault.
+  /// A build can still leave accounts out with `--dart-define=ACCOUNTS=false`,
+  /// and tests that don't touch accounts turn them off with [enabledForTesting].
+  static bool get enabled => _enabled;
+  static bool _enabled = const bool.fromEnvironment('ACCOUNTS', defaultValue: true);
+
+  @visibleForTesting
+  static set enabledForTesting(bool on) => _enabled = on;
 
   /// The web OAuth client of the Firebase project, which Google sign-in on
   /// Android needs for an ID token. Not secret. Copied from
@@ -122,7 +156,7 @@ abstract final class AccountService {
     } on FirebaseAuthException catch (e) {
       if (_cancelled(e)) return null;
       debugPrint('sign-in failed: ${e.code} ${e.message}');
-      throw AccountError(_explain(e));
+      throw AccountError(_explain(e), offline: e.code == 'network-request-failed');
     }
   }
 
