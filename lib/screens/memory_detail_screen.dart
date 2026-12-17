@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/conflict_banner.dart';
 import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
+import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
 import '../widgets/nav_bar.dart';
@@ -35,7 +34,12 @@ class MemoryDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
+  /// A secret's details, shown after Face ID / fingerprint.
   bool _revealed = false;
+
+  /// Everyday details shown while the home screen's eye is closed. No unlock
+  /// needed: the eye hides values from onlookers, it doesn't lock them.
+  bool _peek = false;
 
   Memory? _find() {
     final live = ref.watch(memoryByIdProvider(widget.memoryId));
@@ -52,6 +56,16 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
       Analytics.track(UsageEvent.secretRevealed());
     }
   }
+
+  Future<void> _show(Memory m) async {
+    if (m.isSensitive) return _reveal();
+    setState(() => _peek = true);
+  }
+
+  void _hide() => setState(() {
+    _revealed = false;
+    _peek = false;
+  });
 
   void _copy(String value) {
     Clipboard.setData(ClipboardData(text: value));
@@ -128,9 +142,19 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
         ),
       );
     }
-    final hidden = m.isSensitive && !_revealed;
-    // One reveal button is enough: put it on the first blurred section.
+    final hideAll = ref.watch(settingsProvider.select((s) => s.hideValues));
+    final hidden = m.isSensitive ? !_revealed : hideAll && !_peek;
+    // Secrets, and everything while the home eye is closed, can be hidden.
+    final hideable = m.isSensitive || hideAll;
+    // One eye is enough: put it on the first section that can hide.
     final firstSecret = m.metadata.isNotEmpty ? 0 : (m.attachments.isNotEmpty ? 1 : 2);
+    Widget header(String title, int section) => Row(
+      children: [
+        Expanded(child: Eyebrow(title)),
+        if (hideable && section == firstSecret)
+          EyeToggle(hidden: hidden, size: 40, label: hidden ? 'Show' : 'Hide', onTap: hidden ? () => _show(m) : _hide),
+      ],
+    );
 
     return Scaffold(
       appBar: vAppBar(
@@ -198,59 +222,68 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
           ],
           if (m.metadata.isNotEmpty) ...[
             const SizedBox(height: 28),
-            const Eyebrow('Details'),
+            header('Details', 0),
             const SizedBox(height: 10),
-            _Secret(
-              hidden: hidden,
-              onReveal: _reveal,
-              showButton: firstSecret == 0,
-              child: VCard(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    for (var i = 0; i < m.metadata.length; i++) ...[
-                      if (i > 0) const Hairline(indent: 18),
-                      _DetailRow(entry: m.metadata[i], onCopy: hidden ? null : () => _copy(m.metadata[i].value)),
-                    ],
+            VCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (var i = 0; i < m.metadata.length; i++) ...[
+                    if (i > 0) const Hairline(indent: 18),
+                    _DetailRow(
+                      entry: m.metadata[i],
+                      hidden: hidden,
+                      onReveal: () => _show(m),
+                      onCopy: hidden ? null : () => _copy(m.metadata[i].value),
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ],
           if (m.attachments.isNotEmpty) ...[
             const SizedBox(height: 28),
-            const Eyebrow('Photos'),
+            header('Photos', 1),
             const SizedBox(height: 10),
-            _Secret(
-              hidden: hidden,
-              onReveal: _reveal,
-              showButton: firstSecret == 1,
-              child: SizedBox(
-                height: 140,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: m.attachments.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, i) => GestureDetector(
-                    onTap: hidden ? null : () => openImageViewer(context, m.attachments[i]),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.m),
-                      child: SizedBox(width: 140, child: EncryptedImage(attachment: m.attachments[i])),
-                    ),
-                  ),
-                ),
+            SizedBox(
+              height: 140,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                itemCount: m.attachments.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, i) => hidden
+                    // A covered tile, never a blurred photo: nothing of it is drawn.
+                    ? Pressable(
+                        onTap: () => _show(m),
+                        semanticLabel: 'Hidden photo. Show',
+                        child: Container(
+                          width: 140,
+                          decoration: glassDecoration(context, radius: Radii.m, shadow: false),
+                          alignment: Alignment.center,
+                          child: VIcon(G.eyeOff, size: 26, color: c.inkFaint),
+                        ),
+                      )
+                    : GestureDetector(
+                        onTap: () => openImageViewer(context, m.attachments[i]),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(Radii.m),
+                          child: SizedBox(width: 140, child: EncryptedImage(attachment: m.attachments[i])),
+                        ),
+                      ),
               ),
             ),
           ],
           if (m.rawContent.isNotEmpty) ...[
             const SizedBox(height: 28),
-            const Eyebrow('Notes'),
+            header('Notes', 2),
             const SizedBox(height: 10),
-            _Secret(
-              hidden: hidden,
-              onReveal: _reveal,
-              showButton: firstSecret == 2,
-              child: VCard(child: SelectableText(m.rawContent, style: context.type.body)),
+            VCard(
+              onTap: hidden ? () => _show(m) : null,
+              semanticLabel: hidden ? 'Hidden notes. Show' : null,
+              child: hidden
+                  ? MaskedValue(value: m.rawContent, hidden: true, style: context.type.body)
+                  : SelectableText(m.rawContent, style: context.type.body),
             ),
           ],
           if (m.hasExpiry && !m.isArchived) ...[
@@ -305,88 +338,126 @@ class _Countdown extends StatelessWidget {
     final c = context.vc;
     final days = memory.daysLeft!;
     final u = memory.urgency!;
-    final color = u == Urgency.chill ? c.ink : u.color(c);
+    final color = u == Urgency.chill ? c.acid : u.color(c);
     final span = memory.recurrence == Recurrence.monthly ? 31 : 365;
     final progress = days < 0 ? 1.0 : (1 - days / span).clamp(0.02, 1.0);
     final next = memory.nextDate!;
-    return VCard(
+    const fg = Colors.white;
+    const fgSoft = Color(0xD1FFFFFF);
+    // On the hero glass the status colours need their lighter, dark-mode cut.
+    final onHero = switch (u) {
+      Urgency.expired || Urgency.urgent => kHeroAlert,
+      Urgency.soon => kHeroSoon,
+      Urgency.chill => color,
+    };
+    return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('${days.abs()}', style: context.type.numeral(72, color)),
-              const SizedBox(width: 10),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  days < 0 ? 'days overdue' : memory.countdownUnit,
-                  style: context.type.item.copyWith(color: c.inkSoft, fontWeight: FontWeight.w500),
+      decoration: heroDecoration(context, radius: 32),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(color: fg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('${days.abs()}', style: context.type.numeral(96, onHero)),
+                const SizedBox(width: 10),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    days < 0 ? 'days overdue' : memory.countdownUnit,
+                    style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
+                  ),
                 ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: VIcon(memory.dateGlyph, size: 22, color: onHero),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 6,
+                backgroundColor: Colors.white.withValues(alpha: .16),
+                color: onHero,
               ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: VIcon(memory.dateGlyph, size: 22, color: color),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              [
+                if (memory.isRecurring && !memory.isOccasion)
+                  'Renews'
+                else if (!memory.isRecurring)
+                  (days < 0 ? 'Expired' : 'Expires'),
+                DateFormat('EEEE, d MMMM yyyy').format(next),
+              ].join(' '),
+              style: context.type.body.copyWith(color: fg),
+            ),
+            if (memory.isRecurring) ...[
+              const SizedBox(height: 2),
+              Text(
+                ['Repeats ${memory.recurrence.label.toLowerCase()}', ?memory.milestone].join('  ·  '),
+                style: context.type.caption.copyWith(color: fgSoft),
               ),
             ],
-          ),
-          const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(value: progress, minHeight: 3, backgroundColor: c.sunken, color: color),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            [
-              if (memory.isRecurring && !memory.isOccasion)
-                'Renews'
-              else if (!memory.isRecurring)
-                (days < 0 ? 'Expired' : 'Expires'),
-              DateFormat('EEEE, d MMMM yyyy').format(next),
-            ].join(' '),
-            style: context.type.body,
-          ),
-          if (memory.isRecurring) ...[
-            const SizedBox(height: 2),
-            Text(
-              ['Repeats ${memory.recurrence.label.toLowerCase()}', ?memory.milestone].join('  ·  '),
-              style: context.type.caption,
-            ),
+            if (onRenew != null) ...[
+              const SizedBox(height: 18),
+              // Light pill on the dark hero glass, in both themes.
+              Pressable(
+                onTap: onRenew,
+                semanticLabel: 'Renewed it',
+                child: Container(
+                  height: 50,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: days <= 60 ? Colors.white : Colors.white.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: Colors.white.withValues(alpha: .4)),
+                  ),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      VIcon(G.repeat, size: 19, color: days <= 60 ? const Color(0xFF1F8A5B) : fg),
+                      const SizedBox(width: 9),
+                      Text(
+                        'Renewed it',
+                        style: context.type.button.copyWith(color: days <= 60 ? const Color(0xFF151419) : fg),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
-          if (onRenew != null) ...[
-            const SizedBox(height: 16),
-            VButton(
-              label: 'Renewed it',
-              icon: G.repeat,
-              height: 46,
-              // Loud when it matters (lapsed or soon), quiet otherwise.
-              kind: days <= 60 ? ButtonStyleKind.ink : ButtonStyleKind.outline,
-              onPressed: onRenew,
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.entry, required this.onCopy});
+  const _DetailRow({required this.entry, required this.hidden, required this.onReveal, required this.onCopy});
 
   final MetaEntry entry;
+  final bool hidden;
+  final VoidCallback onReveal;
   final VoidCallback? onCopy;
 
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    final value = entry.value.isEmpty ? '—' : entry.value;
     return Pressable(
-      onTap: onCopy,
+      onTap: hidden ? onReveal : onCopy,
       scale: .99,
       highlight: true,
-      semanticLabel: '${entry.key}, ${entry.value}. Tap to copy',
+      semanticLabel: hidden ? '${entry.key}, hidden. Tap to show' : '${entry.key}, ${entry.value}. Tap to copy',
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
         child: Row(
@@ -397,58 +468,14 @@ class _DetailRow extends StatelessWidget {
                 children: [
                   Text(entry.key, style: context.type.caption),
                   const SizedBox(height: 4),
-                  Text(entry.value.isEmpty ? '—' : entry.value, style: context.type.mono(19)),
+                  MaskedValue(value: value, hidden: hidden, style: context.type.mono(19)),
                 ],
               ),
             ),
-            if (onCopy != null) VIcon(G.copy, size: 18, color: c.inkFaint),
+            if (!hidden && onCopy != null) VIcon(G.copy, size: 18, color: c.inkFaint),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Blurs its child until the user passes biometric auth.
-class _Secret extends StatelessWidget {
-  const _Secret({required this.hidden, required this.onReveal, required this.child, this.showButton = true});
-
-  final bool hidden;
-  final VoidCallback onReveal;
-  final Widget child;
-  final bool showButton;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!hidden) return child;
-    final c = context.vc;
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        ExcludeSemantics(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-            child: IgnorePointer(child: child),
-          ),
-        ),
-        if (showButton)
-          Pressable(
-            onTap: onReveal,
-            semanticLabel: 'Reveal hidden details',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(999)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  VIcon(G.eye, size: 17, color: c.onInk),
-                  const SizedBox(width: 8),
-                  Text('Reveal', style: context.type.button.copyWith(color: c.onInk, fontSize: 14)),
-                ],
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

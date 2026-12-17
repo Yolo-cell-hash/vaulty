@@ -108,14 +108,13 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.vc;
     return PopScope(
       canPop: _step == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _step > 0 && _step < 8) _back();
       },
       child: Scaffold(
-        backgroundColor: c.bg,
+        backgroundColor: Colors.transparent,
         body: AnimatedSwitcher(
           duration: const Duration(milliseconds: 380),
           switchInCurve: Curves.easeOutCubic,

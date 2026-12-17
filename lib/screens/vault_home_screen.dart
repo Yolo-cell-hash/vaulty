@@ -12,6 +12,7 @@ import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/flow_sheet.dart';
+import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
@@ -201,21 +202,32 @@ class _Header extends ConsumerWidget {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.page, 8, 12, 0),
+        padding: const EdgeInsets.fromLTRB(Space.page, 8, Space.page, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Wordmark(size: 24),
+                if (settings.streak > 1) _Streak(days: settings.streak) else const Wordmark(size: 26),
                 const Spacer(),
-                VIconButton(G.search, onTap: onSearch, label: 'Search'),
-                if (settings.streak > 1) ...[_Streak(days: settings.streak), const SizedBox(width: 4)],
+                // Like Hide amounts in budgetify: one tap masks every value
+                // on the cards for when someone's looking over your shoulder.
+                EyeToggle(
+                  hidden: settings.hideValues,
+                  onTap: () => ref.read(settingsProvider.notifier).change((s) => s.copyWith(hideValues: !s.hideValues)),
+                ),
+                const SizedBox(width: 8),
+                VIconButton(G.search, onTap: onSearch, label: 'Search', filled: true),
+                const SizedBox(width: 8),
                 Pressable(
                   onTap: onMe,
                   semanticLabel: 'Your settings',
-                  child: Padding(
+                  scale: .9,
+                  child: Container(
+                    width: 44,
+                    height: 44,
                     padding: const EdgeInsets.all(4),
+                    decoration: glassCircle(context),
                     child: Monogram(
                       tag: Tag(id: 'me', name: name.isEmpty ? 'You' : name, kind: TagKind.person),
                       size: 34,
@@ -224,7 +236,7 @@ class _Header extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 24),
             Text.rich(
               TextSpan(
                 children: [
@@ -324,18 +336,21 @@ class _Streak extends StatelessWidget {
       label: '$days day streak',
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(7, 5, 10, 5),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: c.line),
-        ),
+        height: 44,
+        padding: const EdgeInsets.fromLTRB(7, 0, 15, 0),
+        decoration: glassDecoration(context, radius: 999),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            VIcon(G.flame, size: 15, color: c.ink, stroke: 1.8),
-            const SizedBox(width: 3),
-            Text('$days', style: context.type.mono(13)),
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(color: context.isDark ? c.acid : c.ink, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: VIcon(G.flame, size: 16, color: context.isDark ? const Color(0xFF151419) : c.acid, stroke: 2),
+            ),
+            const SizedBox(width: 8),
+            Text('$days-day streak', style: context.type.item.copyWith(fontSize: 14)),
           ],
         ),
       ),

@@ -28,6 +28,7 @@ class AppSettings {
     this.updateSkippedAt,
     this.appStoreId = '',
     this.analytics,
+    this.hideValues = false,
   });
 
   final bool onboarded;
@@ -81,6 +82,10 @@ class AppSettings {
   /// then, except where they're asked first (see `state/usage_state.dart`).
   final bool? analytics;
 
+  /// The eye on the home screen: shows every value on cards and lists as a
+  /// fixed mask until it's opened again. Secrets stay masked either way.
+  final bool hideValues;
+
   ReminderDefaults get reminders => ReminderDefaults(offsets: reminderOffsets, minutes: reminderMinutes);
 
   String get displayName => name.trim().isEmpty ? 'friend' : name.trim();
@@ -108,6 +113,7 @@ class AppSettings {
     DateTime? updateSkippedAt,
     String? appStoreId,
     bool? analytics,
+    bool? hideValues,
   }) => AppSettings(
     onboarded: onboarded ?? this.onboarded,
     name: name ?? this.name,
@@ -131,6 +137,7 @@ class AppSettings {
     updateSkippedAt: updateSkippedAt ?? this.updateSkippedAt,
     appStoreId: appStoreId ?? this.appStoreId,
     analytics: analytics ?? this.analytics,
+    hideValues: hideValues ?? this.hideValues,
   );
 
   static Future<AppSettings> load() async {
@@ -162,6 +169,7 @@ class AppSettings {
         '0' => false,
         _ => null,
       },
+      hideValues: all['pref_hide_values'] == '1',
     );
   }
 
@@ -192,6 +200,7 @@ class AppSettings {
       false => '0',
       null => '',
     });
+    await SecureKeys.write('pref_hide_values', hideValues ? '1' : '0');
   }
 
   static List<int>? _offsets(String? raw) {

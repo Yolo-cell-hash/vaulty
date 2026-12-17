@@ -53,11 +53,17 @@ class RadarScreen extends ConsumerWidget {
                   const SizedBox(height: 22),
                   Row(
                     children: [
-                      _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
-                      _divider(c),
-                      _Stat(value: groups[2].$2.length, label: 'Soon'),
-                      _divider(c),
-                      _Stat(value: groups[3].$2.length, label: 'Later'),
+                      Expanded(
+                        child: _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _Stat(value: groups[2].$2.length, label: 'Soon'),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _Stat(value: groups[3].$2.length, label: 'Later'),
+                      ),
                     ],
                   ),
                 ],
@@ -117,9 +123,6 @@ class RadarScreen extends ConsumerWidget {
       ],
     );
   }
-
-  Widget _divider(VaultyColors c) =>
-      Container(width: 1, height: 40, margin: const EdgeInsets.symmetric(horizontal: 18), color: c.line);
 }
 
 class _Stat extends StatelessWidget {
@@ -131,13 +134,16 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('$value', style: context.type.numeral(40, color)),
-        const SizedBox(height: 4),
-        Eyebrow(label),
-      ],
+    return VCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$value', style: context.type.numeral(38, color)),
+          const SizedBox(height: 6),
+          Eyebrow(label),
+        ],
+      ),
     );
   }
 }

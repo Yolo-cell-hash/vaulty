@@ -9,6 +9,7 @@ import '../services/settings.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/splash_intro.dart';
@@ -37,6 +38,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final _scrolls = List.generate(4, (_) => ScrollController());
 
   bool _settledIn = false;
+
+  /// True while the close question is up, so a second back doesn't stack another.
+  bool _askingToClose = false;
 
   @override
   void initState() {
@@ -70,6 +74,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     super.dispose();
   }
 
+  /// Back on the home tabs would otherwise close the app without a word, so
+  /// ask first. While the lock screen or the launch intro covers everything,
+  /// the dialog would open out of sight underneath, so back just closes then.
+  Future<void> _confirmClose() async {
+    if (_askingToClose) return;
+    final locked = ref.read(settingsProvider).lockEnabled && !ref.read(unlockedProvider);
+    if (ref.read(splashDoneProvider) && !locked) {
+      _askingToClose = true;
+      final close = await confirmDialog(
+        context,
+        title: 'Close Vaulty?',
+        message: 'Everything stays saved on this phone.',
+        confirm: 'Close',
+      );
+      _askingToClose = false;
+      if (!close || !mounted) return;
+    }
+    // What Flutter does itself when back reaches the first page.
+    await SystemNavigator.pop();
+  }
+
   void _select(int i) {
     if (i == _tab) {
       // Tapping the open tab again goes back to its top.
@@ -98,21 +123,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       (const Text('Search'), SearchScreen(active: _tab == 2)),
       (Text(name.isEmpty ? 'You' : name), const MeScreen()),
     ];
-    return PrimaryScrollController(
-      controller: _scrolls[_tab],
-      child: Scaffold(
-        extendBody: true,
-        body: IndexedStack(
-          index: _tab,
-          children: [
-            for (var i = 0; i < tabs.length; i++)
-              PrimaryScrollController(
-                controller: _scrolls[i],
-                child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
-              ),
-          ],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmClose();
+      },
+      child: PrimaryScrollController(
+        controller: _scrolls[_tab],
+        child: Scaffold(
+          extendBody: true,
+          body: IndexedStack(
+            index: _tab,
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                PrimaryScrollController(
+                  controller: _scrolls[i],
+                  child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
+                ),
+            ],
+          ),
+          bottomNavigationBar: _FloatingNav(index: _tab, onSelect: _select, onCapture: () => showCaptureSheet(context)),
         ),
-        bottomNavigationBar: _FloatingNav(index: _tab, onSelect: _select, onCapture: () => showCaptureSheet(context)),
       ),
     );
   }
@@ -131,61 +162,61 @@ class _FloatingNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vc;
     final bottom = MediaQuery.paddingOf(context).bottom;
-    // The capsule is ink in light mode and a lifted graphite in dark mode.
-    final capsule = context.isDark ? const Color(0xFF26262C) : c.ink;
-    const on = Color(0xFFF6F4EF);
-    // Fixed 64pt capsule; the icons carry it, so labels barely scale.
+    // Fixed 66pt capsule; the icons carry it, so labels barely scale.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: Padding(
-        padding: context.pageInsets + EdgeInsets.fromLTRB(Space.page, 0, Space.page, bottom + 12),
+        padding: context.pageInsets + EdgeInsets.fromLTRB(Space.page, 0, Space.page, bottom + 10),
         child: Row(
           children: [
             Expanded(
-              child: Container(
-                height: 64,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(color: capsule, borderRadius: BorderRadius.circular(32)),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < _tabs.length; i++)
-                      Expanded(
-                        child: Pressable(
-                          onTap: () => onSelect(i),
-                          haptic: false,
-                          scale: .9,
-                          semanticLabel: _tabs[i].$2,
-                          selected: i == index,
-                          child: SizedBox(
-                            height: 64,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                VIcon(
-                                  _tabs[i].$1,
-                                  size: 24,
-                                  color: i == index ? on : on.withValues(alpha: .42),
-                                  stroke: 1.8,
-                                ),
-                                const SizedBox(height: 6),
-                                // Scale (not size) so the springy overshoot can't
-                                // produce negative constraints.
-                                AnimatedScale(
-                                  scale: i == index ? 1 : 0,
-                                  duration: const Duration(milliseconds: 260),
-                                  curve: Curves.easeOutBack,
-                                  child: Container(
-                                    width: 5,
-                                    height: 5,
-                                    decoration: BoxDecoration(color: c.acid, shape: BoxShape.circle),
+              child: FrostedGlass(
+                padding: const EdgeInsets.all(6),
+                child: SizedBox(
+                  height: 54,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < _tabs.length; i++)
+                        Expanded(
+                          child: Pressable(
+                            onTap: () => onSelect(i),
+                            haptic: false,
+                            scale: .92,
+                            semanticLabel: _tabs[i].$2,
+                            selected: i == index,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              decoration: i == index
+                                  ? lensDecoration(context)
+                                  : const BoxDecoration(borderRadius: BorderRadius.all(Radius.circular(999))),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  VIcon(
+                                    _tabs[i].$1,
+                                    size: 22,
+                                    color: i == index ? _active(context) : c.inkSoft,
+                                    stroke: i == index ? 2 : 1.8,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _tabs[i].$2,
+                                    maxLines: 1,
+                                    style: context.type.caption.copyWith(
+                                      fontSize: 11,
+                                      height: 1,
+                                      fontWeight: i == index ? FontWeight.w700 : FontWeight.w600,
+                                      color: i == index ? _active(context) : c.inkSoft,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -195,15 +226,22 @@ class _FloatingNav extends StatelessWidget {
               scale: .9,
               semanticLabel: 'Add a memory',
               child: Container(
-                width: 64,
-                height: 64,
+                width: 66,
+                height: 66,
                 decoration: BoxDecoration(
-                  color: c.acid,
                   shape: BoxShape.circle,
-                  border: Border.all(color: capsule, width: 1.5),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color.lerp(c.brandDeep, Colors.white, .16)!, c.brandDeep],
+                  ),
+                  border: Border.all(color: Colors.white.withValues(alpha: .42)),
+                  boxShadow: [
+                    BoxShadow(color: c.brandDeep.withValues(alpha: .32), blurRadius: 24, offset: const Offset(0, 9)),
+                  ],
                 ),
                 alignment: Alignment.center,
-                child: const VIcon(G.plus, size: 26, color: Color(0xFF151419), stroke: 2.2),
+                child: const VIcon(G.plus, size: 28, color: Colors.white, stroke: 2.4),
               ),
             ),
           ],
@@ -211,4 +249,7 @@ class _FloatingNav extends StatelessWidget {
       ),
     );
   }
+
+  /// Brand violet on the light lens; a pale lilac reads better in the dark.
+  Color _active(BuildContext context) => context.isDark ? const Color(0xFFCAC2F9) : context.vc.brand;
 }

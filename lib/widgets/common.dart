@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/memory.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import 'glass.dart';
 import 'glyphs.dart';
 import 'mascot.dart';
 
@@ -211,11 +212,16 @@ class VButton extends StatelessWidget {
         constraints: BoxConstraints(minHeight: height),
         width: expand ? double.infinity : null,
         padding: EdgeInsets.symmetric(horizontal: expand ? 16 : 22, vertical: 6),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(height),
-          border: border == null ? null : Border.all(color: border, width: 1.2),
-        ),
+        decoration: kind == ButtonStyleKind.outline
+            ? glassDecoration(context, radius: height)
+            : BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(height),
+                border: border == null ? null : Border.all(color: border, width: 1.2),
+                boxShadow: kind == ButtonStyleKind.ink || kind == ButtonStyleKind.brand
+                    ? [BoxShadow(color: bg.withValues(alpha: .28), blurRadius: 22, offset: const Offset(0, 8))]
+                    : null,
+              ),
         alignment: Alignment.center,
         child: busy
             ? Spinner(color: fg)
@@ -248,7 +254,7 @@ class VIconButton extends StatelessWidget {
     this.label,
     this.filled = false,
     this.color,
-    this.size = 40,
+    this.size = 44,
   });
 
   final G glyph;
@@ -268,13 +274,9 @@ class VIconButton extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: filled ? c.surface : Colors.transparent,
-          border: filled ? Border.all(color: c.line) : null,
-        ),
+        decoration: filled ? glassCircle(context) : const BoxDecoration(shape: BoxShape.circle),
         alignment: Alignment.center,
-        child: VIcon(glyph, size: size * .5, color: color ?? c.ink),
+        child: VIcon(glyph, size: size * .48, color: color ?? c.ink),
       ),
     );
   }
@@ -299,7 +301,7 @@ class PageScrollView extends CustomScrollView {
 
 // --------------------------------------------------------------- surfaces --
 
-/// Flat surface with a hairline. No drop shadows anywhere in the app.
+/// Clear glass surface: the default card. Pass [color] for a solid one.
 class VCard extends StatelessWidget {
   const VCard({
     super.key,
@@ -328,11 +330,13 @@ class VCard extends StatelessWidget {
       padding: padding,
       // Row highlights and swipe actions stay inside the rounded corners.
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: color ?? c.surface,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: c.line.withValues(alpha: context.isDark ? 1 : .8)),
-      ),
+      decoration: color == null
+          ? glassDecoration(context, radius: radius)
+          : BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: c.glassRim),
+            ),
       child: child,
     );
     return onTap == null
@@ -349,7 +353,7 @@ class Hairline extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 1,
     margin: EdgeInsets.only(left: indent),
-    color: context.vc.line.withValues(alpha: .8),
+    color: context.isDark ? const Color(0x1AFFFFFF) : const Color(0x14151419),
   );
 }
 
@@ -435,8 +439,8 @@ class CountdownTag extends StatelessWidget {
     final u = memory.urgency!;
     final fg = u.color(c);
     final tag = Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 3.5 : 5),
-      decoration: BoxDecoration(color: u.soft(c), borderRadius: BorderRadius.circular(8)),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 11, vertical: compact ? 4.5 : 6),
+      decoration: BoxDecoration(color: u.soft(c), borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -522,8 +526,10 @@ class Monogram extends StatelessWidget {
       child: Text(
         tag.initials,
         style: TextStyle(
-          fontFamily: 'InstrumentSerif',
-          fontSize: size * (tag.initials.length > 1 ? .4 : .5),
+          fontFamily: 'InstrumentSans',
+          fontWeight: FontWeight.w700,
+          fontSize: size * (tag.initials.length > 1 ? .36 : .44),
+          letterSpacing: -.3,
           height: 1,
           color: col,
         ),
@@ -548,7 +554,8 @@ class Monogram extends StatelessWidget {
 
 // ----------------------------------------------------------------- inputs --
 
-/// Text tabs with a sliding underline. Premium alternative to pill chips.
+/// Filter pills: ink when selected, clear glass otherwise, with an optional
+/// count. Scrolls sideways when they don't fit.
 class UnderlineTabs extends StatelessWidget {
   const UnderlineTabs({super.key, required this.labels, required this.index, required this.onChanged, this.counts});
 
@@ -564,50 +571,44 @@ class UnderlineTabs extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: SizedBox(
-        height: 40,
+        height: 52,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: Space.page),
+          // Room for the pills' soft shadow.
+          padding: const EdgeInsets.fromLTRB(Space.page, 2, Space.page, 6),
+          clipBehavior: Clip.none,
           itemCount: labels.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 22),
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (context, i) {
             final selected = i == index;
             return Pressable(
               onTap: () => onChanged(i),
-              scale: 1,
+              scale: .94,
               semanticLabel: counts == null ? labels[i] : '${labels[i]}, ${counts![i]}',
               selected: selected,
               excludeSemantics: true,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: labels[i]),
-                        if (counts != null)
-                          TextSpan(
-                            text: ' ${counts![i]}',
-                            style: context.type.mono(11.5, selected ? c.inkSoft : c.inkFaint),
-                          ),
-                      ],
-                    ),
-                    style: context.type.item.copyWith(
-                      fontSize: 15,
-                      color: selected ? c.ink : c.inkFaint,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 17),
+                alignment: Alignment.center,
+                decoration: selected
+                    ? BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(999))
+                    : glassDecoration(context, radius: 999, shadow: false),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: labels[i]),
+                      if (counts != null)
+                        TextSpan(
+                          text: '  ${counts![i]}',
+                          style: context.type.mono(11.5, selected ? c.onInk.withValues(alpha: .7) : c.inkFaint),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    height: 2,
-                    width: selected ? 18 : 0,
-                    decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(2)),
-                  ),
-                ],
+                  style: context.type.item.copyWith(fontSize: 14.5, color: selected ? c.onInk : c.ink),
+                ),
               ),
             );
           },
@@ -637,12 +638,10 @@ class VChip extends StatelessWidget {
       excludeSemantics: true,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: EdgeInsets.fromLTRB(leading != null ? 5 : 13, 7, 13, 7),
-        decoration: BoxDecoration(
-          color: selected ? c.ink : c.surface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: selected ? c.ink : c.line),
-        ),
+        padding: EdgeInsets.fromLTRB(leading != null ? 6 : 14, 10, 14, 10),
+        decoration: selected
+            ? BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(999))
+            : glassDecoration(context, radius: 999, shadow: false),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1073,7 +1072,7 @@ Future<bool> confirmDialog(
   return ok ?? false;
 }
 
-/// Lowercase serif wordmark with the lime keyhole dot.
+/// Heavy lowercase wordmark with the lime keyhole dot.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 26});
   final double size;
@@ -1088,10 +1087,11 @@ class Wordmark extends StatelessWidget {
         Text(
           'vaulty',
           style: TextStyle(
-            fontFamily: 'InstrumentSerif',
-            fontStyle: FontStyle.italic,
+            fontFamily: 'InstrumentSans',
+            fontWeight: FontWeight.w700,
             fontSize: size,
             height: 1,
+            letterSpacing: -size * .05,
             color: c.ink,
           ),
         ),

@@ -1,78 +1,94 @@
-# Vaulty design system: "Editorial Vault"
+# Vaulty design system: "Liquid Glass"
 
-Premium and calm by default, with a hint of Gen Z in a few deliberate places. This file is the source of
-truth for UI decisions. The tokens live in `lib/theme/app_theme.dart`, the icons in
-`lib/widgets/glyphs.dart`, and the components in `lib/widgets/common.dart`.
+Soft, bright and a little playful, in the spirit of Apple's Liquid Glass (iOS 26). This file is the source of
+truth for UI decisions. The tokens live in `lib/theme/app_theme.dart`, the glass pieces in
+`lib/widgets/glass.dart`, the icons in `lib/widgets/glyphs.dart`, and the components in
+`lib/widgets/common.dart`.
 
-## Why this direction (market read, Sept 2026)
+## Why this direction (Dec 2026)
 
-- **Typography is doing the branding.** Current premium apps use a serif display face for headlines and a
-  clean sans for UI, and they treat type as the brand's voice rather than decoration.
-- **"AI slop" has recognisable tells:** purple-to-blue gradients, Inter everywhere, an icon inside a rounded
-  square on every card, emoji used as bullets, and rounded drop-shadow cards on every surface. Our old UI
-  had all of them. The fix is a committed direction: a distinctive font pairing, one dominant colour with a
-  sharp accent, borderless or hairline surfaces, and motion used only at key moments.
-- **Premium Gen-Z apps pair restraint with a few tactile moments.** Opal's gem animation is one example of
-  a delight moment that builds affinity. Airbnb's redesign shows a single app surface holding many kinds of
-  content through consistency.
+- **Glass is the platform's language now.** iOS 26 and the apps built for it draw controls as translucent
+  layers floating over content: rounded capsules, a bright rim, a soft shadow and colour showing through.
+  Gen Z reads that as current, and paper-and-ink as last year's.
+- **Colour without noise.** A few faint colour glows sit behind every page, and the glass cards pick them up.
+  They stay soft on purpose. Tried on a phone, stronger glows were tiring to look at (and cost text contrast)
+  and weaker ones made the app dull; the current values sit between the two.
+- **Bold, tight sans headlines** (Instrument Sans 700 with negative tracking) carry the brand voice that the
+  serif used to.
+- **Privacy you can see.** Values hide behind a fixed **••••** and a closed eye, never a blur, so nothing about a
+  value (not even its length) shows until you choose to look.
 
-So Vaulty is **paper and ink** with editorial serif headlines, one violet brand colour, and a single loud
-lime accent used in tiny doses. Vo, the mascot, is reserved for emotional moments: onboarding, empty
-states and the lock screen.
+Vo, the mascot, is still reserved for emotional moments: onboarding, empty states and the lock screen.
 
 ## Rules
 
 1. **No emoji in the UI.** Use Vaulty Glyphs (`VIcon(G.x)`). User content can still contain emoji.
-2. **No gradients** on surfaces or buttons. The mascot is the only shaded thing in the app.
-3. **No drop shadows.** Use a surface colour plus a 1px hairline (`VCard`).
-4. **Don't put an icon in a box by default.** Show a category as a coloured glyph plus a small-caps label
-   (`CategoryLabel`).
-5. **Colour means something.** Countdowns are neutral ink until they need you: amber when soon, red when
+2. **Every page sits on the glass backdrop.** `GlassBackdrop` (the theme's page transition adds it to every
+   route, so scaffolds stay transparent) paints `bg` plus four soft radial orbs. Overlays outside the
+   navigator, like the lock screen, wrap themselves in it.
+3. **Surfaces are glass.** Cards, chips, outline buttons and icon buttons use `glassDecoration` /
+   `glassCircle`: a white gradient, a bright 1px rim and a soft tinted shadow. Don't add solid white cards.
+4. **One hero per screen.** `heroDecoration` (ink glass in light, indigo glass in dark) is for the Up next card
+   and a memory's countdown. Text on it is white; status colours on it use `kHeroAlert` / `kHeroSoon`, and only
+   for big numerals, icons and bars.
+5. **Real blur only where content scrolls under.** `FrostedGlass` (a `BackdropFilter`) is for the floating tab
+   bar. Cards fake the glass with gradients so long lists stay smooth.
+6. **Hide values, don't blur them.** `MaskedValue` shows **••••** plus a closed eye. Secrets (`isSensitive`)
+   stay masked until Face ID or a fingerprint; the home screen's eye (`EyeToggle`, saved as
+   `AppSettings.hideValues`) masks everything else on the cards, and a tap on a value peeks without a
+   prompt.
+7. **Colour means something.** Countdowns are neutral ink until they need you: amber when soon, red when
    urgent or overdue.
-6. **Lime is rare.** Use it for the active-tab dot, the capture button, the Up next numeral, toast icons and
-   the "after" checks. Never use it for text on paper.
-7. **Italic serif marks exactly one word per headline**, in brand violet ("Ask *anything.*").
-8. **Copyable data is mono** (DM Mono): codes, sizes, prices, passwords.
+8. **Lime is rare.** Use it for the Up next numeral, the streak flame, toast icons and the "after" checks.
+   Never use it for text on a light background.
+9. **Brand violet marks exactly one word per headline** ("Good morning, **Sam.**").
+10. **Copyable data is mono** (DM Mono): codes, sizes, prices, passwords.
+11. **Don't put an icon in a box by default.** Show a category as a coloured glyph plus a small-caps label
+    (`CategoryLabel`).
 
 ## Type
 
 | Role | Face | Size / weight | Used for |
 |---|---|---|---|
-| display | Instrument Serif | 40, tight leading | Screen heroes, greetings |
-| headline | Instrument Serif | 26–32 | Detail titles, sheet titles, questions |
-| numeral | Instrument Serif | 28–72 | Countdowns, stats, date blocks |
-| accent | Instrument Serif *italic*, brand | inherits | The one emphasised word |
-| title | Instrument Sans 600 | 17 | Section headers |
+| display | Instrument Sans 700, −1.5 tracking | 40, tight leading | Screen heroes, greetings |
+| headline | Instrument Sans 700, −0.9 tracking | 26–32 | Detail titles, sheet titles, questions |
+| numeral | Instrument Sans 700, −4.5% tracking | 28–96 | Countdowns, stats, date blocks |
+| accent | Instrument Sans 700, brand | inherits | The one emphasised word |
+| title | Instrument Sans 700, −0.5 tracking | 20 | Section headers |
 | item | Instrument Sans 600 | 15.5 | Row and card titles |
 | body / bodySoft | Instrument Sans 400 | 15 / 14.5 | Paragraphs |
 | caption | Instrument Sans 400 | 12.5 | Meta lines |
-| eyebrow | Instrument Sans 600, caps, +1.2 tracking | 11 | Labels above content |
+| eyebrow | Instrument Sans 700, caps, +0.9 tracking | 11 | Labels above content |
 | mono | DM Mono 500 | 11–26 | Data |
 
 ## Colour (light / dark)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| bg | `#F6F4EF` | `#0D0D0F` | Paper background |
-| surface | `#FFFFFF` | `#17171B` | Cards, sheets, inputs |
-| sunken | `#EFECE5` | `#202026` | Chips, tracks, neutral tags |
-| line | `#E4E0D8` | `#2A2A31` | Hairlines |
-| ink / inkSoft / inkFaint | `#151419` / `#54525A` / `#6D6974` | `#F3F1EC` / `#B4B1BA` / `#8A8690` | Text and primary UI |
-| brand | `#5B44F2` | `#9788FF` | Accent word, links, "best match" |
-| acid | `#D4F54A` | `#D4F54A` | Lime accent (see rule 6) |
-| danger / warn / ok | `#CC2933` / `#985D0E` / `#277953` | brighter equivalents | Status only |
-| ochre / rose / teal / slate | `#926016` / `#C0345B` / `#18776F` / `#5A6273` | brighter equivalents | Category glyph colours |
+| bg | `#F1EEFF` | `#09080F` | Backdrop under the orbs |
+| surface | `#FFFFFF` | `#17161F` | Solid fallbacks (menus, dialogs) |
+| sunken | `#ECE9F8` | `#1F1D29` | Tracks, neutral tags |
+| line | `#DCD7EC` | `#2E2B3A` | Hairlines |
+| ink / inkSoft / inkFaint | `#151419` / `#45424D` / `#56525E` | `#F3F1EC` / `#BDB9C6` / `#A9A5B3` | Text and primary UI |
+| brand | `#5039E0` | `#A99DFF` | Accent word, links, active tab |
+| brandDeep | `#5039E0` | `#6450DD` | Filled violet under white: switch track (on), add button |
+| acid | `#D4F54A` | `#D4F54A` | Lime accent (see rule 8) |
+| danger / warn / ok | `#B5222C` / `#86510A` / `#216B49` | brighter equivalents | Status only |
+| ochre / rose / teal / slate | `#805310` / `#AC2B51` / `#146A63` / `#505868` | brighter equivalents | Category glyph colours |
+| glassTop / Mid / Bottom, glassRim | white at 72 / 40 / 52%, rim 78% | white at 18 / 6 / 11%, rim 20% | Glass surfaces |
+| orbLilac / Lime / Sky / Pink | 22 / 21 / 17 / 24% | 24 / 10 / 13 / 23% | Backdrop glows |
 
-Every text colour is at least 4.5:1 (WCAG AA) on bg, surface and sunken in both themes, and status colours
-also meet it on their soft fills. inkFaint is the floor: use it for eyebrows, hints and tertiary icons,
-never for anything lighter. If you retune a token, re-run the contrast check before merging.
+Every text colour is at least 4.5:1 (WCAG AA) on bg, surface, sunken, the glass cards and the brightest point
+of each orb, in both themes, and status colours also meet it on their soft fills. inkFaint is the floor: use
+it for eyebrows, hints and tertiary icons, never for anything lighter. The orbs are kept faint partly so this
+holds. If you retune a text token or an orb, re-run the contrast check before merging.
 
 ## Spacing, shape and motion
 
 - Spacing scale is 4, 8, 12, 16, 24, 32. Page gutter is 20.
 - Layouts are drawn for phone widths: one column. On anything wider (Android tablets, unfolded foldables,
   ChromeOS, a wide split-screen window) the page column stays centred and at most 600 wide (`Space.column`),
-  while the paper, app bars and scrolling still run edge to edge. Scroll views add `context.pageInsets` to their
+  while the backdrop, app bars and scrolling still run edge to edge. Scroll views add `context.pageInsets` to their
   padding (`PageScrollView` for sliver pages), so a thumb on the edge of a tablet still scrolls. Fixed layouts and
   pinned bars pad by it too. Bottom sheets, snackbars and the nav capsule keep to the same column.
 - Phones stay in portrait. Screens 600dp or more on their shortest side turn freely: Android 16 ignores the
@@ -81,11 +97,12 @@ never for anything lighter. If you retune a token, re-run the contrast check bef
 - iOS ships iPhone-only, so iPads run the app in iPhone compatibility mode. Before adding the iPad family back,
   give the iOS-only pieces (flow sheets, wheel panels) the same column and support every orientation on iPad,
   because a build that ships with iPad support can't drop it in a later update.
-- Radii are 10, 14, 20 and 28. Buttons and chips are full pills.
+- Radii are 12, 16, 22 and 28; the hero card is 32. Buttons, chips, tabs and the tab bar are full pills.
 - Press feedback is a 0.97 scale plus a selection haptic (on iOS, plain taps stay silent and list rows shade
   instead; see [iOS and Android](#ios-and-android)). Springs use `easeOutBack` on **scale only**, never on
   size, because overshooting a size produces negative constraints.
-- The floating ink capsule nav with a lime **+** is the signature Gen-Z element.
+- The floating frosted-glass tab bar, with a white lens under the active tab and a round violet **+** beside
+  it, is the signature element.
 - **Launch:** the native splash shows Vo centred on `bg`, and `SplashIntro` continues from that exact frame.
   It is the app's one choreographed delight moment, so keep it under 2 s and skippable.
 
@@ -98,8 +115,11 @@ next to its neighbours to check its weight.
 ## Components (`lib/widgets/common.dart`)
 
 `VButton` (ink / brand / outline / ghost / danger) · `VIconButton` · `VCard` · `Hairline` · `Eyebrow` ·
-`SectionHeader` · `CountdownTag` · `CategoryLabel` · `Monogram` · `UnderlineTabs` · `VChip` ·
+`SectionHeader` · `CountdownTag` · `CategoryLabel` · `Monogram` · `UnderlineTabs` (glass pill filters) · `VChip` ·
 `ListGroup` / `ListRow` · `EmptyState` · `Spinner` · `toaster` / `showToast` · `confirmDialog` · `Wordmark`
+
+Glass pieces live in `lib/widgets/glass.dart`: `GlassBackdrop`, `FrostedGlass`, `glassDecoration`, `glassCircle`,
+`heroDecoration`, `lensDecoration`, `EyeToggle` and `MaskedValue`.
 
 Memory UI lives in `lib/widgets/memory_cards.dart`: `HeroCard`, `DateBlock`, `MemoryRow`, `MemoryList`,
 `FactCard` and `MemoryGrid`.
@@ -126,7 +146,7 @@ the system font (SF on iOS). iOS components pick up brand violet as their tint.
 | Radar row swipes | Swipe to renew or archive | Swipe actions: partway reveals a button, all the way fires it |
 | Switches, spinners, theme picker | Material | Native switch, activity indicator, sliding segmented control |
 | List rows | Shrink slightly on press | Shade while pressed, like a table cell |
-| Page bars | Plain | Hairline once content scrolls under; the serif title moves into the bar when it scrolls away |
+| Page bars | Plain | Hairline once content scrolls under; the large title moves into the bar when it scrolls away |
 | Tabs | Header scrolls away | Frosted bar with an inline title under the status bar once the header scrolls away |
 | Haptics | Selection tick on every tap; medium/heavy impacts | Ticks only on selection controls; success/error notification haptics |
 | Unlock wording | Fingerprint or PIN | Face ID, Touch ID or passcode, whichever the phone has |
@@ -141,7 +161,7 @@ When building UI, use the helpers rather than the Material calls, so both platfo
   `MenuButton`, and `Haptics.success()` / `Haptics.error()`.
 - `lib/widgets/flow_sheet.dart`: open a task with `presentFlow`, leave it with `closeFlow` (never
   `Navigator.pop`, which would close only the current step on iOS), and wrap editors in `DismissGuard`.
-- `lib/widgets/nav_bar.dart`: `vAppBar` for pushed pages (pass `largeTitle` when the page opens with a serif
+- `lib/widgets/nav_bar.dart`: `vAppBar` for pushed pages (pass `largeTitle` when the page opens with a large
   title) and `ScrollEdgeBar` for tabs.
 - `lib/widgets/swipe_actions.dart`: iOS row swipe actions.
 - `Pressable(highlight: true)` for list rows, `showToast` with a `ToastAction` for Undo.
