@@ -28,9 +28,17 @@ flutter run --dart-define=ACCOUNTS=true
   The recovery key is the fallback.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
-  a change (after the undo window), on sign-in and from You → Account → Back up now, only in the foreground. A local
-  ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. When two phones edit one
-  item, the later edit wins for now. Photos stay on the phone. Deleting the account deletes the backup too.
+  a change (after the undo window), on sign-in and from You → Account → Sync now, only in the foreground. A local
+  ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. Photos stay on the
+  phone. Deleting the account deletes the backup too.
+- **Live sync** ([live_sync.dart](lib/services/live_sync.dart)): while the app is open, each phone listens for changes
+  to its account's items and syncs a couple of seconds after another phone saves, so edits arrive without anyone
+  backing up. Offline, it waits and retries (from 15 seconds up to 10 minutes) and catches up as soon as the server
+  is reachable. It stops listening in the background and on sign-out.
+- **Conflict copies**: when two phones change one item before either has synced, nothing is lost. One version keeps
+  the item, the other becomes a "conflict copy" (stored in `sync_conflicts`, schema v6). The item's page shows a
+  banner with Keep this version, Keep the other version, Keep both and See the other version, and You → Account lists
+  how many copies are waiting. Whatever the person picks reaches the other phones as an ordinary edit or delete.
 
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
 [sign_in_sheet.dart](lib/widgets/sign_in_sheet.dart), [account_screen.dart](lib/screens/account_screen.dart).
@@ -81,8 +89,7 @@ steps only you can do.
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.
 3. **Key design review** by someone outside the team (KEYS.md), before any of it ships.
 4. **Items:** encrypted upload and restore is built. Still to do: **publish the updated
-   [firestore.rules](firestore.rules)** (the items section) in the Firebase console, photo sync, conflict copies
-   instead of later-edit-wins, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
+   [firestore.rules](firestore.rules)** (the items section) in the Firebase console, photo sync, purging tombstones after 30 days (a scheduled Cloud Function), and emulator tests for
    the rules.
 5. **Android keychain copy:** built ([BlockStoreBridge.kt](android/app/src/main/kotlin/com/apex/vaulty/vaulty/BlockStoreBridge.kt)).
    Test it on real phones before shipping: a restore through device setup, and a reinstall with Google backup on. It

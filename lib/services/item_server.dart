@@ -31,6 +31,12 @@ class RemoteItem {
   bool get deleted => box == null;
 }
 
+/// The server couldn't be reached. Sync tries again by itself when the
+/// connection comes back.
+class SyncOffline extends AccountError {
+  const SyncOffline() : super('Offline. Changes will sync when you’re back online.');
+}
+
 /// Another phone uploaded this item first. Sync again to pick its copy up.
 class ItemConflict implements Exception {
   const ItemConflict(this.itemId);
@@ -40,10 +46,31 @@ class ItemConflict implements Exception {
   String toString() => 'ItemConflict($itemId)';
 }
 
+/// One reading of the change feed: every item the account has, as the
+/// server's listener last saw them.
+class RemoteSnapshot {
+  const RemoteSnapshot({required this.items, required this.fromServer, this.changed = 0});
+
+  /// Tombstones included.
+  final List<RemoteItem> items;
+
+  /// False while the listener only has its offline cache. A cached reading
+  /// can be stale, and a stale reading could look like a delete, so sync only
+  /// trusts readings from the server.
+  final bool fromServer;
+
+  /// How many items changed since the last reading.
+  final int changed;
+}
+
 /// Where sealed items live: `vaults/{uid}/items/{itemId}`. Rules: firestore.rules.
 abstract interface class ItemServer {
   /// Every item the account has, tombstones included.
   Future<List<RemoteItem>> items(String uid);
+
+  /// The change feed: a reading now, then one each time an item changes on
+  /// the server or the connection comes and goes. Errors are [AccountError]s.
+  Stream<RemoteSnapshot> watch(String uid);
 
   /// Writes [item] if the server still holds [previousVersion] (null: no item
   /// yet). Throws [ItemConflict] otherwise.
@@ -70,6 +97,22 @@ class FirestoreItemServer implements ItemServer {
   });
 
   @override
+  Stream<RemoteSnapshot> watch(String uid) async* {
+    final items = await _guard(() => _items(uid));
+    // Metadata changes too, so going offline and coming back are both seen.
+    yield* items
+        .snapshots(includeMetadataChanges: true)
+        .map(
+          (s) => RemoteSnapshot(
+            items: [for (final d in s.docs) ?_item(d.id, d.data())],
+            fromServer: !s.metadata.isFromCache && !s.metadata.hasPendingWrites,
+            changed: s.docChanges.length,
+          ),
+        )
+        .handleError((Object e) => throw _error(e as FirebaseException), test: (e) => e is FirebaseException);
+  }
+
+  @override
   Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) => _guard(() async {
     final doc = (await _items(uid)).doc(item.id);
     await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -87,8 +130,14 @@ class FirestoreItemServer implements ItemServer {
 
   @override
   Future<void> deleteAll(String uid) => _guard(() async {
-    for (final d in (await (await _items(uid)).get()).docs) {
-      await d.reference.delete();
+    // Sweeps until a read finds nothing, in case another phone's write landed
+    // during the sweep.
+    for (var round = 0; round < 5; round++) {
+      final docs = (await (await _items(uid)).get()).docs;
+      if (docs.isEmpty) return;
+      for (final d in docs) {
+        await d.reference.delete();
+      }
     }
   });
 
@@ -105,11 +154,13 @@ class FirestoreItemServer implements ItemServer {
     try {
       return await job();
     } on FirebaseException catch (e) {
-      throw AccountError(switch (e.code) {
-        'unavailable' || 'deadline-exceeded' => 'Couldn’t reach Vaulty. Check your connection and try again.',
-        'permission-denied' || 'unauthenticated' => 'Your sign-in has expired. Sign in again.',
-        _ => 'Something went wrong with your backup. Try again in a moment.',
-      });
+      throw _error(e);
     }
   }
+
+  static AccountError _error(FirebaseException e) => switch (e.code) {
+    'unavailable' || 'deadline-exceeded' => const SyncOffline(),
+    'permission-denied' || 'unauthenticated' => const AccountError('Your sign-in has expired. Sign in again.'),
+    _ => const AccountError('Something went wrong with your backup. Try again in a moment.'),
+  };
 }

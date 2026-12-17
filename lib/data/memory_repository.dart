@@ -1,6 +1,8 @@
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../models/memory.dart';
+import '../services/item_sync.dart' show ConflictMark;
+import 'conflict_store.dart';
 import 'vault_database.dart';
 
 class MemoryRepository {
@@ -70,11 +72,39 @@ class MemoryRepository {
 
   // --------------------------------------------------------------- writes --
 
-  Future<void> save(Memory m) async {
+  /// [clearConflict] drops the item's conflict mark in the same transaction,
+  /// so a resolved copy never loses its mark without its new edit time.
+  Future<void> save(Memory m, {bool clearConflict = false}) async {
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.rawInsert(
-        '''
+      await _write(txn, m);
+      if (clearConflict) await ConflictStore.writeMarks(txn, {m.id: null});
+    });
+  }
+
+  /// Changes from sync, in one transaction: a conflict copy and the server
+  /// version that replaces its original land together or not at all, so the
+  /// phone's edit is never lost between the two.
+  Future<void> applySynced({
+    required List<Memory> saves,
+    required List<String> deletes,
+    Map<String, ConflictMark?> marks = const {},
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      for (final m in saves) {
+        await _write(txn, m);
+      }
+      for (final id in deletes) {
+        await txn.delete('memories', where: 'id = ?', whereArgs: [id]);
+      }
+      await ConflictStore.writeMarks(txn, marks);
+    });
+  }
+
+  Future<void> _write(Transaction txn, Memory m) async {
+    await txn.rawInsert(
+      '''
         INSERT INTO memories (id, title, raw_content, category, is_sensitive, expiry_date, recurrence,
           reminder_offsets, reminder_minutes, remind, is_archived, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -91,63 +121,62 @@ class MemoryRepository {
           is_archived = excluded.is_archived,
           deleted_at = NULL,
           updated_at = excluded.updated_at''',
-        [
-          m.id,
-          m.title,
-          m.rawContent,
-          m.category.dbValue,
-          m.isSensitive ? 1 : 0,
-          _dateToDb(m.expiryDate),
-          m.recurrence.dbValue,
-          m.reminderOffsets?.join(','),
-          m.reminderMinutes,
-          m.remind ? 1 : 0,
-          m.isArchived ? 1 : 0,
-          _stamp(m.createdAt),
-          _stamp(m.updatedAt),
-        ],
-      );
+      [
+        m.id,
+        m.title,
+        m.rawContent,
+        m.category.dbValue,
+        m.isSensitive ? 1 : 0,
+        _dateToDb(m.expiryDate),
+        m.recurrence.dbValue,
+        m.reminderOffsets?.join(','),
+        m.reminderMinutes,
+        m.remind ? 1 : 0,
+        m.isArchived ? 1 : 0,
+        _stamp(m.createdAt),
+        _stamp(m.updatedAt),
+      ],
+    );
 
-      await txn.delete('memory_metadata', where: 'memory_id = ?', whereArgs: [m.id]);
-      for (var i = 0; i < m.metadata.length; i++) {
-        final e = m.metadata[i];
-        await txn.insert('memory_metadata', {
-          'id': e.id,
-          'memory_id': m.id,
-          'meta_key': e.key,
-          'meta_value': e.value,
-          'position': i,
-        });
-      }
+    await txn.delete('memory_metadata', where: 'memory_id = ?', whereArgs: [m.id]);
+    for (var i = 0; i < m.metadata.length; i++) {
+      final e = m.metadata[i];
+      await txn.insert('memory_metadata', {
+        'id': e.id,
+        'memory_id': m.id,
+        'meta_key': e.key,
+        'meta_value': e.value,
+        'position': i,
+      });
+    }
 
-      await txn.delete('memory_attachments', where: 'memory_id = ?', whereArgs: [m.id]);
-      for (final a in m.attachments) {
-        await txn.insert('memory_attachments', {
-          'id': a.id,
-          'memory_id': m.id,
-          'file_path': a.filePath,
-          'mime_type': a.mimeType,
-        });
-      }
+    await txn.delete('memory_attachments', where: 'memory_id = ?', whereArgs: [m.id]);
+    for (final a in m.attachments) {
+      await txn.insert('memory_attachments', {
+        'id': a.id,
+        'memory_id': m.id,
+        'file_path': a.filePath,
+        'mime_type': a.mimeType,
+      });
+    }
 
-      await txn.delete('memory_tags', where: 'memory_id = ?', whereArgs: [m.id]);
-      for (final t in m.tags) {
-        final tagId = await _resolveTag(txn, t);
-        await txn.insert('memory_tags', {
-          'memory_id': m.id,
-          'tag_id': tagId,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
+    await txn.delete('memory_tags', where: 'memory_id = ?', whereArgs: [m.id]);
+    for (final t in m.tags) {
+      final tagId = await _resolveTag(txn, t);
+      await txn.insert('memory_tags', {
+        'memory_id': m.id,
+        'tag_id': tagId,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
 
-      await _index(txn, m.id);
-    });
+    await _index(txn, m.id);
   }
 
-  Future<void> setArchived(String id, bool archived) async {
+  Future<void> setArchived(String id, bool archived, {DateTime? at}) async {
     final db = await _db;
     await db.update(
       'memories',
-      {'is_archived': archived ? 1 : 0, 'updated_at': _stamp(DateTime.now())},
+      {'is_archived': archived ? 1 : 0, 'updated_at': _stamp(at ?? DateTime.now())},
       where: 'id = ?',
       whereArgs: [id],
     );

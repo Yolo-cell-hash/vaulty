@@ -79,8 +79,8 @@ Where the build stands against the plan's phases:
 | Phase | Status |
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
-| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Back up now, and a new phone restores them. Not yet: photos. |
-| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: the change feed and conflict copies, photo sync, and removing a lost device. |
+| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. Not yet: photos. |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: photo sync, and removing a lost device. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
 
@@ -177,8 +177,8 @@ flutter test
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
-database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, and the sync
-ledger keeps accounts apart.
+database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, the sync
+ledger keeps accounts apart, and conflict marks follow their item.
 `test/adaptive_test.dart` checks that each platform gets its own dialogs, pickers, toasts, menus and sheets, that
 a flow sheet closes whole and holds unsaved changes, and that swipe actions fire.
 `test/backup_reminder_test.dart` and `test/backup_card_test.dart` cover when a backup is due, when the nudge fires,
@@ -198,8 +198,14 @@ an unconfirmed recovery key, a second phone, two phones racing to make the vault
 approval, including a swapped-in key showing a different code. It also covers the recovery key and approval screens.
 `test/item_sync_test.dart` covers encrypted backup and restore between two phones against a fake server that keeps
 versions as [firestore.rules](firestore.rules) does: first upload, restore on a new phone, edits, deletes and
-tombstones, an edit beating a delete, the later edit winning, a write race, boxes moved or replayed by the server,
-another vault key, oversized items and accounts kept apart. The rules themselves aren't emulator-tested yet.
+tombstones, an edit beating a delete, two phones editing one item (a conflict copy, never a lost edit), keeping one
+or both versions, an edit made during a sync, a write race, boxes moved or replayed by the server, another vault key,
+oversized items and accounts kept apart. The fakes live in `test/support/sync_fakes.dart`.
+`test/live_sync_test.dart` covers the change feed with fake timers: an edit reaching the other phone, cached
+readings ignored, offline retries and catch-up, pending deletes waiting out the undo window, background, sign-out and
+an expired sign-in.
+`test/conflict_banner_test.dart` covers the conflict copy banner and its choices on an item's page.
+The rules themselves are tested on the Firestore emulator by scripts kept outside the repo.
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers.
 
@@ -219,6 +225,7 @@ providers each platform offers.
 | 3 | Recurrence |
 | 4 | Per-item reminders (`reminder_offsets`, `reminder_minutes`, `remind`) and soft delete (`deleted_at`) |
 | 5 | Sync ledger (`sync_items`): the server version each item was last in step with, per account |
+| 6 | Conflict copies (`sync_conflicts`): which item each conflict copy came from, and when |
 
 ## Privacy and accessibility
 

@@ -17,6 +17,7 @@ import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 import 'services/settings.dart';
 import 'state/calendar_state.dart';
+import 'state/sync_state.dart';
 import 'state/usage_state.dart';
 import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
@@ -91,6 +92,9 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   void _onLifecycle(AppLifecycleState s) {
     // Meetings move, and calendar access can change, while we're away.
     if (s == AppLifecycleState.resumed) ref.invalidate(calendarAccessProvider);
+    // Item sync listens only while the app is open (does nothing with accounts off).
+    if (s == AppLifecycleState.resumed) ref.read(itemSyncProvider.notifier).resumed();
+    if (s == AppLifecycleState.paused) ref.read(itemSyncProvider.notifier).paused();
     final settings = ref.read(settingsProvider);
     if (!settings.lockEnabled || AuthService.externalFlowActive) {
       if (_obscured) setState(() => _obscured = false);

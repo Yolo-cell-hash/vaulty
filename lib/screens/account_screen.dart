@@ -5,6 +5,7 @@ import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
 import '../state/account_state.dart';
+import '../state/conflict_state.dart';
 import '../state/sync_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -12,6 +13,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
+import 'memory_detail_screen.dart';
 import 'recovery_key_screen.dart';
 import 'web_sessions_screen.dart';
 
@@ -91,11 +93,24 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   /// Every item is sealed on this phone before it goes; photos stay here.
   static String _backupLine(SyncStatus sync) {
-    if (sync.running) return 'Backing up…';
+    if (sync.running) return 'Syncing…';
     if (sync.error != null) return sync.error!;
+    if (sync.live) return 'Up to date. Changes reach your other phones on their own';
     if (sync.lastSynced != null) return 'Up to date. Items are encrypted before they leave this phone';
     return 'Items are encrypted before they leave this phone';
   }
+
+  /// Conflict copies to look at, oldest first.
+  static List<String> _conflicts(WidgetRef ref) {
+    final marks = ref.watch(conflictsProvider).value ?? const {};
+    return (marks.entries.toList()..sort((a, b) => a.value.madeAt.compareTo(b.value.madeAt)))
+        .map((e) => e.key)
+        .toList();
+  }
+
+  static String _conflictLine(int n) => n == 1
+      ? 'Two phones changed one item at once. Pick a version'
+      : 'Two phones changed $n items at once. Pick versions';
 
   Future<void> _backUp() async {
     final toast = toaster(context);
@@ -107,7 +122,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     } else if (result == null) {
       toast('Unlock your vault on this phone first', icon: G.warning);
     } else {
-      toast('Backed up', icon: G.check);
+      toast('Synced', icon: G.check);
     }
   }
 
@@ -172,12 +187,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             ListGroup(
               children: [
                 ListRow(
-                  title: 'Back up now',
+                  title: 'Sync now',
                   subtitle: _backupLine(ref.watch(itemSyncProvider)),
                   glyph: G.lock,
                   chevron: false,
                   onTap: _busy || ref.watch(itemSyncProvider).running ? null : _backUp,
                 ),
+                if (_conflicts(ref).isNotEmpty)
+                  ListRow(
+                    title: 'Conflict copies',
+                    subtitle: _conflictLine(_conflicts(ref).length),
+                    glyph: G.warning,
+                    onTap: () {
+                      // Fixed now: the list empties once the copy is resolved,
+                      // and a route can be rebuilt after that.
+                      final id = _conflicts(ref).first;
+                      Navigator.of(
+                        context,
+                      ).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: id)));
+                    },
+                  ),
                 ListRow(
                   title: 'Approve a new phone',
                   subtitle: 'Let another phone open your vault',

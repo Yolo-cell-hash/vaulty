@@ -21,8 +21,9 @@ class VaultDatabase {
   /// Bump when adding a `_migrateToVn` step; each step must be idempotent.
   ///
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
-  /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger.
-  static const schemaVersion = 5;
+  /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
+  /// v6 conflict copies.
+  static const schemaVersion = 6;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -68,6 +69,7 @@ class VaultDatabase {
     if (from < 3) await _migrateToV3(db);
     if (from < 4) await _migrateToV4(db);
     if (from < 5) await _migrateToV5(db);
+    if (from < 6) await _migrateToV6(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -160,6 +162,16 @@ class VaultDatabase {
         PRIMARY KEY (account, memory_id)
       )''');
 
+  /// v6: which items are conflict copies (item_sync.dart): made when two
+  /// phones changed one item before either saw the other's edit. No foreign
+  /// key, so a mark survives an undone delete; orphans are dropped on open.
+  static Future<void> _migrateToV6(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_conflicts (
+        memory_id TEXT PRIMARY KEY NOT NULL,
+        original_id TEXT NOT NULL,
+        made_at TEXT NOT NULL
+      )''');
+
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);
 
@@ -173,6 +185,7 @@ class VaultDatabase {
       [cutoff],
     );
     await db.delete('memories', where: expired, whereArgs: [cutoff]);
+    await db.delete('sync_conflicts', where: 'memory_id NOT IN (SELECT id FROM memories)');
     for (final f in files) {
       try {
         await File(f['file_path'] as String).delete();

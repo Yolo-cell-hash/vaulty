@@ -63,8 +63,21 @@ account reach only its own record, checks the shape and size, and shuts everythi
 time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
 sealed under the item key, at most 256 KiB). A delete keeps only `version`, `updated` and `deleted: true`. The item
 key is made when the item is first uploaded and kept across its later versions; an edit after a delete gets a new one.
-The box holds `{"format": 1, "memory": …}` as JSON, the same item shape as the `.vault` backup, without photos.
+The box holds `{"format": 1, "memory": …}` as JSON, the same item shape as the `.vault` backup, without photos. A
+conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was made>}` inside the box, so the server
+can't tell a copy from any other new item; phones that don't know the field ignore it.
 Writes go through a transaction that checks the version it read, so two phones can't silently overwrite each other.
+
+**Live sync:** each signed-in phone keeps a Firestore listener on its own `items` collection while the app is open,
+and runs a sync pass when the server reports a change. Only readings the server confirmed are used (never a cached
+one), and a reading older than the phone's own record of the last agreed version is replaced by a fresh read. The
+listener stops when the app goes to the background and on sign-out.
+
+**Conflicts:** each phone records the version and edit time it last agreed with the server. If both this phone and
+the server changed an item since then, and the two versions differ in more than their edit time, nothing is
+overwritten: the server's version keeps the item id, and this phone's version becomes a new item (new id, new item
+key, the same tags, no photos) marked as a conflict copy. The person keeps one, or both, on the item's page; each
+choice is an ordinary edit or delete, so every phone settles on the same result. An edit still beats a delete.
 
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
@@ -128,8 +141,9 @@ one entry per account named `com.apex.vaulty.vault_key.<account uid>`, holding t
 
 ## What the server can learn
 
-Account email, sign-in provider, device list, how many items there are, their sizes and when they change, and when a
-website session was opened, for how long, and the label its browser gave. Never a
+Account email, sign-in provider, device list, how many items there are, their sizes and when they change,
+when each phone has the app open (its live listener), and when a website session was opened, for how long, and
+the label its browser gave. Never a
 title, detail, person, date, photo or search, and never a key it can use.
 
 ## Open questions for the reviewer
@@ -146,8 +160,16 @@ title, detail, person, date, photo or search, and never a key it can use.
 - Items: the version is in the associated data, so the server can't replay an old box as a newer version or move a
   box to another item or account. It can still hold back new writes, show an older version with its own number, or
   hide an item. Is that acceptable for phase 1, or should a phone keep a signed list of what it last saw?
-- Items: the later edit wins by the phones' own clocks, to the second. Box sizes show roughly how long an item is
-  (no padding). Should boxes be padded to size buckets?
+- Items: box sizes show roughly how long an item is (no padding). Should boxes be padded to size buckets?
+- Conflict copies: the mark and the original's id are sealed inside the copy's box, but the server still sees a new
+  item appear moments after a refused write to another one, so it can guess which item a copy belongs to. Is that
+  acceptable?
+- Conflict copies: a copy gets a fresh item key and starts at version 1, so it reads as an ordinary new item. Should
+  it instead be bound to the original (for example the original's id in its associated data), so the server can't
+  hand a copy to the wrong item? Today the id inside the box is only used to show the link.
+- Live sync: the listener tells the server, in real time, when each phone is open, and change timing shows which
+  phones edit together. Is that more than phase 1's "when they change" already admits, or should a phone poll at
+  set times instead?
 - **View-only website** (reviewer, please look at these first; nothing here is deployed):
   - The browser gets item keys, not the vault key. But an item keeps its key across edits, so a browser that kept
     the keys past its session could open later versions of those items if it ever got the boxes again. The rules

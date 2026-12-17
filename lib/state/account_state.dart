@@ -78,11 +78,12 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     return true;
   }
 
-  /// Items first, then the vault record, while the account still exists to
-  /// authorise both.
+  /// The vault record first, then the items, while the account still exists
+  /// to authorise both. With the record gone the rules refuse new items, so
+  /// another signed-in phone syncing during the sweep can't put one back.
   static Future<void> _deleteServerCopies(String uid) async {
-    await ItemSyncNotifier.server.deleteAll(uid);
     await VaultSetup.deleteServerCopy(uid);
+    await ItemSyncNotifier.server.deleteAll(uid);
   }
 
   /// On a new phone: asks a phone with the vault to approve this one.
