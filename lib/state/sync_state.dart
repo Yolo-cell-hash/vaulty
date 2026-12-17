@@ -98,7 +98,7 @@ class _VaultLocal implements SyncLocal {
   final Ref ref;
 
   @override
-  Future<List<Memory>> items() => ref.read(vaultProvider.notifier).snapshot();
+  Future<List<Memory>> items() => ref.read(vaultProvider.notifier).syncSnapshot();
 
   @override
   Future<Map<String, ConflictMark>> conflicts() => const ConflictStore().all();

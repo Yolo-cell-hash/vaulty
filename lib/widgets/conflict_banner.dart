@@ -62,11 +62,14 @@ class _CopyBannerState extends ConsumerState<_CopyBanner> {
 
   Future<void> _do(Future<void> Function() job, String done, {bool leave = true}) async {
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     final toast = toaster(context);
     setState(() => _busy = true);
     try {
       await job();
-      if (leave && nav.canPop()) nav.pop();
+      // Only this item's page, and only if it's still on top: Back may have
+      // closed it while the job ran.
+      if (leave && page != null && page.isCurrent) nav.pop();
       toast(done, icon: G.check);
     } finally {
       if (mounted) setState(() => _busy = false);

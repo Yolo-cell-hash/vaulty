@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vaulty/data/conflict_store.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/item_sync.dart';
@@ -38,12 +39,8 @@ void main() {
     });
   });
 
-  Memory memory(String id) => Memory(
-    id: id,
-    title: 'Item $id',
-    createdAt: DateTime.utc(2026, 1, 1),
-    updatedAt: DateTime.utc(2026, 1, 1),
-  );
+  Memory memory(String id) =>
+      Memory(id: id, title: 'Item $id', createdAt: DateTime.utc(2026, 1, 1), updatedAt: DateTime.utc(2026, 1, 1));
 
   test('saving, archiving and deleting while the archived list is watched', () async {
     final seen = <int>[];
@@ -81,5 +78,66 @@ void main() {
 
     await vault.applySynced(changed: const [], removed: ['copy'], marks: {'copy': null});
     expect((await container.read(vaultProvider.future)).map((m) => m.id), ['a']);
+  });
+
+  test('two saves of one item never share an edit time, even within a second', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    final first = (await vault.snapshot()).single.updatedAt;
+    await vault.save(memory('a').copyWith(title: 'Again'));
+    final second = (await vault.snapshot()).single.updatedAt;
+    expect(second.difference(first).inSeconds, greaterThanOrEqualTo(1));
+  });
+
+  test('an item in its undo window counts as here and unchanged for sync', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    final saved = (await vault.snapshot()).single;
+    await vault.delete(saved);
+    expect(await vault.snapshot(), isEmpty);
+    expect((await vault.syncSnapshot()).map((m) => m.id), ['a']);
+
+    // A change from another phone waits until the delete is final or undone.
+    final skipped = await vault.applySynced(
+      changed: [saved.copyWith(title: 'Edited there')],
+      removed: const [],
+      seen: {'a': saved.updatedAt},
+    );
+    expect(skipped, {'a'});
+    await vault.undoDelete('a');
+    expect((await vault.snapshot()).single.title, 'Item a');
+  });
+
+  test('an edit made while synced changes are applied lands after them', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    final saved = (await vault.snapshot()).single;
+    final applying = vault.applySynced(
+      changed: [saved.copyWith(title: 'From the other phone')],
+      removed: const [],
+      seen: {'a': saved.updatedAt},
+    );
+    final editing = vault.save(saved.copyWith(title: 'Edited here'));
+    expect(await applying, isEmpty);
+    await editing;
+    final now = (await vault.snapshot()).single;
+    expect(now.title, 'Edited here');
+    expect(now.updatedAt.isAfter(saved.updatedAt), isTrue);
+  });
+
+  test('keeping both clears the conflict mark only with the save', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.applySynced(
+      changed: [memory('copy')],
+      removed: const [],
+      marks: {'copy': ConflictMark(originalId: 'a', madeAt: DateTime.utc(2026, 1, 2))},
+    );
+    expect((await const ConflictStore().all()).keys, ['copy']);
+    await vault.save(memory('copy'), clearConflict: true);
+    expect(await const ConflictStore().all(), isEmpty);
   });
 }

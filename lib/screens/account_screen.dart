@@ -198,9 +198,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     title: 'Conflict copies',
                     subtitle: _conflictLine(_conflicts(ref).length),
                     glyph: G.warning,
-                    onTap: () => Navigator.of(context).push(
-                      screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: _conflicts(ref).first)),
-                    ),
+                    onTap: () {
+                      // Fixed now: the list empties once the copy is resolved,
+                      // and a route can be rebuilt after that.
+                      final id = _conflicts(ref).first;
+                      Navigator.of(
+                        context,
+                      ).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: id)));
+                    },
                   ),
                 ListRow(
                   title: 'Approve a new phone',

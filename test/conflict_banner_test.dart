@@ -143,12 +143,16 @@ class _Vault extends VaultNotifier {
   final List<Memory> _seed;
   final saved = <Memory>[];
   final deleted = <String>[];
+  final cleared = <String>[];
 
   @override
   Future<List<Memory>> build() async => _seed;
 
   @override
-  Future<void> save(Memory memory) async => saved.add(memory);
+  Future<void> save(Memory memory, {bool clearConflict = false}) async {
+    saved.add(memory);
+    if (clearConflict) cleared.add(memory.id);
+  }
 
   @override
   Future<void> delete(Memory memory) async => deleted.add(memory.id);

@@ -42,6 +42,27 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   List<Memory> get _items => state.value ?? const [];
 
+  Future<void> _tail = Future.value();
+
+  /// Runs writes one at a time, so sync's check that an item is unchanged
+  /// and its write of the synced copy can't have an edit here land between
+  /// them.
+  Future<T> _serial<T>(Future<T> Function() body) {
+    final run = _tail.then((_) => body());
+    _tail = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  /// An edit time for a save: now, but always at least a second after the
+  /// item's last one, since the database keeps whole seconds. Sync tells an
+  /// edit made while it ran by its edit time, so two saves must never share one.
+  static DateTime _editTime(DateTime? previous) {
+    final now = DateTime.now();
+    if (previous == null) return now;
+    final last = previous.millisecondsSinceEpoch ~/ 1000;
+    return now.millisecondsSinceEpoch ~/ 1000 > last ? now : DateTime.fromMillisecondsSinceEpoch((last + 1) * 1000);
+  }
+
   /// Completes once the OS reminder queue matches the latest vault state.
   Future<void> pendingReschedule = Future.value();
 
@@ -105,18 +126,21 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// deleted on another phone. [marks] sets or clears conflict marks.
   ///
   /// [seen] is each item's edit time when sync read it (null: not here). An
-  /// item edited or deleted here since is skipped, so an edit made while sync
-  /// ran is never overwritten; the skipped ids are returned.
+  /// item edited or deleted here since, or waiting out its undo window, is
+  /// skipped, so an edit made while sync ran is never overwritten; the
+  /// skipped ids are returned. Edits here wait while this runs.
   Future<Set<String>> applySynced({
     required List<Memory> changed,
     required List<String> removed,
     Map<String, ConflictMark?> marks = const {},
     Map<String, DateTime?> seen = const {},
-  }) async {
+  }) => _serial(() async {
     final existing = {for (final m in await snapshot()) m.id: m};
     final skipped = <String>{
       for (final id in seen.keys)
-        if (existing[id]?.updatedAt.millisecondsSinceEpoch != seen[id]?.millisecondsSinceEpoch) id,
+        if (_pendingDeletes.containsKey(id) ||
+            existing[id]?.updatedAt.millisecondsSinceEpoch != seen[id]?.millisecondsSinceEpoch)
+          id,
     };
     for (final incoming in changed) {
       if (skipped.contains(incoming.id)) continue;
@@ -125,6 +149,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     for (final id in removed) {
       if (skipped.contains(id)) continue;
       _pendingDeletes.remove(id)?.cancel();
+      _pendingMemories.remove(id);
       await repository.delete(id);
       for (final a in existing[id]?.attachments ?? const <Attachment>[]) {
         await AttachmentStore.remove(a);
@@ -138,14 +163,25 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     // the marks just written.
     await _reload();
     return skipped;
-  }
+  });
 
   /// A delete is still in its undo window: sync waits for it.
   bool get deletesPending => _pendingDeletes.isNotEmpty;
 
-  Future<void> save(Memory memory) async {
-    final previous = _items.where((m) => m.id == memory.id).firstOrNull;
-    await repository.save(memory.copyWith(updatedAt: DateTime.now()));
+  /// What sync sees of this phone: the vault, with items still in their undo
+  /// window counted as here and unchanged, so a delete never reaches the
+  /// other phones before it can no longer be undone.
+  Future<List<Memory>> syncSnapshot() => _serial(() async {
+    final items = await snapshot();
+    final here = {for (final m in items) m.id};
+    return [...items, ..._pendingMemories.values.where((m) => !here.contains(m.id))];
+  });
+
+  /// [clearConflict] also drops the item's conflict mark, once it's saved.
+  Future<void> save(Memory memory, {bool clearConflict = false}) => _serial(() async {
+    final previous = _items.where((m) => m.id == memory.id).firstOrNull ?? _pendingMemories[memory.id];
+    await repository.save(memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)));
+    if (clearConflict) await const ConflictStore().setAll({memory.id: null});
     if (previous != null) {
       final kept = memory.attachments.map((a) => a.id).toSet();
       for (final a in previous.attachments.where((a) => !kept.contains(a.id))) {
@@ -153,23 +189,23 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       }
     }
     await _reload();
-  }
+  });
 
   /// Saves several new memories at once (a calendar import), re-planning
   /// reminders once rather than after each.
-  Future<void> saveAll(List<Memory> memories) async {
+  Future<void> saveAll(List<Memory> memories) => _serial(() async {
     final now = DateTime.now();
     for (final m in memories) {
       await repository.save(m.copyWith(updatedAt: now));
     }
     await _reload();
-  }
+  });
 
-  Future<void> setArchived(String id, bool archived) async {
+  Future<void> setArchived(String id, bool archived) => _serial(() async {
     await repository.setArchived(id, archived);
     Analytics.track(UsageEvent.itemArchived(archived: archived));
     await _reload();
-  }
+  });
 
   /// Sets a new date on a one-off item ("Renewed it!").
   Future<void> renew(Memory memory, DateTime newDate) async {
@@ -179,26 +215,32 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   final _pendingDeletes = <String, Timer>{};
 
+  /// The items behind [_pendingDeletes], as they were when deleted.
+  final _pendingMemories = <String, Memory>{};
+
   /// Deletes with an undo window: the memory disappears now, but is only
   /// removed for good (with its photos) once [VaultDatabase.undoWindow] passes.
   /// If the app is closed first, the purge on next open finishes the job.
-  Future<void> delete(Memory memory) async {
+  Future<void> delete(Memory memory) => _serial(() async {
     await repository.softDelete(memory.id);
     _pendingDeletes.remove(memory.id)?.cancel();
     _pendingDeletes[memory.id] = Timer(VaultDatabase.undoWindow, () => _finishDelete(memory));
+    _pendingMemories[memory.id] = memory;
     Analytics.track(UsageEvent.itemDeleted());
     await _reload();
-  }
+  });
 
-  Future<void> undoDelete(String id) async {
+  Future<void> undoDelete(String id) => _serial(() async {
     _pendingDeletes.remove(id)?.cancel();
+    _pendingMemories.remove(id);
     await repository.undoDelete(id);
     Analytics.track(UsageEvent.deleteUndone());
     await _reload();
-  }
+  });
 
-  Future<void> _finishDelete(Memory memory) async {
+  Future<void> _finishDelete(Memory memory) => _serial(() async {
     _pendingDeletes.remove(memory.id);
+    _pendingMemories.remove(memory.id);
     try {
       await repository.finishDelete(memory.id);
       for (final a in memory.attachments) {
@@ -207,7 +249,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     } catch (e) {
       debugPrint('finishing delete failed (will retry on next open): $e');
     }
-  }
+  });
 
   /// Renames or re-emojis a person/tag; renaming onto an existing name merges.
   Future<String> updateTag(Tag tag) async {
@@ -228,7 +270,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// Merges a decrypted backup. For ids that already exist, the copy that
   /// was edited most recently wins, so an old backup never clobbers new edits.
-  Future<RestoreSummary> restore(BackupContents backup) async {
+  Future<RestoreSummary> restore(BackupContents backup) => _serial(() async {
     final existing = {for (final m in await snapshot()) m.id: m};
     var added = 0, updated = 0, skipped = 0;
     for (final incoming in backup.memories) {
@@ -255,13 +297,14 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     await _reload();
     Analytics.track(UsageEvent.backupRestored(restored: added + updated));
     return RestoreSummary(added: added, updated: updated, skipped: skipped);
-  }
+  });
 
   Future<void> nuke() async {
     for (final t in _pendingDeletes.values) {
       t.cancel();
     }
     _pendingDeletes.clear();
+    _pendingMemories.clear();
     await NotificationService.cancelAll();
     // Vaulty's calendar holds item titles, so it goes too.
     if (ref.read(settingsProvider).calendarSync) {

@@ -208,9 +208,14 @@ class ItemSync {
       } else {
         // Both phones changed it. The server's copy keeps the item; this
         // phone's becomes a conflict copy, so neither edit is lost.
-        final copy = _copyOf(m);
-        final mark = ConflictMark(originalId: id, madeAt: _clock());
         take(id, m, r, theirs);
+        // The copy's id comes from this edit and the server version it met,
+        // so a pass that stopped after uploading the copy makes the same one
+        // again. Once the server has it, it comes back like any new item.
+        final copyId = conflictCopyId(id, m.updatedAt, r.version);
+        if (remote.containsKey(copyId)) continue;
+        final copy = _copyOf(m, copyId);
+        final mark = ConflictMark(originalId: id, madeAt: _clock());
         changed.add(copy);
         marksOut[copy.id] = mark;
         seen[copy.id] = null;
@@ -252,10 +257,18 @@ class ItemSync {
     return (memory: opened.memory, conflict: opened.conflict, itemKey: itemKey);
   }
 
-  /// This phone's copy under a new id, for a conflict copy. Its photos stay
-  /// with the original, and its detail rows get ids of their own.
-  Memory _copyOf(Memory m) => Memory(
-    id: _newId(),
+  /// The id of the conflict copy made from this phone's version of [itemId],
+  /// edited at [edited], when the server had moved on to [serverVersion].
+  @visibleForTesting
+  static String conflictCopyId(String itemId, DateTime edited, int serverVersion) => const Uuid().v5(
+    Namespace.url.value,
+    'https://vaulty.invalid/conflict-copy/$itemId/${edited.toUtc().millisecondsSinceEpoch ~/ 1000}/$serverVersion',
+  );
+
+  /// This phone's copy under [id], for a conflict copy. Its photos stay with
+  /// the original, and its detail rows get ids of their own.
+  Memory _copyOf(Memory m, String id) => Memory(
+    id: id,
     title: m.title,
     rawContent: m.rawContent,
     category: m.category,

@@ -21,22 +21,23 @@ class ConflictActions {
   const ConflictActions(this.ref);
   final WidgetRef ref;
 
-  VaultNotifier get _vault => ref.read(vaultProvider.notifier);
+  // Each action reads the notifier once, before any await: the page (and its
+  // ref) may be gone by the time the first write finishes.
 
-  /// Keeps both as separate items: the copy loses its mark.
-  Future<void> keepBoth(Memory copy) async {
-    await const ConflictStore().setAll({copy.id: null});
-    await _vault.save(copy);
-  }
+  /// Keeps both as separate items: the copy is saved again without its mark.
+  /// The mark is cleared only after the save, so a failed save leaves the
+  /// conflict in place to try again.
+  Future<void> keepBoth(Memory copy) => ref.read(vaultProvider.notifier).save(copy, clearConflict: true);
 
   /// Keeps the original's version and deletes the copy.
-  Future<void> keepOriginal(Memory copy) => _vault.delete(copy);
+  Future<void> keepOriginal(Memory copy) => ref.read(vaultProvider.notifier).delete(copy);
 
   /// Keeps the copy's version under the original's id (so its reminders and
   /// photos stay put) and deletes the copy.
   Future<void> keepCopy(Memory copy, Memory original) async {
-    await _vault.save(withContentOf(original, copy));
-    await _vault.delete(copy);
+    final vault = ref.read(vaultProvider.notifier);
+    await vault.save(withContentOf(original, copy));
+    await vault.delete(copy);
   }
 }
 

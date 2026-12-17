@@ -251,4 +251,22 @@ void main() {
     await first;
     await eventually(() => server.stored[uid]?.containsKey('m2') ?? false);
   });
+
+  test('a change while a pass runs waits for the foreground if the app goes to the background', () async {
+    final onB = liveFor(b);
+    final gate = Completer<void>();
+    server.beforeNextPut = () => gate.future;
+    b.put(memory('m1'));
+    final first = onB.now();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    b.put(memory('m2', title: 'Wi-Fi'));
+    onB.changedHere();
+    onB.pause();
+    gate.complete();
+    await first;
+    await quiet();
+    expect(server.stored[uid]!.containsKey('m2'), isFalse, reason: 'no pass in the background');
+    await onB.resume();
+    expect(server.stored[uid]!.containsKey('m2'), isTrue);
+  });
 }

@@ -188,6 +188,27 @@ void main() {
     expect(b.copies['m1']!.single.title, 'From B');
   });
 
+  test('a pass that stops after sending a conflict copy makes no second copy when it tries again', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.put(memory('m1', title: 'From A', updated: DateTime.utc(2026, 5, 2)));
+    await a.sync(uid);
+    b.put(memory('m1', title: 'From B', updated: DateTime.utc(2026, 5, 1)));
+    b.put(memory('zz', title: 'New on B'));
+    // The copy goes up, then the connection drops before B saves anything.
+    server.beforeNextPut = () async => server.beforeNextPut = () async => server.offline = true;
+    await expectLater(b.sync(uid), throwsA(isA<SyncOffline>()));
+    expect(b.copies, isEmpty);
+    server.offline = false;
+    await b.sync(uid);
+    expect(b.mine['m1']!.title, 'From A');
+    expect(b.copies['m1']!.single.title, 'From B');
+    expect(server.stored[uid]!.length, 3, reason: 'm1, one copy, and zz');
+    await a.sync(uid);
+    expect(a.copies['m1']!.single.title, 'From B');
+  });
+
   test('the same edit on both phones is not a conflict', () async {
     a.put(memory('m1'));
     await a.sync(uid);

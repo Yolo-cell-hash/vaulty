@@ -111,6 +111,8 @@ class LiveSync {
   /// called meanwhile.
   void changedHere() {
     if (_stopped) return;
+    // In the background: resume's catch-up pass picks the change up.
+    if (!_wanted) return;
     if (_running != null) {
       _again = true;
       return;
@@ -157,12 +159,12 @@ class LiveSync {
     // A pass now would see the item gone and send the delete before the
     // person can undo it. A manual backup goes ahead, as before.
     if (!manual && deletesPending()) {
-      _schedule(localDelay);
+      if (_wanted) _schedule(localDelay);
       return Future.value();
     }
     return _running = _sync().whenComplete(() {
       _running = null;
-      if (_again && !_stopped) {
+      if (_again && !_stopped && _wanted) {
         _again = false;
         // Delayed like any change here: the change may be a pending delete.
         _schedule(localDelay);
