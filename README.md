@@ -72,8 +72,9 @@ SQLCipher database stays the source of truth.
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
   delete). Photos, once Cloud Storage is set up, go to `vaults/{uid}/photos/{photoId}`, each sealed on the phone
-  under its own key. [firestore.rules](firestore.rules) and [storage.rules](storage.rules) are the source for the
-  rules; paste them into the Firebase console after a change.
+  under its own key, up to 500 MiB per account, counted at `usage/{uid}` by [Cloud Functions](functions/README.md).
+  [firestore.rules](firestore.rules) and [storage.rules](storage.rules) are the source for the rules; deploy them
+  with the functions (ACCOUNTS.md, item 7).
 
 Where the build stands against the plan's phases:
 
@@ -108,8 +109,9 @@ lib/
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
-storage.rules    Cloud Storage security rules for sealed photos (not published yet)
-firebase.json    Hosting for the website, and the Firebase emulators for both rules files
+storage.rules    Cloud Storage security rules for sealed photos, with the per-account quota
+firebase.json    Hosting for the website, the Cloud Functions, and the Firebase emulators
+functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
 web/             the website's page and icons

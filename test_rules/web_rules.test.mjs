@@ -1,5 +1,6 @@
-// The view-only website's rules (KEYS.md, flow 6), and that items stay the
-// owner's to write.
+// The view-only website's rules (KEYS.md, flow 6), that items stay the
+// owner's to write, that email accounts write only once confirmed, and that
+// the photo storage count is the server's to keep.
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -28,7 +29,8 @@ const inMinutes = (m) => Timestamp.fromMillis(Math.floor((Date.now() + m * 60000
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-vaulty',
-    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8085 },
+    // Host and port come from the emulator (firebase emulators:exec).
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
   });
 });
 after(() => env.cleanup());
@@ -158,4 +160,31 @@ test('items are still the owner’s to read and write', async () => {
   await assertSucceeds(setDoc(doc(db, `vaults/${OWNER}/items/a`), { version: 2, updated: serverTimestamp(), deleted: true }));
   await assertFails(getDocs(collection(as(OTHER), `vaults/${OWNER}/items`)));
   await assertFails(setDoc(doc(as(OTHER), `vaults/${OWNER}/items/c`), { version: 1, updated: serverTimestamp(), deleted: true }));
+});
+
+const emailAccount = (uid, confirmed) =>
+  env.authenticatedContext(uid, { firebase: { sign_in_provider: 'password' }, email_verified: confirmed }).firestore();
+
+test('an email account reaches its vault only once the email is confirmed', async () => {
+  const item = { version: 1, updated: serverTimestamp(), deleted: false, key: bytes(73), box: bytes(60) };
+  const waiting = emailAccount(OWNER, false);
+  await assertFails(getDoc(doc(waiting, `vaults/${OWNER}`)));
+  await assertFails(setDoc(doc(waiting, `vaults/${OWNER}/items/b`), item));
+  const confirmed = emailAccount(OWNER, true);
+  await assertSucceeds(getDoc(doc(confirmed, `vaults/${OWNER}`)));
+  await assertSucceeds(setDoc(doc(confirmed, `vaults/${OWNER}/items/b`), item));
+  // Apple and Google confirm the email themselves.
+  const google = env.authenticatedContext(OWNER, { firebase: { sign_in_provider: 'google.com' } }).firestore();
+  await assertSucceeds(getDoc(doc(google, `vaults/${OWNER}`)));
+});
+
+test('the photo storage count is read by its owner and written only by the server', async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), `usage/${OWNER}`), { bytes: 1000 }));
+  await assertSucceeds(getDoc(doc(as(OWNER), `usage/${OWNER}`)));
+  await assertFails(setDoc(doc(as(OWNER), `usage/${OWNER}`), { bytes: 0 }));
+  await assertFails(updateDoc(doc(as(OWNER), `usage/${OWNER}`), { bytes: 0 }));
+  await assertFails(deleteDoc(doc(as(OWNER), `usage/${OWNER}`)));
+  await assertFails(setDoc(doc(as(OWNER), `usage/${OWNER}/photos/p1`), { size: 0 }));
+  await assertFails(getDoc(doc(as(OTHER), `usage/${OWNER}`)));
+  await assertFails(getDoc(doc(emailAccount(OWNER, false), `usage/${OWNER}`)));
 });

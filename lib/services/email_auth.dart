@@ -116,7 +116,11 @@ class FirebaseEmailAuth implements EmailAuth {
     final user = _auth.currentUser;
     if (user == null) return false;
     await user.reload();
-    return _auth.currentUser?.emailVerified ?? false;
+    final verified = _auth.currentUser?.emailVerified ?? false;
+    // The rules let an email account in only once its token says it's
+    // confirmed, and the token from before the link still says it isn't.
+    if (verified) await _auth.currentUser?.getIdToken(true);
+    return verified;
   });
 
   @override

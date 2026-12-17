@@ -1,14 +1,31 @@
 rules_version = '2';
 
 // Vaulty's photos, sealed on the phone before upload (KEYS.md, photo_sync.dart).
-// Each account reaches its own folder and nothing else. Not published yet: once
-// Cloud Storage is set up, paste this into Firebase console → Storage → Rules
-// after any change, and keep this file as the source.
+// Each account reaches its own folder and nothing else, up to its quota. Keep
+// this file as the source and deploy it with the functions that keep the
+// count (ACCOUNTS.md): firebase deploy --only functions,firestore:rules,storage
 service firebase.storage {
   match /b/{bucket}/o {
 
+    // Email accounts count only once the email is confirmed. Apple and Google
+    // confirm it themselves.
+    function verified() {
+      return request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'password'
+        || request.auth.token.get('email_verified', false) == true;
+    }
+
     function signedInAs(uid) {
-      return request.auth != null && request.auth.uid == uid;
+      return request.auth != null && request.auth.uid == uid && verified();
+    }
+
+    // 500 MiB of sealed photos per account (PhotoSync.defaultQuota). The count
+    // in usage/{uid} is kept by functions/index.js as photos come and go; no
+    // count yet means nothing stored. Uploads at the same moment can pass it
+    // by a few photos at most.
+    function underQuota(uid) {
+      let usage = /databases/(default)/documents/usage/$(uid);
+      return !firestore.exists(usage)
+        || firestore.get(usage).data.bytes + request.resource.size <= 500 * 1024 * 1024;
     }
 
     // One sealed photo: 0x01 ‖ nonce (24) ‖ ciphertext ‖ tag (16), so at least
@@ -27,7 +44,7 @@ service firebase.storage {
     // existing one is checked as create (the emulator does this).
     match /vaults/{uid}/photos/{photoId} {
       allow read, delete: if signedInAs(uid);
-      allow create: if signedInAs(uid) && resource == null && validPhoto(photoId);
+      allow create: if signedInAs(uid) && resource == null && validPhoto(photoId) && underQuota(uid);
     }
   }
 }

@@ -119,14 +119,14 @@ steps only you can do.
 6. **Check on a real phone** after the setup above: every sign-in on both platforms, the email links (confirm and
    reset) opening and working, and deleting an Apple account on Android (Apple's token revocation may not be
    available there; the account is still deleted).
-7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), with
-   emulator tests for [storage.rules](storage.rules) in [rules_test](rules_test). To turn it on: **set up Cloud
-   Storage** in the Firebase console (it needs the Blaze plan, with a budget alert), then **publish
-   [storage.rules](storage.rules)** there. Still to do: a server-side limit on each account's photo space (the 1 GB is
-   counted on the phone only), a sweep for objects no item names (from uploads cut off mid-way), and shrinking photos
-   to about 300 KB before sealing, which the plan names as the biggest cost lever.
-8. **Firestore rules and unconfirmed emails:** the app never makes a vault for an unconfirmed email, but the rules
-   don't check it yet. Adding `request.auth.token.email_verified == true` for the `password` provider is worth doing
-   next.
+7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), and so is
+   the server side ([functions](functions/README.md)): a count of each account's stored photo bytes, a 500 MiB limit
+   in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
+   the Firebase console with the bucket in `asia-south1` (Blaze plan, with a budget alert), then deploy:
+   `firebase deploy --only functions,firestore:rules,storage --project vaulty-e33af`. The first deploy asks to let
+   Cloud Storage read Firestore, for the quota check: say yes. Still to do: shrinking photos before sealing, which the
+   plan names as the biggest cost lever.
+8. **Unconfirmed emails:** done. The rules let an email account into its vault, items and photos only once its email
+   is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
 9. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).

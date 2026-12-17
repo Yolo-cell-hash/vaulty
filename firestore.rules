@@ -6,8 +6,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Email accounts count only once the email is confirmed (the app never
+    // makes a vault before that). Apple and Google confirm it themselves.
+    function verified() {
+      return request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'password'
+        || request.auth.token.get('email_verified', false) == true;
+    }
+
     function signedInAs(uid) {
-      return request.auth != null && request.auth.uid == uid;
+      return request.auth != null && request.auth.uid == uid && verified();
     }
 
     // The vault key sealed under the recovery key: 1 + 24 + 32 + 16 bytes.
@@ -158,6 +165,14 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/vaults/$(request.auth.uid)/webSessions/$(linkId));
       allow delete: if request.auth != null
         && (request.auth.uid == linkId || resource.data.get('uid', '') == request.auth.uid);
+    }
+
+    // ----- Photo storage count (functions/index.js) -----
+    // Kept by the server as sealed photos come and go; the app reads it to show
+    // how full storage is, and storage.rules reads it to refuse uploads past the
+    // quota. Only the server writes it, and its per-photo entries stay shut.
+    match /usage/{uid} {
+      allow read: if signedInAs(uid);
     }
 
     // Everything else stays shut.
