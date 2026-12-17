@@ -54,7 +54,8 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
 
   Future<void> _signIn(SignInMethod method) async {
     setState(() => _busy = method);
-    final outcome = await signInWith(context, ref, method);
+    // Vaulty had no accounts before, so whoever is here most likely needs one.
+    final outcome = await signInWith(context, ref, method, newAccount: true);
     // Once signed in, the app swaps this screen for the vault.
     if (!mounted) return;
     setState(() {

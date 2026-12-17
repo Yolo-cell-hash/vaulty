@@ -385,13 +385,16 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('"Continue with email" opens the email screen', (tester) async {
+    testWidgets('"Continue with email" opens the email screen, on making an account', (tester) async {
       await openGate(tester);
       await tester.tap(find.text('Continue with email'));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 200));
       }
       expect(find.byType(EmailSignInScreen), findsOneWidget);
+      // Nobody had an account before, so the gate starts on making one.
+      expect(find.text('Create account'), findsWidgets);
+      expect(find.text('I already have an account'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
       // Vo’s blink waits on a plain delay; let it lapse once he’s gone.

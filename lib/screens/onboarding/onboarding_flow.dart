@@ -107,7 +107,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
 
   Future<void> _signIn(SignInMethod method, {required bool returning}) async {
     setState(() => _busy = method);
-    final outcome = await signInWith(context, ref, method);
+    final outcome = await signInWith(context, ref, method, newAccount: !returning);
     if (!mounted) return;
     setState(() => _busy = null);
     if (outcome != SignInOutcome.signedIn) return;

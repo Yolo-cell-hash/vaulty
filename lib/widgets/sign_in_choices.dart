@@ -33,10 +33,18 @@ enum SignInOutcome {
 /// on this phone: a new recovery key to save, or approval from a phone that
 /// has the vault (or the recovery key). Problems are shown as toasts.
 ///
+/// [newAccount] says who is most likely asking: someone without an account
+/// yet, so email opens on making one (signing in is a tap away there).
+///
 /// The screen that called this may be gone by the time it returns (the app
 /// swaps it for the home screen once signed in), so everything it needs is
 /// read up front and the follow-ups go on the root navigator.
-Future<SignInOutcome> signInWith(BuildContext context, WidgetRef ref, SignInMethod method) async {
+Future<SignInOutcome> signInWith(
+  BuildContext context,
+  WidgetRef ref,
+  SignInMethod method, {
+  bool newAccount = false,
+}) async {
   final toast = toaster(context);
   final nav = Navigator.of(context, rootNavigator: true);
   final notifier = ref.read(accountProvider.notifier);
@@ -45,7 +53,11 @@ Future<SignInOutcome> signInWith(BuildContext context, WidgetRef ref, SignInMeth
       // Sign in, sign up, confirm the email or reset the password there;
       // true once signed in with a confirmed email.
       final emailDone = await nav.push<bool>(
-        screenRoute(AppScreen.emailSignIn, (_) => const EmailSignInScreen(), fullscreenDialog: true),
+        screenRoute(
+          AppScreen.emailSignIn,
+          (_) => EmailSignInScreen(start: newAccount ? EmailStep.create : EmailStep.signIn),
+          fullscreenDialog: true,
+        ),
       );
       if (emailDone != true) return SignInOutcome.cancelled;
     }

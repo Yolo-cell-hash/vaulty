@@ -11,6 +11,7 @@ import 'package:vaulty/app.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/data/vault_owner.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/email_sign_in_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
 import 'package:vaulty/screens/onboarding/personalizing_step.dart';
@@ -428,6 +429,13 @@ void main() {
     testWidgets('after a sign-out it opens at sign-in, with a way to start afresh', (tester) async {
       await pumpOnboarding(tester, startAtSignIn: true);
       expect(find.textContaining('Sign in and your vault comes back'), findsOneWidget);
+      // Someone back: email opens on signing in.
+      await tester.tap(find.text('Continue with email'));
+      await _settle(tester);
+      expect(find.byType(EmailSignInScreen), findsOneWidget);
+      expect(find.text('Create an account'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(EmailSignInScreen))).pop();
+      await _settle(tester);
       await tester.tap(find.text('New to Vaulty? Get started'));
       await _settle(tester);
       expect(find.text('Sounds good'), findsOneWidget);
@@ -456,6 +464,13 @@ void main() {
       expect(find.text('Skip'), findsNothing);
       expect(find.text('Not now'), findsNothing);
       expect(container.read(settingsProvider).onboarded, isFalse);
+
+      // Someone new: email opens on making an account.
+      await tap('Continue with email');
+      expect(find.byType(EmailSignInScreen), findsOneWidget);
+      expect(find.text('I already have an account'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(EmailSignInScreen))).pop();
+      await _settle(tester);
 
       await signInWithGoogle(tester);
       expect(container.read(accountProvider).value?.uid, 'u1');
