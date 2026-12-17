@@ -7,6 +7,7 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/conflict_state.dart';
+import 'package:vaulty/state/sync_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 
 /// The real vault notifier against plain SQLite, with the providers that
@@ -120,6 +121,23 @@ void main() {
     expect(now.title, 'Item a');
   });
 
+  test('a delete asks sync for a pass once its undo window ends', () async {
+    final sync = _CountingSync();
+    container.dispose();
+    container = ProviderContainer(overrides: [itemSyncProvider.overrideWith(() => sync)]);
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    await vault.delete((await vault.snapshot()).single);
+    final before = sync.asked;
+
+    // A manual backup in the window cancels the pass the delete scheduled,
+    // so the end of the window has to ask again.
+    await Future<void>.delayed(VaultDatabase.undoWindow + const Duration(milliseconds: 500));
+    expect(vault.deletesPending, isFalse);
+    expect(sync.asked, greaterThan(before));
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   test('an item in its undo window counts as here and unchanged for sync', () async {
     await container.read(vaultProvider.future);
     final vault = container.read(vaultProvider.notifier);
@@ -170,4 +188,11 @@ void main() {
     await vault.save(memory('copy'), clearConflict: true);
     expect(await const ConflictStore().all(), isEmpty);
   });
+}
+
+class _CountingSync extends ItemSyncNotifier {
+  int asked = 0;
+
+  @override
+  void soon() => asked++;
 }
