@@ -26,8 +26,11 @@ App Check for the site.
 The site is on Firebase Hosting in project `vaulty-e33af`, at https://vaulty-e33af.web.app once it's set up.
 [firebase.json](firebase.json) serves `build/web` with headers that stop other sites framing it.
 [firebase-hosting-merge.yml](.github/workflows/firebase-hosting-merge.yml) builds the site and deploys it on each push
-to main, and can be run by hand from the Actions tab. Until the deploy secret exists it builds without deploying.
-It deploys the site only, never the Firestore rules.
+to main, and can be run by hand from the Actions tab. It deploys the site only, never the Firestore rules.
+It signs in to Google without a key (Workload Identity Federation), so there's no deploy secret in GitHub: Google trusts
+GitHub's token only from this repository (ID `1383327220`) on main, and lets it act as the `github-web-deploy` service
+account, which has Firebase Hosting Admin and Service Usage Consumer and nothing else. The budgetify.dev organization
+blocks service account keys, which is why `firebase init hosting:github` can't be used.
 
 One-time setup, signed in to Firebase as the account that owns the project:
 
@@ -40,9 +43,17 @@ One-time setup, signed in to Firebase as the account that owns the project:
    (`vaulty-e33af.web.app`, `vaulty-e33af.firebaseapp.com`) are authorized already.
 4. **Publish the rules**: from a checkout of main, `firebase deploy --only firestore:rules`. This also publishes the
    items rules. Until then the site can't make a code.
-5. **Add the deploy secret**: from a checkout of main, `firebase init hosting:github`, and enter
-   `Yolo-cell-hash/vaulty`. It adds the `FIREBASE_SERVICE_ACCOUNT_VAULTY_E33AF` secret to GitHub. Answer **No** to the
-   build script and to overwriting `firebase-hosting-merge.yml`, and don't commit any other file it writes.
+5. **Let GitHub deploy without a key**, in the Google Cloud console for vaulty-e33af (done once, December 2026):
+   - APIs and services: enable the IAM Service Account Credentials API and the Security Token Service API.
+   - Service accounts: create `github-web-deploy` with the roles Firebase Hosting Admin and Service Usage Consumer.
+   - Workload Identity Federation: create the pool `github-actions` with an OpenID Connect provider `github`, issuer
+     `https://token.actions.githubusercontent.com`, default audience, mappings `google.subject = assertion.sub`,
+     `attribute.repository_id = assertion.repository_id`, `attribute.repository = assertion.repository`, and the
+     condition `assertion.repository_id == '1383327220' && assertion.ref == 'refs/heads/main'`.
+   - In the pool, Grant access → service account impersonation → `github-web-deploy`, principals with
+     `repository_id` = `1383327220`.
+
+   The workflow names the provider and the service account; neither is secret.
 6. **Deploy**: Actions → Deploy website → Run workflow, or push to main.
 
 ## How it works
