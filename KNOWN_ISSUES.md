@@ -10,11 +10,11 @@ medium, low.
 | ID | Issue | Nature | Severity | Status | Found in |
 |----|-------|--------|----------|--------|----------|
 | [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) | Secret values end up in the title and show on cards ("Wifi password at home is Sunflower-42") | functional | high | Open | Round 2, Android |
+| [#50](https://github.com/Yolo-cell-hash/vaulty/issues/50) | iPhone: every photo shows as a blank placeholder after an app update (stored absolute file paths) | functional | high | Open | Round 3, iOS |
 | [#26](https://github.com/Yolo-cell-hash/vaulty/issues/26) | Locked phone: Approve a new phone and New recovery key fail silently | functional | medium | Open | Round 1 |
 | [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) | Signing out without a keychain copy doesn't warn that the recovery key is needed | UI | medium | Open | Round 1 |
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
-| [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) | Debug builds: saves and deletes can skip sync (provider loop in VaultNotifier) | functional | medium | Fixed by #36 | Round 2 |
 | [#42](https://github.com/Yolo-cell-hash/vaulty/issues/42) | Privacy copy says nothing leaves the phone while the vault syncs | UI | medium | Open | Rounds 1–2 |
 | [#44](https://github.com/Yolo-cell-hash/vaulty/issues/44) | Website: blank page on first visit, no loading indicator (Brave, iOS Safari) | functional | medium | Open | Round 2, web |
 | [#46](https://github.com/Yolo-cell-hash/vaulty/issues/46) | Website: screen readers see nothing until "Enable accessibility" is pressed | UI, a11y | medium | Open | Round 2, web |
@@ -25,12 +25,17 @@ medium, low.
 | [#39](https://github.com/Yolo-cell-hash/vaulty/issues/39) | Memory bank "All" count leaves out dated items | UI | low | Open | Rounds 1–2 |
 | [#40](https://github.com/Yolo-cell-hash/vaulty/issues/40) | Two different masks for hidden text ("...." vs "• • • •") | UI | low | Open | Round 2, with #34 |
 | [#41](https://github.com/Yolo-cell-hash/vaulty/issues/41) | Onboarding's sample notification shows the old serif "v" icon | UI | low | Open | Round 2, with #34 |
-| [#43](https://github.com/Yolo-cell-hash/vaulty/issues/43) | Accessibility: buttons merged into their row's label; "1 memories" | UI, a11y | low | Open | Round 2, Android |
+| [#43](https://github.com/Yolo-cell-hash/vaulty/issues/43) | Accessibility: buttons merged into their row's label; "1 memories"; countdown read as "35, 238 days to go" | UI, a11y | low | Open | Rounds 2–3, Android |
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website loads Google Sign-In and Analytics scripts it doesn't need; CSP has no script-src | config | low | Open | Round 2, web |
 | [#47](https://github.com/Yolo-cell-hash/vaulty/issues/47) | Website: US date format; live site needs a redeploy after #34 | UI | low | Open | Round 2, web |
 | [#48](https://github.com/Yolo-cell-hash/vaulty/issues/48) | Theme defaults to Light instead of following the system | UI | low | Open | Round 2, iOS |
 
-Fixed: [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
+Fixed:
+
+- [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
+- [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
+- A delete made just before a manual backup reached other phones late (low), fixed by #49.
+- The lock screen let taps through to the vault underneath and showed it to screen readers (found in review of #34, fixed there).
 
 ## Not tested yet
 
