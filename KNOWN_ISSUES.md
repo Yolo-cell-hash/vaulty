@@ -11,12 +11,11 @@ medium, low.
 |----|-------|--------|----------|--------|----------|
 | [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) | Secret values end up in the title and show on cards ("Wifi password at home is Sunflower-42") | functional | high | Open | Round 2, Android |
 | [#26](https://github.com/Yolo-cell-hash/vaulty/issues/26) | Locked phone: Approve a new phone and New recovery key fail silently | functional | medium | Open | Round 1 |
-| [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) | Signing out without a keychain copy doesn't warn that the recovery key is needed | UI | medium | Open | Round 1 |
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
-| [#42](https://github.com/Yolo-cell-hash/vaulty/issues/42) | Privacy copy says nothing leaves the phone while the vault syncs | UI | medium | Open | Rounds 1–2 |
 | [#44](https://github.com/Yolo-cell-hash/vaulty/issues/44) | Website: blank page on first visit, no loading indicator (Brave, iOS Safari) | functional | medium | Open | Round 2, web |
 | [#46](https://github.com/Yolo-cell-hash/vaulty/issues/46) | Website: screen readers see nothing until "Enable accessibility" is pressed | UI, a11y | medium | Open | Round 2, web |
+| [#55](https://github.com/Yolo-cell-hash/vaulty/issues/55) | Signing out keeps this phone's name and preferences, so the next account sees them | functional | low | Open | Round 6, iOS |
 | [#28](https://github.com/Yolo-cell-hash/vaulty/issues/28) | Approve dialogs lowercase the device or browser name | UI | low | Open | Rounds 1–2 |
 | [#29](https://github.com/Yolo-cell-hash/vaulty/issues/29) | Name fields let the keyboard autocorrect people's names | UI | low | Open | Round 1 |
 | [#30](https://github.com/Yolo-cell-hash/vaulty/issues/30) | CI runs twice on every pull request | CI | low | Open | Round 1 |
@@ -35,6 +34,8 @@ Fixed:
 - [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
 - A delete made just before a manual backup reached other phones late (low), fixed by #49.
 - [#50](https://github.com/Yolo-cell-hash/vaulty/issues/50) iPhone photos showed as blank placeholders after an app update (high): photos are now stored and found by file name.
+- [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) Signing out without a keychain copy didn't warn that the recovery key is needed (medium): the sign-out dialog now says so.
+- [#42](https://github.com/Yolo-cell-hash/vaulty/issues/42) Privacy copy said nothing leaves the phone while the vault syncs (medium): accounts are required now, and the copy says the vault is encrypted on the phone before it syncs.
 - The lock screen let taps through to the vault underneath and showed it to screen readers (found in review of #34, fixed there).
 
 ## Not tested yet
@@ -43,3 +44,7 @@ Fixed:
   tested on an emulator by pasting the code.
 - Accounts and sync on real phones (#31).
 - Remove a lost device (#20, draft): needs Cloud Functions on the Blaze plan.
+- Mandatory sign-in on a device: offline read-only mode, the unsynced-changes
+  warning at sign-out, and signing in as a second account over another's vault.
+  Unit tests cover all three; the device round (6) didn't cut the network.
+- Mandatory sign-in on the Android emulator (round 6 ran on iPhone only).
