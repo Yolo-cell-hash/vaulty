@@ -26,6 +26,10 @@ class RecoveryKeyScreen extends StatefulWidget {
 }
 
 class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
+  static String get _keychainNote =>
+      ' Your vault key is also kept in your ${VaultKeyStore.keychainCopyName}, '
+      'so most of the time you won’t need this.';
+
   bool _checking = false;
   bool _wrong = false;
   final _typed = TextEditingController();
@@ -80,8 +84,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
               _checking
                   ? 'Type the last four characters of your recovery key.'
                   : 'If you lose this phone, this key gets your vault back. Only you have it: we can’t see it '
-                        'or reset it.${widget.keychainCopy ? ' Your vault key is also kept in your iCloud Keychain, '
-                                  'so most of the time you won’t need this.' : ''}',
+                        'or reset it.${widget.keychainCopy ? _keychainNote : ''}',
               style: context.type.bodySoft,
             ),
             const SizedBox(height: 24),

@@ -11,6 +11,7 @@ import '../services/vault_setup.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import 'adaptive.dart';
+import 'brand_sign_in_buttons.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'mascot.dart';
@@ -38,15 +39,18 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
       final done = await ref.read(accountProvider.notifier).signIn(method);
       if (done == null || !mounted) return;
       final notifier = ref.read(accountProvider.notifier);
+      // Read before the sheet closes, while ref is still usable.
+      final uid = ref.read(accountProvider).value?.uid;
       nav.pop(true);
       switch (done.vault) {
         case VaultCreated(:final recovery):
+          final keychainCopy = uid != null && await VaultKeyStore.hasKeychainCopy(uid);
           await nav.push(
             screenRoute<bool>(
               AppScreen.recoveryKey,
               (_) => RecoveryKeyScreen(
                 recovery: recovery,
-                keychainCopy: VaultKeyStore.keychainCopyAvailable,
+                keychainCopy: keychainCopy,
                 onSaved: notifier.recoveryKeySaved,
               ),
               fullscreenDialog: true,
@@ -115,18 +119,16 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
               ),
             ),
             const SizedBox(height: 10),
+            // Apple's and Google's own button styles, which both require.
             if (AccountService.appleAvailable) ...[
-              VButton(
-                label: 'Continue with Apple',
+              AppleSignInButton(
                 busy: _busy == SignInMethod.apple,
                 onPressed: busy ? null : () => _signIn(SignInMethod.apple),
               ),
               const SizedBox(height: 10),
             ],
             if (AccountService.googleAvailable) ...[
-              VButton(
-                label: 'Continue with Google',
-                kind: AccountService.appleAvailable ? ButtonStyleKind.outline : ButtonStyleKind.ink,
+              GoogleSignInButton(
                 busy: _busy == SignInMethod.google,
                 onPressed: busy ? null : () => _signIn(SignInMethod.google),
               ),

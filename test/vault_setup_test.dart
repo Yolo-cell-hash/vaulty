@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vaulty/screens/approve_devices_screen.dart';
+import 'package:vaulty/screens/approve_this_phone_screen.dart';
 import 'package:vaulty/screens/recovery_key_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/state/account_state.dart';
@@ -16,6 +17,8 @@ import 'package:vaulty/theme/app_theme.dart';
 
 /// Putting a vault key on a phone, and handing the person their recovery key.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   late _FakeServer server;
@@ -100,6 +103,71 @@ void main() {
       await created('u1');
       await created('u2');
       expect(await VaultKeyStore.deviceKey('u1'), isNot(await VaultKeyStore.deviceKey('u2')));
+    });
+  });
+
+  // Tests run as Android, so the keychain copy is the Block Store one.
+  group('Block Store copy', () {
+    const channel = MethodChannel('vaulty/blockstore');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late Map<String, Uint8List> stored;
+
+    setUp(() {
+      stored = {};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map<Object?, Object?>;
+        final key = args['key']! as String;
+        switch (call.method) {
+          case 'save':
+            stored[key] = args['bytes']! as Uint8List;
+            return true;
+          case 'read':
+            return stored[key];
+          case 'delete':
+            return stored.remove(key) != null;
+        }
+        return null;
+      });
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    test('the first sign-in keeps a copy of the vault key in Block Store', () async {
+      expect(await VaultSetup.ensure('u1'), isA<VaultCreated>());
+      expect(await VaultKeyStore.keychainKey('u1'), await VaultKeyStore.deviceKey('u1'));
+    });
+
+    test('a new phone with the Block Store copy opens the vault without the recovery key', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.recoveryKeySaved('u1');
+      final vaultKey = await VaultKeyStore.deviceKey('u1');
+      // A new phone: its own storage is empty, but Block Store came across.
+      FlutterSecureStorage.setMockInitialValues({});
+      expect(await VaultSetup.ensure('u1'), isA<VaultReady>());
+      expect(await VaultKeyStore.deviceKey('u1'), vaultKey);
+    });
+
+    test('a vault opened by approval or the recovery key is copied to Block Store', () async {
+      final recovery = (await VaultSetup.ensure('u1') as VaultCreated).recovery;
+      final vaultKey = await VaultKeyStore.deviceKey('u1');
+      stored.clear();
+      await VaultSetup.signedOut('u1');
+      await VaultSetup.restore('u1', recovery);
+      expect(await VaultKeyStore.keychainKey('u1'), vaultKey);
+    });
+
+    test('signing out keeps the Block Store copy; deleting the account removes it', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.signedOut('u1');
+      expect(await VaultKeyStore.keychainKey('u1'), isNotNull);
+      await VaultSetup.deleteServerCopy('u1');
+      await VaultSetup.deleted('u1');
+      expect(stored, isEmpty);
+    });
+
+    test('Block Store failing never stops a sign-in', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async => throw PlatformException(code: 'BLOCKSTORE'));
+      expect(await VaultSetup.ensure('u1'), isA<VaultCreated>());
+      expect(await VaultKeyStore.deviceKey('u1'), hasLength(32));
     });
   });
 
@@ -194,6 +262,20 @@ void main() {
       );
       expect(old.isOpen(DateTime.now()), isFalse);
     });
+
+    test('a request that has closed can’t be approved', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.requestApproval('u1', device: 'A new phone');
+      final seen = (await VaultSetup.waitingForApproval('u1').first).single;
+      final late = ApprovalRequest(
+        id: seen.id,
+        publicKey: seen.publicKey,
+        device: seen.device,
+        created: DateTime.now().subtract(const Duration(minutes: 11)),
+      );
+      expect(VaultSetup.approve('u1', late), throwsA(isA<AccountError>()));
+      expect(server.requests[seen.id]!.answered, isFalse, reason: 'nothing was sealed or sent');
+    });
   });
 
   group('Approve a new phone screen', () {
@@ -225,6 +307,39 @@ void main() {
       expect(find.text('An Android phone'), findsNothing);
       await tester.runAsync(() => expectLater(pending.approved, throwsA(isA<ApprovalDeclined>())));
     });
+  });
+
+  group('Approve this phone screen', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('asks for approval as soon as it opens and shows the code (${platform.name})', (tester) async {
+        await tester.runAsync(() => VaultSetup.ensure('u1'));
+        // The screen opens right after sign-in, so the account is already known.
+        final container = ProviderContainer(overrides: [accountProvider.overrideWith(_SignedInAs.new)]);
+        addTearDown(container.dispose);
+        await tester.runAsync(() => container.read(accountProvider.future));
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.build(Brightness.light).copyWith(platform: platform),
+              home: const ApproveThisPhoneScreen(),
+            ),
+          ),
+        );
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        expect(tester.takeException(), isNull);
+        expect(server.requests, hasLength(1), reason: 'the request reached the server');
+        final waiting = (await tester.runAsync(() => VaultSetup.waitingForApproval('u1').first))!.single;
+        final code = (await tester.runAsync(() => DeviceApproval.code(waiting.publicKey)))!;
+        expect(find.text(code), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        // Let the request's ten-minute wait run out.
+        await tester.pump(ApprovalRequest.lifetime + const Duration(seconds: 1));
+      });
+    }
   });
 
   group('Recovery key screen', () {

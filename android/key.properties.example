@@ -1,0 +1,8 @@
+# Copy to android/key.properties (ignored by git) and fill in from your upload
+# keystore. Never commit the real file or the keystore.
+#
+# storeFile is relative to android/app, or an absolute path.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=/absolute/path/to/upload-keystore.jks

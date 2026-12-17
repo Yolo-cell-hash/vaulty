@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/services/account_service.dart';
+import 'package:vaulty/services/firebase_ios.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/brand_sign_in_buttons.dart';
 import 'package:vaulty/widgets/sign_in_sheet.dart';
 
 /// Accounts: hidden until they ship, and an honest sign-in sheet.
@@ -46,10 +50,52 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('Android offers Google only, until Apple is set up for it', (tester) async {
+  testWidgets('Android offers Google, and Apple once its Services ID is set up', (tester) async {
     await openSheet(tester);
-    expect(find.text('Continue with Apple'), findsNothing);
+    expect(find.text('Continue with Apple'), AccountService.appleOnAndroidSetUp ? findsOneWidget : findsNothing);
     expect(find.text('Continue with Google'), findsOneWidget);
+  });
+
+  testWidgets('uses Apple\'s and Google\'s own button styles, in light and dark', (tester) async {
+    for (final brightness in Brightness.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build(brightness),
+          home: Scaffold(
+            body: Column(
+              children: [
+                AppleSignInButton(onPressed: () {}),
+                GoogleSignInButton(onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle(); // let MaterialApp's theme change finish animating
+      final dark = brightness == Brightness.dark;
+      Color fill(Type type) => (tester
+                  .widget<Container>(find.descendant(of: find.byType(type), matching: find.byType(Container)).first)
+                  .decoration!
+              as BoxDecoration)
+          .color!;
+      // Apple: black on light, white on dark.
+      expect(fill(AppleSignInButton), dark ? Colors.white : Colors.black);
+      // Google: its own light and dark fills.
+      expect(fill(GoogleSignInButton), dark ? const Color(0xFF131314) : const Color(0xFFFFFFFF));
+      expect(find.text('Continue with Apple'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+    }
+  });
+
+  test('the iPhone Google client ID and its URL scheme match', () {
+    final scheme = RegExp(r'^GOOGLE_REVERSED_CLIENT_ID *= *(.*)$', multiLine: true)
+        .firstMatch(File('ios/Flutter/GoogleSignIn.xcconfig').readAsStringSync())!
+        .group(1)!
+        .trim();
+    // Both empty until Google on iPhone is set up; then one is the other reversed.
+    final reversed = googleIosClientId.split('.').reversed.join('.');
+    expect(scheme, googleIosClientId.isEmpty ? isEmpty : reversed);
+    if (googleIosClientId.isNotEmpty) expect(googleIosClientId, endsWith('.apps.googleusercontent.com'));
   });
 
   testWidgets('says plainly that sign-in never unlocks the vault', (tester) async {

@@ -57,8 +57,17 @@ abstract final class AccountService {
   /// google-services.json (`oauth_client` with `client_type` 3).
   static const googleWebClientId = '483402433543-ckom4or4voobdvh9uisujsk7ljdbfl8q.apps.googleusercontent.com';
 
-  /// Apple sign-in on Android needs a Services ID set up with Apple first.
-  static bool get appleAvailable => defaultTargetPlatform == TargetPlatform.iOS;
+  /// Apple sign-in on Android goes through Apple's web sign-in, which needs a
+  /// Services ID, a Sign in with Apple key and Firebase's return URL set up
+  /// with Apple, then entered under Firebase → Authentication → Apple. Turn
+  /// this on once that's done; the app needs nothing else.
+  static const appleOnAndroidSetUp = false; // TODO(Jay): true once the Services ID is in Firebase.
+
+  static bool get appleAvailable => switch (defaultTargetPlatform) {
+    TargetPlatform.iOS => true,
+    TargetPlatform.android => appleOnAndroidSetUp,
+    _ => false,
+  };
 
   /// Google on iPhone also needs the iOS OAuth client ID in firebase_ios.dart
   /// (`CLIENT_ID` in Firebase's GoogleService-Info.plist) and its reversed
@@ -127,8 +136,7 @@ abstract final class AccountService {
       switch (method) {
         case SignInMethod.apple:
           final again = await user.reauthenticateWithProvider(_apple());
-          final code = again.additionalUserInfo?.authorizationCode;
-          if (code != null) await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+          await _revokeApple(again.additionalUserInfo?.authorizationCode);
         case SignInMethod.google:
           final again = await _googleCredential();
           if (again == null) return false;
@@ -146,6 +154,22 @@ abstract final class AccountService {
       if (_cancelled(e)) return false;
       debugPrint('delete failed: ${e.code} ${e.message}');
       throw AccountError(_explain(e));
+    }
+  }
+
+  /// Revokes Vaulty's Apple sign-in, which App Review checks on iPhone. On
+  /// Android, Apple's web sign-in may not hand back a code, or the revocation
+  /// may not be supported; the account is still deleted then.
+  static Future<void> _revokeApple(String? code) async {
+    if (code == null) return;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+      return;
+    }
+    try {
+      await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+    } catch (e) {
+      debugPrint('apple revoke skipped on this platform: $e');
     }
   }
 
