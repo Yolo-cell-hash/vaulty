@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 
 process.env.FIREBASE_CONFIG ??= JSON.stringify({ projectId: 'demo-vaulty', storageBucket: 'demo-vaulty.appspot.com' });
+// As .env.demo-vaulty sets it for the emulator's copy of the functions.
+process.env.PHOTO_BUCKET ??= 'demo-vaulty.appspot.com';
 const fn = await import('../index.js');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore } = await import('firebase-admin/firestore');

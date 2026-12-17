@@ -16,6 +16,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import { defineString } from 'firebase-functions/params';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onObjectDeleted, onObjectFinalized } from 'firebase-functions/v2/storage';
@@ -30,6 +31,13 @@ export const TOMBSTONE_DAYS = 30;
 
 initializeApp();
 setGlobalOptions({ region: REGION, maxInstances: 10 });
+
+/// The bucket the app writes photos to (FirebaseStorage.instance), set per
+/// project in .env.<projectId>. Named rather than left to the default, which
+/// can be the older <project>.appspot.com bucket.
+const PHOTO_BUCKET = defineString('PHOTO_BUCKET');
+const photoEvents = { bucket: PHOTO_BUCKET };
+const bucket = () => getStorage().bucket(PHOTO_BUCKET.value());
 
 const db = () => getFirestore();
 const PHOTO = /^vaults\/([^/]+)\/photos\/([^/]+)$/;
@@ -80,7 +88,7 @@ export async function photoDeleted(uid, photoId, generation) {
 
 /** Everything an account left: sealed photos, the vault record and its items, the count. */
 export async function clearAccount(uid) {
-  await getStorage().bucket().deleteFiles({ prefix: `vaults/${uid}/` });
+  await bucket().deleteFiles({ prefix: `vaults/${uid}/` });
   await db().recursiveDelete(db().doc(`vaults/${uid}`));
   await db().recursiveDelete(db().doc(`usage/${uid}`));
 }
@@ -101,9 +109,7 @@ async function bucketAccounts() {
   const uids = [];
   let pageToken;
   do {
-    const [, next, response] = await getStorage()
-      .bucket()
-      .getFiles({ prefix: 'vaults/', delimiter: '/', autoPaginate: false, pageToken });
+    const [, next, response] = await bucket().getFiles({ prefix: 'vaults/', delimiter: '/', autoPaginate: false, pageToken });
     for (const prefix of response?.prefixes ?? []) uids.push(prefix.split('/')[1]);
     pageToken = next?.pageToken;
   } while (pageToken);
@@ -135,13 +141,13 @@ export async function sweep(now = new Date()) {
   return { orphans: orphans.length, tombstones };
 }
 
-export const countPhotoUpload = onObjectFinalized(async (event) => {
+export const countPhotoUpload = onObjectFinalized(photoEvents, async (event) => {
   const photo = parsePhoto(event.data.name);
   if (!photo) return;
   await photoUploaded(photo.uid, photo.photoId, event.data.generation, Number(event.data.size));
 });
 
-export const countPhotoDelete = onObjectDeleted(async (event) => {
+export const countPhotoDelete = onObjectDeleted(photoEvents, async (event) => {
   const photo = parsePhoto(event.data.name);
   if (!photo) return;
   await photoDeleted(photo.uid, photo.photoId, event.data.generation);
