@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 import 'firebase_app.dart';
@@ -46,6 +47,13 @@ abstract interface class PhotoServer {
 
   /// Every photo, when the account is deleted.
   Future<void> deleteAll(String uid);
+
+  /// Bytes of sealed photos the server holds for this account, as it counts
+  /// them (`usage/{uid}`, kept by functions/index.js). 0 before the first.
+  Future<int> usedBytes(String uid);
+
+  /// [usedBytes], again each time it changes.
+  Stream<int> watchUsedBytes(String uid);
 }
 
 /// Cloud Storage for Firebase (the project's default bucket).
@@ -110,6 +118,25 @@ class FirebasePhotoServer implements PhotoServer {
       }
     }
   });
+
+  static Future<DocumentReference<Map<String, dynamic>>> _usage(String uid) async {
+    await startFirebase();
+    return FirebaseFirestore.instance.collection('usage').doc(uid);
+  }
+
+  static int _bytes(DocumentSnapshot<Map<String, dynamic>> snap) {
+    final bytes = snap.data()?['bytes'];
+    return bytes is num ? bytes.toInt() : 0;
+  }
+
+  @override
+  Future<int> usedBytes(String uid) =>
+      _guard(() async => _bytes(await (await _usage(uid)).get(const GetOptions(source: Source.server))));
+
+  @override
+  Stream<int> watchUsedBytes(String uid) async* {
+    yield* (await _usage(uid)).snapshots().map(_bytes);
+  }
 
   static Future<T> _guard<T>(Future<T> Function() job) async {
     try {

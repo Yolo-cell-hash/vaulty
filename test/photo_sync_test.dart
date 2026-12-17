@@ -218,11 +218,55 @@ void main() {
     expect((r.up.uploaded, r.up.overQuota), (2, 1));
     expect(
       ItemSyncNotifier.photoNote(r.up, r.down, r.gone),
-      'Photo backup is full, so 1 photo stays on this phone for now.',
+      'Your storage is full, so 1 photo stays on this phone for now.',
     );
     small.removePhoto('m1', p1);
     final next = await small.sync(uid);
     expect(next.up.uploaded, 1, reason: 'room again once a photo is removed');
+  });
+
+  test('the server’s count includes photos only other phones have sent', () async {
+    const one = 3000 + VaultCrypto.overhead;
+    final small = _Phone(items, photos, vaultKey, quota: 2 * one);
+    photos.elsewhere = one;
+    small.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    final r = await small.sync(uid);
+    expect((r.up.uploaded, r.up.overQuota), (1, 1));
+  });
+
+  test('a refusal at the limit reads as full storage, not an expired sign-in', () async {
+    const one = 3000 + VaultCrypto.overhead;
+    final small = _Phone(items, photos, vaultKey, quota: 2 * one);
+    photos
+      ..quota = 2 * one
+      ..elsewhere = one
+      // Another phone's photo isn't counted yet when this phone asks.
+      ..staleCounts = [0];
+    small.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    final r = await small.sync(uid);
+    expect((r.up.uploaded, r.up.overQuota, r.up.stopped), (1, 1, null));
+    expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), startsWith('Your storage is full'));
+  });
+
+  test('without the server’s count, the phone’s own count stands', () async {
+    const one = 3000 + VaultCrypto.overhead;
+    final small = _Phone(items, photos, vaultKey, quota: 2 * one);
+    photos.countOffline = true;
+    small.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2), p3: jpeg(3)});
+    final r = await small.sync(uid);
+    expect((r.up.uploaded, r.up.overQuota), (2, 1));
+  });
+
+  test('storage shows as a percentage, never as bytes', () {
+    expect(PhotoSync.defaultQuota, 500 * 1024 * 1024);
+    expect(storageLabel(0), 'Nothing stored yet');
+    expect(storageLabel(1 / PhotoSync.defaultQuota), 'Less than 1% used');
+    expect(storageLabel(.0099), 'Less than 1% used');
+    expect(storageLabel(.01), '1% used');
+    expect(storageLabel(.125), '12% used');
+    expect(storageLabel(.999), '99% used', reason: 'never 100% until it’s full');
+    expect(storageLabel(1), 'Full');
+    expect(storageLabel(1.02), 'Full');
   });
 
   test('a lost connection is tried again, then left for the next sync', () async {
@@ -485,6 +529,30 @@ class _PhotoServer implements PhotoServer {
   final stored = <String, Map<String, Uint8List>>{};
   var failNext = <PhotoFailure>[];
 
+  /// The account's space, as storage.rules holds it; null for no limit.
+  int? quota;
+
+  /// Bytes the server counts beyond [stored]: another phone's photos.
+  var elsewhere = 0;
+
+  /// Counts to answer first, before the true one: a count that lags.
+  var staleCounts = <int>[];
+
+  /// The count can't be reached.
+  var countOffline = false;
+
+  int _count(String uid) => elsewhere + (stored[uid]?.values.fold<int>(0, (n, b) => n + b.length) ?? 0);
+
+  @override
+  Future<int> usedBytes(String uid) async {
+    if (countOffline) throw const PhotoServerException(PhotoFailure.offline);
+    if (staleCounts.isNotEmpty) return staleCounts.removeAt(0);
+    return _count(uid);
+  }
+
+  @override
+  Stream<int> watchUsedBytes(String uid) => Stream.value(_count(uid));
+
   void _maybeFail() {
     if (failNext.isEmpty) return;
     final f = failNext.first;
@@ -498,6 +566,9 @@ class _PhotoServer implements PhotoServer {
     final there = stored[uid]?[photoId];
     if (there != null && there.length != sealed.length) throw const PhotoServerException(PhotoFailure.denied);
     if (sealed.length > PhotoSync.maxSealedBytes) throw const PhotoServerException(PhotoFailure.denied);
+    if (there == null && quota != null && _count(uid) + sealed.length > quota!) {
+      throw const PhotoServerException(PhotoFailure.denied);
+    }
     stored.putIfAbsent(uid, () => {})[photoId] = sealed;
   }
 

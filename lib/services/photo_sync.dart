@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -49,9 +50,10 @@ class PhotoSync {
   /// Largest object storage.rules accepts: a sealed [maxPhotoBytes] photo.
   static const maxSealedBytes = maxPhotoBytes + VaultCrypto.overhead;
 
-  /// The free plan's photo space in the online plan (1 GB). Plus raises it
-  /// when subscriptions arrive.
-  static const defaultQuota = 1000 * 1000 * 1000;
+  /// Each account's photo storage: 500 MiB of sealed photos, as stored after
+  /// the picker shrinks them (OcrService.maxSide). storage.rules refuses an
+  /// upload past it; people see only how full it is, as a percentage.
+  static const defaultQuota = 500 * 1024 * 1024;
 
   /// Waits between tries of one transfer; one try more than there are waits.
   static const retryWaits = [Duration(seconds: 1), Duration(seconds: 4)];
@@ -60,6 +62,7 @@ class PhotoSync {
   Future<PhotoResult> upload(String uid, List<Memory> items) async {
     final records = await ledger.entries(uid);
     var used = _used(records, items);
+    var askedServer = false;
     var uploaded = 0, tooLarge = 0, overQuota = 0, waiting = 0;
     PhotoFailure? stopped;
 
@@ -96,6 +99,15 @@ class PhotoSync {
         }
 
         final size = bytes.length + VaultCrypto.overhead;
+        // The server's count also has photos other phones sent that haven't
+        // reached this one. Photos removed here still count there until this
+        // pass deletes them ([collect]), so they're taken off. Asked once,
+        // and only when there's a photo to send.
+        if (!askedServer) {
+          askedServer = true;
+          final counted = await _serverCount(uid);
+          if (counted != null) used = max(used, counted - _leaving(records, items));
+        }
         if (used + size > quotaBytes) {
           overQuota++;
           continue;
@@ -109,6 +121,16 @@ class PhotoSync {
         try {
           await _retry(() => server.put(uid, a.id, sealed));
         } on PhotoServerException catch (e) {
+          // The rules refuse an upload past the quota the same way as an
+          // expired sign-in; the server's count tells them apart.
+          if (e.failure == PhotoFailure.denied) {
+            final counted = await _serverCount(uid);
+            if (counted != null && counted + sealed.length > quotaBytes) {
+              used = counted;
+              overQuota++;
+              continue;
+            }
+          }
           stopped = e.failure;
           waiting++;
           continue;
@@ -214,6 +236,24 @@ class PhotoSync {
   static int _used(Map<String, PhotoRecord> records, List<Memory> items) {
     final here = {for (final m in items) ...m.attachments.map((a) => a.id)};
     return records.values.where((r) => r.uploaded && here.contains(r.id)).fold(0, (n, r) => n + r.size);
+  }
+
+  /// The server's count of this account's photo bytes; null when it can't be
+  /// reached, and the phone's own count stands.
+  Future<int?> _serverCount(String uid) async {
+    try {
+      return await server.usedBytes(uid);
+    } on PhotoServerException catch (e) {
+      debugPrint('photo storage count unavailable: ${e.failure.name}');
+      return null;
+    }
+  }
+
+  /// Photos on the server that no item here names any more: [collect]
+  /// deletes them later in this pass.
+  static int _leaving(Map<String, PhotoRecord> records, List<Memory> items) {
+    final here = {for (final m in items) ...m.attachments.map((a) => a.id)};
+    return records.values.where((r) => r.uploaded && !here.contains(r.id)).fold(0, (n, r) => n + r.size);
   }
 
   /// Tries again after a lost connection; anything else fails at once.

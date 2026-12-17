@@ -230,6 +230,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     )
                   : const SizedBox.shrink(),
             ),
+            const _StorageCard(),
+            const SizedBox(height: 16),
             ListGroup(
               children: [
                 ListRow(
@@ -292,6 +294,58 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// How full photo storage is, as a percentage only.
+class _StorageCard extends ConsumerWidget {
+  const _StorageCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final used = ref.watch(storageUsedProvider).value;
+    if (used == null) return const SizedBox.shrink();
+    final c = context.vc;
+    final label = storageLabel(used);
+    final color = used >= 1 ? c.danger : (used >= .8 ? c.warn : c.ink);
+    return Semantics(
+      container: true,
+      label: 'Storage, $label',
+      child: ExcludeSemantics(
+        child: VCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text('Storage', style: context.type.item.copyWith(fontWeight: FontWeight.w500))),
+                  Text(label, style: context.type.caption.copyWith(color: used >= .8 ? color : null)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: used.clamp(0, 1).toDouble(),
+                  minHeight: 6,
+                  backgroundColor: c.line,
+                  color: color,
+                ),
+              ),
+              if (used >= .8) ...[
+                const SizedBox(height: 10),
+                Text(
+                  used >= 1
+                      ? 'New photos stay on this phone until you remove some.'
+                      : 'Storage is almost full. Removing photos you no longer need frees space.',
+                  style: context.type.caption,
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
