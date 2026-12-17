@@ -14,7 +14,6 @@ medium, low.
 | [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) | Signing out without a keychain copy doesn't warn that the recovery key is needed | UI | medium | Open | Round 1 |
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
-| [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) | Debug builds: saves and deletes can skip sync (provider loop in VaultNotifier) | functional | medium | Fixed by #36 | Round 2 |
 | [#42](https://github.com/Yolo-cell-hash/vaulty/issues/42) | Privacy copy says nothing leaves the phone while the vault syncs | UI | medium | Open | Rounds 1–2 |
 | [#44](https://github.com/Yolo-cell-hash/vaulty/issues/44) | Website: blank page on first visit, no loading indicator (Brave, iOS Safari) | functional | medium | Open | Round 2, web |
 | [#46](https://github.com/Yolo-cell-hash/vaulty/issues/46) | Website: screen readers see nothing until "Enable accessibility" is pressed | UI, a11y | medium | Open | Round 2, web |
@@ -30,7 +29,11 @@ medium, low.
 | [#47](https://github.com/Yolo-cell-hash/vaulty/issues/47) | Website: US date format; live site needs a redeploy after #34 | UI | low | Open | Round 2, web |
 | [#48](https://github.com/Yolo-cell-hash/vaulty/issues/48) | Theme defaults to Light instead of following the system | UI | low | Open | Round 2, iOS |
 
-Fixed: [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
+Fixed:
+
+- [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
+- [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
+- The lock screen let taps through to the vault underneath and showed it to screen readers (found in review of #34, fixed there).
 
 ## Not tested yet
 
