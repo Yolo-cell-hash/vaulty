@@ -1,10 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/vault_database.dart';
 import '../models/memory.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
@@ -79,29 +76,6 @@ class MeScreen extends ConsumerWidget {
             _Stat(value: people, label: 'People'),
             _Stat(value: settings.streak, label: 'Day streak'),
           ],
-        ),
-        const SizedBox(height: 28),
-        VCard(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  VIcon(G.shield, size: 20, color: c.ok),
-                  const SizedBox(width: 10),
-                  Text('Private by design', style: context.type.item),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const _Check('AES-256 encrypted vault'),
-              _Check('Keys held by ${Platform.isIOS ? 'the iOS Keychain' : 'Android Keystore'}'),
-              const _Check('Reading, search and reminders run on this phone'),
-              _Check(account == null ? 'No account, no cloud, no ads' : 'No ads, and nothing from your vault uploaded'),
-              if (!VaultDatabase.ftsAvailable)
-                const _Check('Full-text index unavailable, using basic search', ok: false),
-            ],
-          ),
         ),
         const SizedBox(height: 28),
         if (AccountService.enabled) ...[
@@ -471,28 +445,6 @@ class _Stat extends StatelessWidget {
           Text('$value', style: context.type.numeral(34)),
           const SizedBox(height: 4),
           Text(label, style: context.type.caption.copyWith(fontSize: 11.5)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Check extends StatelessWidget {
-  const _Check(this.text, {this.ok = true});
-
-  final String text;
-  final bool ok;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.vc;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          VIcon(ok ? G.check : G.info, size: 16, color: ok ? c.ok : c.warn, stroke: 2.2),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: context.type.bodySoft.copyWith(fontSize: 14))),
         ],
       ),
     );
