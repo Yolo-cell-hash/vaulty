@@ -89,8 +89,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   Future<void> _reload() async {
     final items = await repository.loadAll();
     _schedule(items);
+    // archivedProvider watches this provider, so it reloads on its own;
+    // invalidating it from here would be a dependency loop (debug builds
+    // throw, which would skip the sync below).
     state = AsyncData(items);
-    ref.invalidate(archivedProvider);
     // Sends the change to the encrypted backup a moment later; does nothing
     // while accounts are off or nobody is signed in.
     ref.read(itemSyncProvider.notifier).soon();
@@ -224,7 +226,6 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       }
     }
     await _reload();
-    ref.invalidate(archivedProvider);
     Analytics.track(UsageEvent.backupRestored(restored: added + updated));
     return RestoreSummary(added: added, updated: updated, skipped: skipped);
   }
