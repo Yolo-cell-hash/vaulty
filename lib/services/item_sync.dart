@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../models/memory.dart';
 import 'backup_service.dart';
 import 'item_server.dart';
+import 'photo_sync.dart';
 import 'vault_keys.dart';
 
 /// Encrypted backup and restore of items (phase 1 of the online plan).
@@ -22,13 +23,19 @@ import 'vault_keys.dart';
 /// there. Where both phones changed an item since they last agreed, nothing is
 /// thrown away: the server's copy keeps the item, and this phone's copy
 /// becomes a new item marked as a conflict copy, which goes up like any other
-/// so every phone shows both until the person picks (phase 2). Photos stay on
-/// the phone for now.
+/// so every phone shows both until the person picks (phase 2).
+///
+/// Photos: each item's box also names its photos, with each photo's own key
+/// (photo_sync.dart). Only photos already uploaded are named. When the two
+/// sides name different photos, [PhotoMerge] keeps both sides' additions and
+/// removals, whichever side's text wins. A conflict copy starts without
+/// photos; they stay with the original.
 class ItemSync {
   ItemSync({
     required this.server,
     required this.local,
     required this.ledger,
+    this.photos,
     Future<Uint8List?> Function(String)? vaultKey,
     String Function()? newId,
     DateTime Function()? clock,
@@ -39,6 +46,10 @@ class ItemSync {
   final ItemServer server;
   final SyncLocal local;
   final SyncLedger ledger;
+
+  /// The photo ledger. Without it, items keep whatever photos each side
+  /// already has and the server's photo lists pass through untouched.
+  final PhotoLedger? photos;
   final Future<Uint8List?> Function(String uid) _vaultKey;
   final String Function() _newId;
   final DateTime Function() _clock;
@@ -75,6 +86,13 @@ class ItemSync {
     }
     final mine = {for (final m in await local.items()) m.id: m};
     final marks = await local.conflicts();
+    final records = await photos?.entries(uid);
+    // Photo ids the agreed server copy of each item names, as the photo
+    // ledger remembers them.
+    final listedFor = <String, Set<String>>{};
+    for (final p in records?.values ?? const <PhotoRecord>[]) {
+      if (p.listed) (listedFor[p.itemId] ??= {}).add(p.id);
+    }
 
     var uploaded = 0, deletedThere = 0, unreadable = 0, tooLarge = 0, conflicts = 0, copies = 0;
     final changed = <Memory>[];
@@ -82,12 +100,23 @@ class ItemSync {
     final marksOut = <String, ConflictMark?>{};
     final seen = <String, DateTime?>{};
     final agreed = <String, LedgerEntry?>{};
+    // Photo ids each item's server copy names once this pass is done.
+    final onServer = <String, Set<String>>{};
+    // Each item's photo list as agreed with the server, for the photo ledger.
+    final photosAgreed = <String, ({List<PhotoRef> listing, List<Attachment> local})>{};
+    // Photos whose item came back from a tombstone: their files may be gone.
+    final reupload = <String>{};
 
-    Future<void> upload(Memory m, RemoteItem? previous, Uint8List? itemKey, ConflictMark? mark) async {
+    ({List<PhotoRef> listing, List<Attachment> local}) mergePhotos(List<PhotoRef> remote, List<Attachment> mine) =>
+        records == null ? (listing: remote, local: mine) : PhotoMerge.merge(remote: remote, local: mine, records: records);
+
+    List<PhotoRef> listable(List<Attachment> mine) => records == null ? const [] : PhotoMerge.listable(mine, records);
+
+    Future<bool> upload(Memory m, RemoteItem? previous, Uint8List? itemKey, ConflictMark? mark, List<PhotoRef> listing) async {
       final version = (previous?.version ?? 0) + 1;
       final key = itemKey ?? VaultCrypto.newKey();
       final box = await VaultCrypto.sealItem(
-        encode(m, conflict: mark),
+        encode(m, conflict: mark, photos: listing),
         key,
         uid: uid,
         itemId: m.id,
@@ -95,7 +124,7 @@ class ItemSync {
       );
       if (box.length > maxBox) {
         tooLarge++;
-        return;
+        return false;
       }
       final item = RemoteItem(
         id: m.id,
@@ -107,10 +136,13 @@ class ItemSync {
         await server.put(uid, item, previousVersion: previous?.version);
       } on ItemConflict {
         conflicts++;
-        return;
+        return false;
       }
       uploaded++;
       agreed[m.id] = LedgerEntry(version: version, updated: m.updatedAt);
+      onServer[m.id] = {for (final p in listing) p.id};
+      photosAgreed[m.id] = (listing: listing, local: m.attachments);
+      return true;
     }
 
     Future<void> tombstone(RemoteItem previous) async {
@@ -126,15 +158,38 @@ class ItemSync {
       }
       deletedThere++;
       agreed[previous.id] = null;
+      onServer[previous.id] = const {};
     }
 
-    /// Saves the server's copy here, unless this phone's copy changes while
-    /// the pass runs.
-    void take(String id, Memory? m, RemoteItem r, ({Memory memory, ConflictMark? conflict, Uint8List itemKey}) theirs) {
-      changed.add(theirs.memory);
-      marksOut[id] = theirs.conflict;
-      seen[id] = m?.updatedAt;
-      agreed[id] = LedgerEntry(version: r.version, updated: theirs.memory.updatedAt);
+    /// Saves [copy] here, unless this phone's copy changes while the pass runs.
+    void keep(Memory copy, ConflictMark? mark, DateTime? readAt) {
+      changed.add(copy);
+      marksOut[copy.id] = mark;
+      seen[copy.id] = readAt;
+    }
+
+    /// Takes the server's text over this phone's copy [m], with the photos
+    /// both sides settled on. When this phone added or removed photos the
+    /// server's copy doesn't show yet, that text goes back up with the merged
+    /// list first. False when the server moved meanwhile.
+    Future<bool> takeTheirs(Memory m, RemoteItem r, _Opened theirs, _MergedPhotos merged) async {
+      final copy = theirs.memory.copyWith(attachments: merged.local);
+      if (merged.listingChanged) {
+        if (!await upload(copy, r, theirs.itemKey, theirs.conflict, merged.listing)) return false;
+      } else {
+        agreed[m.id] = LedgerEntry(version: r.version, updated: copy.updatedAt);
+        photosAgreed[m.id] = (listing: merged.listing, local: merged.local);
+      }
+      keep(copy, theirs.conflict, m.updatedAt);
+      return true;
+    }
+
+    /// Sends this phone's copy [m], with the photos both sides settled on.
+    Future<void> sendMine(Memory m, RemoteItem r, Uint8List itemKey, _MergedPhotos merged) async {
+      final copy = m.copyWith(attachments: merged.local);
+      if (await upload(copy, r, itemKey, marks[m.id], merged.listing) && merged.localChanged) {
+        keep(copy, marks[m.id], m.updatedAt);
+      }
     }
 
     for (final id in {...remote.keys, ...mine.keys, ...known.keys}) {
@@ -143,7 +198,7 @@ class ItemSync {
       if (r == null) {
         // The server has never had it, or no longer does: send this copy.
         if (m != null) {
-          await upload(m, null, null, marks[id]);
+          await upload(m, null, null, marks[id], listable(m.attachments));
         } else if (e != null) {
           agreed[id] = null;
         }
@@ -151,6 +206,7 @@ class ItemSync {
       }
 
       if (r.deleted) {
+        onServer[id] = const {};
         if (m == null) {
           if (e != null) agreed[id] = null;
         } else if (e != null && e.version < r.version && !_newer(m.updatedAt, e.updated)) {
@@ -161,15 +217,27 @@ class ItemSync {
           agreed[id] = null;
         } else {
           // Changed here after the delete, or never synced: this copy stays.
-          await upload(m, r, null, marks[id]);
+          // The deleting phone may have removed its photos from the server, so
+          // they go up again on the next sync and are named after that.
+          reupload.addAll(m.attachments.map((a) => a.id));
+          await upload(m, r, null, marks[id], const []);
         }
         continue;
       }
 
-      // Neither side changed since they last agreed: nothing to open.
-      if (m != null && e != null && e.version == r.version && !_newer(m.updatedAt, e.updated)) continue;
+      // Neither side changed since they last agreed: nothing to open, as long
+      // as this phone has no photo to list or unlist either. The server's copy
+      // then names what the photo ledger says it does.
+      if (m != null && e != null && e.version == r.version && !_newer(m.updatedAt, e.updated)) {
+        if (records == null) continue;
+        final named = listedFor[id] ?? const <String>{};
+        if (_sameIds(listable(m.attachments).map((p) => p.id), named)) {
+          onServer[id] = named;
+          continue;
+        }
+      }
 
-      final ({Memory memory, ConflictMark? conflict, Uint8List itemKey})? theirs;
+      final _Opened theirs;
       try {
         theirs = await _open(uid, vaultKey, r);
       } on SealError {
@@ -177,24 +245,45 @@ class ItemSync {
         unreadable++;
         continue;
       }
+      onServer[id] = {for (final p in theirs.photos) p.id};
 
       if (m == null) {
         if (e != null && e.version == r.version) {
           // Deleted on this phone, and nobody changed it since.
           await tombstone(r);
         } else {
-          // New from another phone, or edited there after this phone deleted it.
-          take(id, null, r, theirs);
+          // New from another phone, or edited there after this phone deleted
+          // it. Its photos arrive after the item does.
+          final placeholders = records == null
+              ? const <Attachment>[]
+              : [for (final p in theirs.photos) Attachment(id: p.id, filePath: '', mimeType: p.mimeType)];
+          keep(theirs.memory.copyWith(attachments: placeholders), theirs.conflict, null);
+          agreed[id] = LedgerEntry(version: r.version, updated: theirs.memory.updatedAt);
+          photosAgreed[id] = (listing: theirs.photos, local: placeholders);
         }
         continue;
       }
 
+      final photoMerge = mergePhotos(theirs.photos, m.attachments);
+      final merged = (
+        listing: photoMerge.listing,
+        local: photoMerge.local,
+        listingChanged: !_sameIds(photoMerge.listing.map((p) => p.id), theirs.photos.map((p) => p.id)),
+        localChanged: !_sameIds(photoMerge.local.map((a) => a.id), m.attachments.map((a) => a.id)),
+      );
+
       if (listEquals(_body(m, marks[id]), _body(theirs.memory, theirs.conflict))) {
-        // The same item both sides, at most a different edit time.
+        // The same item both sides, at most a different edit time or photos.
         if (_newer(theirs.memory.updatedAt, m.updatedAt)) {
-          take(id, m, r, theirs);
-        } else if (e?.version != r.version || _newer(m.updatedAt, e!.updated)) {
-          agreed[id] = LedgerEntry(version: r.version, updated: m.updatedAt);
+          await takeTheirs(m, r, theirs, merged);
+        } else if (merged.listingChanged) {
+          await sendMine(m, r, theirs.itemKey, merged);
+        } else {
+          if (merged.localChanged) keep(m.copyWith(attachments: merged.local), marks[id], m.updatedAt);
+          photosAgreed[id] = (listing: merged.listing, local: merged.local);
+          if (e?.version != r.version || _newer(m.updatedAt, e!.updated)) {
+            agreed[id] = LedgerEntry(version: r.version, updated: m.updatedAt);
+          }
         }
         continue;
       }
@@ -202,13 +291,14 @@ class ItemSync {
       final changedHere = e == null || _newer(m.updatedAt, e.updated);
       final changedThere = e == null || e.version != r.version;
       if (!changedThere) {
-        await upload(m, r, theirs.itemKey, marks[id]);
+        await sendMine(m, r, theirs.itemKey, merged);
       } else if (!changedHere) {
-        take(id, m, r, theirs);
+        await takeTheirs(m, r, theirs, merged);
       } else {
-        // Both phones changed it. The server's copy keeps the item; this
-        // phone's becomes a conflict copy, so neither edit is lost.
-        take(id, m, r, theirs);
+        // Both phones changed it. The server's copy keeps the item (and the
+        // photos both sides settled on); this phone's becomes a conflict copy,
+        // so neither edit is lost.
+        if (!await takeTheirs(m, r, theirs, merged)) continue;
         // The copy's id comes from this edit and the server version it met,
         // so a pass that stopped after uploading the copy makes the same one
         // again. Once the server has it, it comes back like any new item.
@@ -216,11 +306,9 @@ class ItemSync {
         if (remote.containsKey(copyId)) continue;
         final copy = _copyOf(m, copyId);
         final mark = ConflictMark(originalId: id, madeAt: _clock());
-        changed.add(copy);
-        marksOut[copy.id] = mark;
-        seen[copy.id] = null;
+        keep(copy, mark, null);
         copies++;
-        await upload(copy, null, null, mark);
+        await upload(copy, null, null, mark, const []);
       }
     }
 
@@ -232,6 +320,10 @@ class ItemSync {
       if (skipped.contains(a.key)) continue;
       await ledger.record(uid, a.key, a.value);
     }
+    if (records != null) {
+      photosAgreed.removeWhere((id, _) => skipped.contains(id));
+      await _recordPhotos(uid, records, photosAgreed, reupload);
+    }
     return SyncResult(
       uploaded: uploaded,
       deletedThere: deletedThere,
@@ -241,20 +333,62 @@ class ItemSync {
       tooLarge: tooLarge,
       conflicts: conflicts,
       conflictCopies: copies,
+      serverPhotos: {for (final ids in onServer.values) ...ids},
+      photosComplete: unreadable == 0 && remote.values.every((r) => r.deleted || onServer.containsKey(r.id)),
     );
   }
 
-  Future<({Memory memory, ConflictMark? conflict, Uint8List itemKey})> _open(
+  /// Writes down which photos each agreed item names, with their keys, so the
+  /// next merge can tell additions from removals and downloads find the key.
+  Future<void> _recordPhotos(
     String uid,
-    Uint8List vaultKey,
-    RemoteItem r,
+    Map<String, PhotoRecord> records,
+    Map<String, ({List<PhotoRef> listing, List<Attachment> local})> agreedPhotos,
+    Set<String> reupload,
   ) async {
+    final ledger = photos!;
+    for (final MapEntry(key: itemId, value: (:listing, :local)) in agreedPhotos.entries) {
+      final named = <String>{};
+      for (final p in listing) {
+        named.add(p.id);
+        final record = records[p.id];
+        if (record == null) {
+          await ledger.put(
+            uid,
+            PhotoRecord(
+              id: p.id,
+              itemId: itemId,
+              key: p.key,
+              mimeType: p.mimeType,
+              size: p.size,
+              uploaded: true,
+              listed: true,
+            ),
+          );
+        } else if (!record.listed || !record.uploaded || record.itemId != itemId) {
+          await ledger.put(uid, record.copyWith(itemId: itemId, uploaded: true, listed: true));
+        }
+      }
+      for (final a in local) {
+        final record = records[a.id];
+        if (!named.contains(a.id) && record != null && record.listed) {
+          await ledger.put(uid, record.copyWith(listed: false));
+        }
+      }
+    }
+    for (final id in reupload) {
+      final record = records[id];
+      if (record != null && !record.localOnly) await ledger.put(uid, record.copyWith(uploaded: false, listed: false));
+    }
+  }
+
+  Future<_Opened> _open(String uid, Uint8List vaultKey, RemoteItem r) async {
     final itemKey = await VaultCrypto.openItemKey(r.keyBox!, vaultKey, uid: uid, itemId: r.id);
     final content = await VaultCrypto.openItem(r.box!, itemKey, uid: uid, itemId: r.id, itemVersion: r.version);
     final opened = decodeItem(content);
     // The associated data already binds the id; a mismatch means a bad writer.
     if (opened == null || opened.memory.id != r.id) throw const SealError();
-    return (memory: opened.memory, conflict: opened.conflict, itemKey: itemKey);
+    return (memory: opened.memory, conflict: opened.conflict, itemKey: itemKey, photos: opened.photos);
   }
 
   /// The id of the conflict copy made from this phone's version of [itemId],
@@ -285,14 +419,16 @@ class ItemSync {
     tags: m.tags,
   );
 
-  /// An item's content before sealing: the backup file's JSON for one memory,
-  /// without photos, and its conflict mark when it's a conflict copy. Phones
-  /// from before conflict copies read the memory and ignore the mark.
+  /// An item's content before sealing: the backup file's JSON for one memory
+  /// (its photos left out), the uploaded photos it names, each with its own
+  /// key, and its conflict mark when it's a conflict copy. Phones from before
+  /// conflict copies read the memory and ignore the mark.
   @visibleForTesting
-  static Uint8List encode(Memory m, {ConflictMark? conflict}) => utf8.encode(
+  static Uint8List encode(Memory m, {ConflictMark? conflict, List<PhotoRef> photos = const []}) => utf8.encode(
     jsonEncode({
       'format': contentFormat,
       'memory': VaultBackup.memoryToJson(m, const {}),
+      if (photos.isNotEmpty) 'photos': [for (final p in photos) p.toJson()],
       if (conflict != null) 'conflict': conflict.toJson(),
     }),
   );
@@ -301,30 +437,58 @@ class ItemSync {
   /// view-only website opens items with it too.
   static Memory? decode(List<int> content) => decodeItem(content)?.memory;
 
+  /// The memory, its conflict mark and the photos an item's content names.
+  /// Malformed photo entries are skipped.
   @visibleForTesting
-  static ({Memory memory, ConflictMark? conflict})? decodeItem(List<int> content) {
+  static ({Memory memory, ConflictMark? conflict, List<PhotoRef> photos})? decodeItem(List<int> content) {
     try {
       final root = jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
       if (root['format'] != contentFormat) return null;
+      final memory = VaultBackup.memoryFromJson(root['memory'] as Map<String, dynamic>);
+      final photos = <PhotoRef>[];
+      final seen = <String>{};
+      for (final raw in root['photos'] as List<dynamic>? ?? const []) {
+        final p = PhotoRef.fromJson(raw);
+        if (p != null && seen.add(p.id)) photos.add(p);
+      }
       return (
-        memory: VaultBackup.memoryFromJson(root['memory'] as Map<String, dynamic>),
+        memory: memory.copyWith(attachments: const []),
         conflict: ConflictMark.fromJson(root['conflict']),
+        photos: photos,
       );
     } on Object {
       return null;
     }
   }
 
-  /// What two copies are compared on: everything but the edit time.
+  /// What two copies are compared on: everything but the edit time and the
+  /// photos, which merge on their own.
   static Uint8List _body(Memory m, ConflictMark? mark) => encode(
     m.copyWith(updatedAt: DateTime.utc(2000), attachments: const []),
     conflict: mark,
   );
 
+  static bool _sameIds(Iterable<String> a, Iterable<String> b) {
+    final left = a.toList(), right = b.toSet();
+    return left.length == right.length && left.every(right.contains);
+  }
+
   /// Compared to the second: that's what the phone's database keeps.
   static bool _newer(DateTime a, DateTime b) => _seconds(a) > _seconds(b);
   static int _seconds(DateTime d) => d.toUtc().millisecondsSinceEpoch ~/ 1000;
 }
+
+/// A server copy, opened.
+typedef _Opened = ({Memory memory, ConflictMark? conflict, Uint8List itemKey, List<PhotoRef> photos});
+
+/// One item's photos after [PhotoMerge]: the list the server should hold, the
+/// photos this phone should keep, and whether either differs from now.
+typedef _MergedPhotos = ({
+  List<PhotoRef> listing,
+  List<Attachment> local,
+  bool listingChanged,
+  bool localChanged,
+});
 
 /// Marks an item as a conflict copy: two phones changed [originalId] before
 /// either saw the other's edit, and this is the version that lost the race.
@@ -365,9 +529,11 @@ abstract interface class SyncLocal {
   /// Which items are conflict copies.
   Future<Map<String, ConflictMark>> conflicts();
 
-  /// Saves copies from the server as they are (keeping their edit times and
-  /// this phone's photos), sets or clears their conflict marks from [marks],
-  /// and removes items deleted on another phone.
+  /// Saves copies from the server as they are, keeping their edit times, with
+  /// the photos each should now have: this phone's files for photos it has,
+  /// and pending placeholders for photos still to download. Sets or clears
+  /// their conflict marks from [marks], and removes items deleted on another
+  /// phone.
   ///
   /// [seen] holds each item's edit time when the pass read it (null: it
   /// wasn't here). An item edited here since is left alone, so an edit made
@@ -408,6 +574,8 @@ class SyncResult {
     this.tooLarge = 0,
     this.conflicts = 0,
     this.conflictCopies = 0,
+    this.serverPhotos = const {},
+    this.photosComplete = true,
   });
 
   /// New copies sent to the server.
@@ -434,6 +602,13 @@ class SyncResult {
   /// Items both phones changed, kept as a conflict copy here.
   final int conflictCopies;
 
+  /// Every photo id the server's items name after this pass.
+  final Set<String> serverPhotos;
+
+  /// False when some server item couldn't be read, so [serverPhotos] may be
+  /// missing photos; nothing should be deleted from the server then.
+  final bool photosComplete;
+
   /// This pass followed by [next], the retry after a conflict.
   SyncResult then(SyncResult next) => SyncResult(
     uploaded: uploaded + next.uploaded,
@@ -444,5 +619,7 @@ class SyncResult {
     tooLarge: next.tooLarge,
     conflicts: next.conflicts,
     conflictCopies: conflictCopies + next.conflictCopies,
+    serverPhotos: next.serverPhotos,
+    photosComplete: next.photosComplete && next.conflicts == 0,
   );
 }

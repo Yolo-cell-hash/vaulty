@@ -51,3 +51,7 @@ android/local.properties
 **/*.jks
 **/*.keystore
 key.properties
+
+# Rules tests (rules_test/)
+rules_test/node_modules/
+rules_test/package-lock.json

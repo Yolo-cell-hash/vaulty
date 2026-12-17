@@ -1,0 +1,418 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/memory.dart';
+import 'photo_server.dart';
+import 'vault_keys.dart';
+
+/// Encrypted photo sync (phase 2 of the online plan).
+///
+/// Each photo gets its own random 256-bit key, made on the phone the first
+/// time the photo is backed up. The photo is sealed under that key
+/// (XChaCha20-Poly1305, associated data `vaulty/v1/photo/<uid>/<photoId>`)
+/// and stored as one object in Cloud Storage. The photo's key travels inside
+/// its item's sealed box, next to the photo's id, type and size, so the item
+/// key (and through it the vault key) protects it, and re-keying the vault
+/// never has to touch a photo (KEYS.md).
+///
+/// A sync runs in three steps around [ItemSync]:
+///
+/// 1. [upload]: photos not on the server yet go up first, so an item never
+///    names a photo other phones can't fetch.
+/// 2. [ItemSync] lists the uploaded photos in each item's box and merges the
+///    lists when two phones changed one item ([PhotoMerge]).
+/// 3. [download] fetches photos other phones added, and [collect] deletes
+///    photos no item names any more.
+class PhotoSync {
+  PhotoSync({
+    required this.server,
+    required this.ledger,
+    required this.local,
+    this.quotaBytes = defaultQuota,
+    Future<void> Function(Duration)? wait,
+  }) : _wait = wait ?? Future<void>.delayed;
+
+  final PhotoServer server;
+  final PhotoLedger ledger;
+  final PhotoLocal local;
+
+  /// Room for photos on the server for this account, counted on the phone.
+  final int quotaBytes;
+
+  final Future<void> Function(Duration) _wait;
+
+  /// Largest photo backed up, before sealing. The picker already shrinks
+  /// photos to 2000 px at quality 85, so this only stops the odd huge file.
+  static const maxPhotoBytes = 10 * 1024 * 1024;
+
+  /// Largest object storage.rules accepts: a sealed [maxPhotoBytes] photo.
+  static const maxSealedBytes = maxPhotoBytes + VaultCrypto.overhead;
+
+  /// The free plan's photo space in the online plan (1 GB). Plus raises it
+  /// when subscriptions arrive.
+  static const defaultQuota = 1000 * 1000 * 1000;
+
+  /// Waits between tries of one transfer; one try more than there are waits.
+  static const retryWaits = [Duration(seconds: 1), Duration(seconds: 4)];
+
+  /// Seals and uploads every photo on this phone that isn't on the server.
+  Future<PhotoResult> upload(String uid, List<Memory> items) async {
+    final records = await ledger.entries(uid);
+    var used = _used(records, items);
+    var uploaded = 0, tooLarge = 0, overQuota = 0, waiting = 0;
+    PhotoFailure? stopped;
+
+    for (final m in items) {
+      for (final a in m.attachments) {
+        if (a.isPending) continue;
+        final known = records[a.id];
+        if (known != null && (known.uploaded || known.localOnly)) continue;
+        if (stopped != null) {
+          waiting++;
+          continue;
+        }
+
+        final Uint8List bytes;
+        try {
+          bytes = await local.read(a);
+        } on Object catch (e) {
+          debugPrint('photo ${a.id} unreadable here: $e');
+          continue;
+        }
+        if (bytes.length > maxPhotoBytes) {
+          final record = PhotoRecord(
+            id: a.id,
+            itemId: m.id,
+            key: known?.key ?? VaultCrypto.newKey(),
+            mimeType: a.mimeType,
+            size: bytes.length + VaultCrypto.overhead,
+            localOnly: true,
+          );
+          await ledger.put(uid, record);
+          records[a.id] = record;
+          tooLarge++;
+          continue;
+        }
+
+        final size = bytes.length + VaultCrypto.overhead;
+        if (used + size > quotaBytes) {
+          overQuota++;
+          continue;
+        }
+        // The key is written down before the upload, so a retry after a crash
+        // seals with the same key as anything that already got through.
+        final record =
+            known ?? PhotoRecord(id: a.id, itemId: m.id, key: VaultCrypto.newKey(), mimeType: a.mimeType, size: size);
+        if (known == null) await ledger.put(uid, record);
+        final sealed = await VaultCrypto.sealPhoto(bytes, record.key, uid: uid, photoId: a.id);
+        try {
+          await _retry(() => server.put(uid, a.id, sealed));
+        } on PhotoServerException catch (e) {
+          stopped = e.failure;
+          waiting++;
+          continue;
+        }
+        final done = record.copyWith(uploaded: true, size: sealed.length);
+        await ledger.put(uid, done);
+        records[a.id] = done;
+        used += sealed.length;
+        uploaded++;
+      }
+    }
+    return PhotoResult(
+      uploaded: uploaded,
+      tooLarge: tooLarge,
+      overQuota: overQuota,
+      waiting: waiting,
+      stopped: stopped,
+    );
+  }
+
+  /// Fetches and opens photos other phones added, which [ItemSync] left as
+  /// placeholders on this phone.
+  Future<PhotoResult> download(String uid, List<Memory> items) async {
+    final records = await ledger.entries(uid);
+    var downloaded = 0, missing = 0, unreadable = 0, waiting = 0;
+    PhotoFailure? stopped;
+
+    for (final m in items) {
+      for (final a in m.attachments.where((a) => a.isPending)) {
+        final record = records[a.id];
+        if (record == null) {
+          missing++;
+          continue;
+        }
+        if (stopped != null) {
+          waiting++;
+          continue;
+        }
+        final Uint8List? sealed;
+        try {
+          sealed = await _retry(() => server.get(uid, a.id, maxBytes: maxSealedBytes));
+        } on PhotoServerException catch (e) {
+          stopped = e.failure;
+          waiting++;
+          continue;
+        }
+        if (sealed == null) {
+          // Not there (yet): the phone that added it may still be uploading.
+          missing++;
+          continue;
+        }
+        final Uint8List bytes;
+        try {
+          bytes = await VaultCrypto.openPhoto(sealed, record.key, uid: uid, photoId: a.id);
+        } on SealError {
+          unreadable++;
+          continue;
+        }
+        await local.store(m.id, a, bytes);
+        downloaded++;
+      }
+    }
+    return PhotoResult(
+      downloaded: downloaded,
+      missing: missing,
+      unreadable: unreadable,
+      waiting: waiting,
+      stopped: stopped,
+    );
+  }
+
+  /// Deletes photos from the server that no item names any more, here or
+  /// there. [onServer] is every photo id the server's items name after the
+  /// item sync ([SyncResult.serverPhotos]).
+  Future<PhotoResult> collect(String uid, List<Memory> items, Set<String> onServer) async {
+    final here = {for (final m in items) ...m.attachments.map((a) => a.id)};
+    var deleted = 0, waiting = 0;
+    PhotoFailure? stopped;
+    for (final record in (await ledger.entries(uid)).values) {
+      if (here.contains(record.id) || onServer.contains(record.id)) continue;
+      if (record.uploaded) {
+        if (stopped != null) {
+          waiting++;
+          continue;
+        }
+        try {
+          await _retry(() => server.delete(uid, record.id));
+        } on PhotoServerException catch (e) {
+          stopped = e.failure;
+          waiting++;
+          continue;
+        }
+        deleted++;
+      }
+      await ledger.forget(uid, record.id);
+    }
+    return PhotoResult(deleted: deleted, waiting: waiting, stopped: stopped);
+  }
+
+  /// Space the server holds for this account's photos: every uploaded photo a
+  /// local item still names. Photos only other phones have are counted once
+  /// they arrive here.
+  static int _used(Map<String, PhotoRecord> records, List<Memory> items) {
+    final here = {for (final m in items) ...m.attachments.map((a) => a.id)};
+    return records.values.where((r) => r.uploaded && here.contains(r.id)).fold(0, (n, r) => n + r.size);
+  }
+
+  /// Tries again after a lost connection; anything else fails at once.
+  Future<T> _retry<T>(Future<T> Function() job) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await job();
+      } on PhotoServerException catch (e) {
+        if (e.failure != PhotoFailure.offline || attempt >= retryWaits.length) rethrow;
+        await _wait(retryWaits[attempt]);
+      }
+    }
+  }
+}
+
+/// One photo as an item's sealed box names it.
+@immutable
+class PhotoRef {
+  const PhotoRef({required this.id, required this.mimeType, required this.key, required this.size});
+
+  final String id;
+  final String mimeType;
+
+  /// The photo's own key, readable only inside the item's sealed box.
+  final Uint8List key;
+
+  /// Size of the sealed photo on the server, in bytes.
+  final int size;
+
+  Map<String, Object> toJson() => {'id': id, 'mimeType': mimeType, 'key': base64Encode(key), 'size': size};
+
+  /// Null for anything that isn't a well-formed entry.
+  static PhotoRef? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'], mime = raw['mimeType'], key = raw['key'], size = raw['size'];
+    if (id is! String || id.isEmpty || mime is! String || key is! String || size is! int) return null;
+    final Uint8List bytes;
+    try {
+      bytes = base64Decode(key);
+    } on FormatException {
+      return null;
+    }
+    if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead || size > PhotoSync.maxSealedBytes) {
+      return null;
+    }
+    return PhotoRef(id: id, mimeType: mime, key: bytes, size: size);
+  }
+}
+
+/// What this phone knows about one photo of the signed-in account.
+@immutable
+class PhotoRecord {
+  const PhotoRecord({
+    required this.id,
+    required this.itemId,
+    required this.key,
+    required this.mimeType,
+    required this.size,
+    this.uploaded = false,
+    this.listed = false,
+    this.localOnly = false,
+  });
+
+  final String id;
+  final String itemId;
+  final Uint8List key;
+  final String mimeType;
+
+  /// Size of the sealed photo, in bytes.
+  final int size;
+
+  /// The sealed photo is on the server.
+  final bool uploaded;
+
+  /// The item's copy this phone last agreed with the server names this photo.
+  /// It's what tells a photo removed on another phone from one just added here.
+  final bool listed;
+
+  /// Too big to back up; it stays on this phone only.
+  final bool localOnly;
+
+  PhotoRef get ref => PhotoRef(id: id, mimeType: mimeType, key: key, size: size);
+
+  PhotoRecord copyWith({String? itemId, int? size, bool? uploaded, bool? listed}) => PhotoRecord(
+    id: id,
+    itemId: itemId ?? this.itemId,
+    key: key,
+    mimeType: mimeType,
+    size: size ?? this.size,
+    uploaded: uploaded ?? this.uploaded,
+    listed: listed ?? this.listed,
+    localOnly: localOnly,
+  );
+}
+
+/// This phone's record of each photo's key and state, per account.
+abstract interface class PhotoLedger {
+  Future<Map<String, PhotoRecord>> entries(String uid);
+  Future<void> put(String uid, PhotoRecord record);
+  Future<void> forget(String uid, String photoId);
+}
+
+/// This phone's photo files.
+abstract interface class PhotoLocal {
+  /// A photo's bytes, decrypted from this phone's store.
+  Future<Uint8List> read(Attachment attachment);
+
+  /// Saves a downloaded photo into this phone's store and points the
+  /// placeholder [attachment] of item [itemId] at it.
+  Future<void> store(String itemId, Attachment attachment, Uint8List bytes);
+}
+
+/// How one transfer step went.
+class PhotoResult {
+  const PhotoResult({
+    this.uploaded = 0,
+    this.downloaded = 0,
+    this.deleted = 0,
+    this.tooLarge = 0,
+    this.overQuota = 0,
+    this.missing = 0,
+    this.unreadable = 0,
+    this.waiting = 0,
+    this.stopped,
+  });
+
+  final int uploaded;
+  final int downloaded;
+  final int deleted;
+
+  /// Photos over [PhotoSync.maxPhotoBytes]; they stay on this phone.
+  final int tooLarge;
+
+  /// Photos that didn't fit in the account's photo space.
+  final int overQuota;
+
+  /// Photos an item names that the server doesn't have (yet).
+  final int missing;
+
+  /// Photos that didn't open with the key their item gave.
+  final int unreadable;
+
+  /// Transfers left for the next sync after [stopped].
+  final int waiting;
+
+  /// Why the step stopped early; null when it got through everything.
+  final PhotoFailure? stopped;
+}
+
+/// Merges one item's photo list when this phone and the server disagree.
+///
+/// Photos never change, they're only added or removed, so a merge can keep
+/// both sides' additions and both sides' removals. The ledger's `listed` flag
+/// tells the two apart: a photo the last agreed copy named, missing from one
+/// side, was removed there; one it didn't name was added on the other side.
+abstract final class PhotoMerge {
+  /// [remote] is the server copy's list, [local] this phone's photos (pending
+  /// downloads included), [records] the ledger. Returns the list the server
+  /// should hold and the photos this phone should keep, in order. Photos not
+  /// yet uploaded, or too big to upload, stay here and aren't listed.
+  static ({List<PhotoRef> listing, List<Attachment> local}) merge({
+    required List<PhotoRef> remote,
+    required List<Attachment> local,
+    required Map<String, PhotoRecord> records,
+  }) {
+    final there = {for (final r in remote) r.id: r};
+    final here = {for (final a in local) a.id};
+    final listing = <PhotoRef>[];
+    final kept = <Attachment>[];
+
+    for (final a in local) {
+      final record = records[a.id];
+      final listable = record != null && record.uploaded && !record.localOnly;
+      final theirs = there[a.id];
+      if (theirs != null) {
+        listing.add(theirs);
+        kept.add(a);
+      } else if (!listable) {
+        kept.add(a); // Not uploaded yet, or too big: stays here, unlisted.
+      } else if (!record.listed) {
+        listing.add(record.ref); // Added here.
+        kept.add(a);
+      }
+      // Otherwise the agreed copy named it and the server's doesn't: removed
+      // on another phone, so it goes here too.
+    }
+    for (final r in remote) {
+      if (here.contains(r.id)) continue;
+      if (records[r.id]?.listed ?? false) continue; // Removed here.
+      listing.add(r); // Added on another phone: a placeholder until it arrives.
+      kept.add(Attachment(id: r.id, filePath: '', mimeType: r.mimeType));
+    }
+    return (listing: listing, local: kept);
+  }
+
+  /// The photos this phone can list for an item the server doesn't have (or
+  /// only as a tombstone): every uploaded one.
+  static List<PhotoRef> listable(List<Attachment> local, Map<String, PhotoRecord> records) => [
+    for (final a in local)
+      if (records[a.id] case final r? when r.uploaded && !r.localOnly) r.ref,
+  ];
+}

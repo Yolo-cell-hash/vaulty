@@ -102,6 +102,7 @@ abstract final class VaultCrypto {
   static String recoveryAad(String uid) => 'vaulty/v1/recovery/$uid';
   static String itemKeyAad(String uid, String itemId) => 'vaulty/v1/item-key/$uid/$itemId';
   static String itemAad(String uid, String itemId, int itemVersion) => 'vaulty/v1/item/$uid/$itemId/$itemVersion';
+  static String photoAad(String uid, String photoId) => 'vaulty/v1/photo/$uid/$photoId';
 
   static Uint8List newKey() => randomBytes(keyLength);
 
@@ -179,6 +180,17 @@ abstract final class VaultCrypto {
     required String itemId,
     required int itemVersion,
   }) => open(sealed, key: itemKey, aad: itemAad(uid, itemId, itemVersion));
+
+  /// A photo's bytes sealed under that photo's own key. Photos never change,
+  /// so there's no version: the photo id alone names the box.
+  static Future<Uint8List> sealPhoto(List<int> bytes, List<int> photoKey, {required String uid, required String photoId}) =>
+      seal(bytes, key: photoKey, aad: photoAad(uid, photoId));
+
+  static Future<Uint8List> openPhoto(List<int> sealed, List<int> photoKey, {required String uid, required String photoId}) =>
+      open(sealed, key: photoKey, aad: photoAad(uid, photoId));
+
+  /// Bytes a sealed box adds: the version byte, the nonce and the tag.
+  static const overhead = 1 + _nonceLength + _tagLength;
 }
 
 /// Handing the vault key to a new phone (KEYS.md, device approval).

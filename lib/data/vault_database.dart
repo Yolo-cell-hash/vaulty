@@ -22,8 +22,8 @@ class VaultDatabase {
   ///
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
-  /// v6 conflict copies.
-  static const schemaVersion = 6;
+  /// v6 conflict copies · v7 photo sync ledger.
+  static const schemaVersion = 7;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -70,6 +70,7 @@ class VaultDatabase {
     if (from < 4) await _migrateToV4(db);
     if (from < 5) await _migrateToV5(db);
     if (from < 6) await _migrateToV6(db);
+    if (from < 7) await _migrateToV7(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -170,6 +171,23 @@ class VaultDatabase {
         memory_id TEXT PRIMARY KEY NOT NULL,
         original_id TEXT NOT NULL,
         made_at TEXT NOT NULL
+      )''');
+
+  /// v7: each synced photo's own key and where it stands, per account
+  /// (photo_sync.dart). No foreign key, like `sync_items`: a row outlives its
+  /// photo until the server copy is deleted too.
+  static Future<void> _migrateToV7(Database db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_photos (
+        account TEXT NOT NULL,
+        photo_id TEXT NOT NULL,
+        memory_id TEXT NOT NULL,
+        photo_key BLOB NOT NULL,
+        mime_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        uploaded INTEGER NOT NULL DEFAULT 0,
+        listed INTEGER NOT NULL DEFAULT 0,
+        local_only INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account, photo_id)
       )''');
 
   /// How long a delete can be undone. Rows past it are purged on open.

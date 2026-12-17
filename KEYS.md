@@ -11,7 +11,8 @@ outside the team review it before any of it ships.** Code: [vault_keys.dart](lib
 | Vault key | 256 bits, random | On the first signed-in device | Each device's Keychain / Keystore storage, never synced by us | Every item key |
 | Recovery key | 160 bits, random | With the vault key | Only with the person: shown once, never stored by the app | A second copy of the vault key, kept on our server |
 | Keychain copy | (the vault key) | With the vault key | iCloud Keychain (iOS) or Block Store (Android), end-to-end encrypted by Apple or Google | Restore after losing every device |
-| Item key | 256 bits, random | Per item and per photo, when it's first uploaded | Next to the item, wrapped by the vault key | That item's content |
+| Item key | 256 bits, random | Per item, when it's first uploaded | Next to the item, wrapped by the vault key | That item's content, including its photo keys |
+| Photo key | 256 bits, random | Per photo, when it's first uploaded | Inside its item's content box | That one photo |
 | Approval key pair | X25519, one per request | On a new device, for one approval | Memory only, gone after | Receiving the vault key from an approving device |
 | Website key pair | X25519, one per QR code | In the browser, for each code it shows | The browser tab's memory only | Receiving item keys from the phone that scans the code |
 
@@ -45,6 +46,7 @@ reused as something else:
 | Item content under its item key | `vaulty/v1/item/<account uid>/<item id>/<version>` |
 | Vault key to an approved device | `vaulty/v1/approval/<account uid>/<request id>` |
 | Item keys to a browser | `vaulty/v1/web/<account uid>/<link id>` |
+| Photo under its photo key | `vaulty/v1/photo/<account uid>/<photo id>` |
 
 **Recovery key as shown:** 32 Crockford base32 characters in eight groups of four, for example
 `7K2M-QX4D-…`. Reading it back ignores case, spaces and dashes, reads `I`/`L` as `1` and `O` as `0`, and rejects
@@ -63,9 +65,11 @@ account reach only its own record, checks the shape and size, and shuts everythi
 time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
 sealed under the item key, at most 256 KiB). A delete keeps only `version`, `updated` and `deleted: true`. The item
 key is made when the item is first uploaded and kept across its later versions; an edit after a delete gets a new one.
-The box holds `{"format": 1, "memory": …}` as JSON, the same item shape as the `.vault` backup, without photos. A
-conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was made>}` inside the box, so the server
-can't tell a copy from any other new item; phones that don't know the field ignore it.
+The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key", "size"}]}` as JSON: the same
+item shape as the `.vault` backup, plus each uploaded photo's id, type, key (base64) and sealed size. Phones from
+before photo sync ignore `photos`. A conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was
+made>}` inside the box, so the server can't tell a copy from any other new item; phones that don't know the field
+ignore it.
 Writes go through a transaction that checks the version it read, so two phones can't silently overwrite each other.
 
 **Live sync:** each signed-in phone keeps a Firestore listener on its own `items` collection while the app is open,
@@ -78,6 +82,14 @@ the server changed an item since then, and the two versions differ in more than 
 overwritten: the server's version keeps the item id, and this phone's version becomes a new item (new id, new item
 key, the same tags, no photos) marked as a conflict copy. The person keeps one, or both, on the item's page; each
 choice is an ordinary edit or delete, so every phone settles on the same result. An edit still beats a delete.
+Photos merge on their own: both sides' additions and removals are kept, whichever version keeps the item.
+
+**Photos** in Cloud Storage at `vaults/{uid}/photos/{photoId}`, one object each: the photo sealed under its own key,
+content type `application/octet-stream`, no other metadata. The photo id is a random UUID v4 the phone gave the photo
+when it was added. [storage.rules](storage.rules) lets an account reach only its own folder, allows a photo to be
+written once (never overwritten), checks the id's shape and the size (more than 41 bytes, at most a 10 MiB photo plus
+41), and shuts everything else. A photo is uploaded before any item names it, and deleted once no item on the server
+or the phone names it. Code: [photo_sync.dart](lib/services/photo_sync.dart).
 
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.
@@ -109,8 +121,8 @@ write that record, and only in one batch with the answer to a code less than 5 m
    once used. The recovery key is the fallback. A wrong key or a swapped public key fails the AEAD check.
 3. **New recovery key:** seal under a new key, replace the record, and only then show it, so a failed upload never
    leaves a key nobody saw in charge of the vault.
-4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items), seal the new vault key under
-   the recovery key again, and hand it to the remaining devices.
+4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items or photos), seal the new vault
+   key under the recovery key again, and hand it to the remaining devices.
 5. **Sign out:** delete the device copy of the vault key. The Keychain copy stays, so signing back in is easy.
 6. **View-only website:** the browser signs in to Firebase anonymously (kept in memory only), makes a website key
    pair, posts the public half to `webLinks/{link id}` and shows it in a QR code, with a fresh code every few
@@ -121,8 +133,12 @@ write that record, and only in one batch with the answer to a code less than 5 m
    drops every key and decrypted item when it ends, when the person signs out there, or when the phone signs it out
    (deleting the session record, which the rules then use to refuse every read). Items saved after the approval
    have item keys the browser doesn't hold, so it shows them as hidden until the next approval.
-7. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
-   the device copy and the Keychain copy.
+7. **Delete account:** delete the photos, the items and the server record (while the account still exists to
+   authorise it), then the account, the device copy and the Keychain copy.
+8. **Photo sync:** upload new photos (sealed, each with a fresh key written to the phone's encrypted database first,
+   so a retry after a crash seals with the same key), then sync items, which name only uploaded photos, then download
+   photos other phones added, then delete photos nothing names. When two phones change one item's photos, both
+   sides' additions and removals are kept, whichever side's text wins.
 
 ## The keychain copy on Android
 
@@ -141,9 +157,9 @@ one entry per account named `com.apex.vaulty.vault_key.<account uid>`, holding t
 
 ## What the server can learn
 
-Account email, sign-in provider, device list, how many items there are, their sizes and when they change,
+Account email, sign-in provider, device list, how many items and photos there are, their sizes and when they change,
 when each phone has the app open (its live listener), and when a website session was opened, for how long, and
-the label its browser gave. Never a
+the label its browser gave. Photo sizes are close to the photo's own size, which hints at its dimensions. Never a
 title, detail, person, date, photo or search, and never a key it can use.
 
 ## Open questions for the reviewer
@@ -170,6 +186,15 @@ title, detail, person, date, photo or search, and never a key it can use.
 - Live sync: the listener tells the server, in real time, when each phone is open, and change timing shows which
   phones edit together. Is that more than phase 1's "when they change" already admits, or should a phone poll at
   set times instead?
+- Photos: each photo key sits inside its item's content box rather than wrapped by the vault key on its own. That
+  keeps a vault re-key from touching photos and adds no record per photo, but anyone who can open an item can open its
+  photos, and a photo moved to another item is only refused if no item names it. Is that the right layering?
+- Photos: sealed photos aren't padded, so object sizes leak roughly how big each photo is. Pad to size buckets?
+- Photos: the server can withhold a photo, or keep serving one an item no longer names; it can't change one without
+  the tag check failing. Is that acceptable for phase 2?
+- Photos: the per-account space limit (1 GB) is counted on the phone only for now; a modified app could upload more
+  until a server-side check exists. Uploads cut off mid-way can also leave objects no item names, which only a server
+  sweep would find. Both need a Cloud Function or a Storage quota before launch.
 - **View-only website** (reviewer, please look at these first; nothing here is deployed):
   - The browser gets item keys, not the vault key. But an item keeps its key across edits, so a browser that kept
     the keys past its session could open later versions of those items if it ever got the boxes again. The rules

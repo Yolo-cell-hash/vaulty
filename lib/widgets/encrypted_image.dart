@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -21,19 +22,32 @@ class EncryptedImage extends StatefulWidget {
 }
 
 class _EncryptedImageState extends State<EncryptedImage> {
-  late Future<Uint8List> _bytes = AttachmentStore.read(widget.attachment);
+  late Future<Uint8List> _bytes = _read();
+
+  Future<Uint8List> _read() =>
+      widget.attachment.isPending ? Completer<Uint8List>().future : AttachmentStore.read(widget.attachment);
 
   @override
   void didUpdateWidget(EncryptedImage old) {
     super.didUpdateWidget(old);
     if (old.attachment.filePath != widget.attachment.filePath) {
-      _bytes = AttachmentStore.read(widget.attachment);
+      _bytes = _read();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    if (widget.attachment.isPending) {
+      // Synced from another phone; shows once it has downloaded.
+      return Semantics(
+        label: 'Photo still downloading',
+        child: ColoredBox(
+          color: c.sunken,
+          child: Center(child: VIcon(G.download, size: 22, color: c.inkFaint)),
+        ),
+      );
+    }
     return FutureBuilder<Uint8List>(
       future: _bytes,
       builder: (context, snap) {

@@ -1,0 +1,540 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/item_server.dart';
+import 'package:vaulty/services/item_sync.dart';
+import 'package:vaulty/services/photo_server.dart';
+import 'package:vaulty/services/photo_sync.dart';
+import 'package:vaulty/services/vault_keys.dart';
+import 'package:vaulty/state/sync_state.dart';
+
+/// Encrypted photo sync between phones, against item and photo servers in
+/// memory, running the same steps as the app: upload, items, download,
+/// collect.
+void main() {
+  late _ItemServer items;
+  late _PhotoServer photos;
+  late Uint8List vaultKey;
+  late _Phone a, b;
+  const uid = 'u1';
+  const p1 = '11111111-1111-4111-8111-111111111111';
+  const p2 = '22222222-2222-4222-8222-222222222222';
+  const p3 = '33333333-3333-4333-8333-333333333333';
+
+  setUp(() {
+    items = _ItemServer();
+    photos = _PhotoServer();
+    vaultKey = VaultCrypto.newKey();
+    a = _Phone(items, photos, vaultKey);
+    b = _Phone(items, photos, vaultKey);
+  });
+
+  Memory memory(String id, {String title = 'Passport', DateTime? updated}) => Memory(
+    id: id,
+    title: title,
+    category: MemoryCategory.expiryDoc,
+    createdAt: DateTime.utc(2026, 1, 1),
+    updatedAt: updated ?? DateTime.utc(2026, 1, 1, 9),
+  );
+
+  Uint8List jpeg(int fill, [int length = 3000]) => Uint8List(length)..fillRange(0, length, fill);
+
+  group('sealing', () {
+    test('a photo opens only with its key, for its account and its id', () async {
+      final key = VaultCrypto.newKey();
+      final sealed = await VaultCrypto.sealPhoto(jpeg(7), key, uid: uid, photoId: p1);
+      expect(sealed.length, 3000 + VaultCrypto.overhead);
+      expect(sealed.first, 1);
+      expect(await VaultCrypto.openPhoto(sealed, key, uid: uid, photoId: p1), jpeg(7));
+      expect(VaultCrypto.openPhoto(sealed, VaultCrypto.newKey(), uid: uid, photoId: p1), throwsA(isA<SealError>()));
+      expect(VaultCrypto.openPhoto(sealed, key, uid: 'u2', photoId: p1), throwsA(isA<SealError>()));
+      expect(VaultCrypto.openPhoto(sealed, key, uid: uid, photoId: p2), throwsA(isA<SealError>()));
+      final tampered = Uint8List.fromList(sealed)..[60] ^= 1;
+      expect(VaultCrypto.openPhoto(tampered, key, uid: uid, photoId: p1), throwsA(isA<SealError>()));
+    });
+
+    test('an item box can only name well-formed photos', () {
+      final key = base64Encode(VaultCrypto.newKey());
+      PhotoRef? ref(Map<String, Object> m) => PhotoRef.fromJson(m);
+      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': 100}), isNotNull);
+      expect(
+        ref({
+          'id': p1,
+          'mimeType': 'image/jpeg',
+          'key': base64Encode([1, 2, 3]),
+          'size': 100,
+        }),
+        isNull,
+      );
+      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': 41}), isNull);
+      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': PhotoSync.maxSealedBytes + 1}), isNull);
+      expect(ref({'id': '', 'mimeType': 'image/jpeg', 'key': key, 'size': 100}), isNull);
+      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': 'not base64!', 'size': 100}), isNull);
+    });
+  });
+
+  test('a photo goes up sealed, and the other phone gets it back', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    final first = await a.sync(uid);
+    expect(first.up.uploaded, 2);
+    expect(photos.stored[uid]!.keys, unorderedEquals([p1, p2]));
+    expect(photos.stored[uid]![p1]!.where((x) => x == 1).length, lessThan(100), reason: 'sealed, not the photo');
+
+    // The item names both photos, keys and all, inside its sealed box only.
+    final box = items.stored[uid]!['m1']!;
+    expect(utf8.decode(box.box!, allowMalformed: true), isNot(contains(p1)));
+    final itemKey = await VaultCrypto.openItemKey(box.keyBox!, vaultKey, uid: uid, itemId: 'm1');
+    final content = await VaultCrypto.openItem(box.box!, itemKey, uid: uid, itemId: 'm1', itemVersion: box.version);
+    expect(ItemSync.decodeItem(content)!.photos.map((p) => p.id), [p1, p2]);
+
+    final second = await b.sync(uid);
+    expect(second.down.downloaded, 2);
+    expect(b.photoOf('m1', p1), jpeg(1));
+    expect(b.photoOf('m1', p2), jpeg(2));
+    expect(b.mine['m1']!.attachments.every((x) => !x.isPending), isTrue);
+  });
+
+  test('items backed up before photo sync pick their photos up on the next sync', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    // An item sync without photos, as before this change.
+    await ItemSync(server: items, local: a, ledger: a.itemLedger, vaultKey: (_) async => vaultKey).sync(uid);
+    await b.sync(uid);
+    expect(b.mine['m1']!.attachments, isEmpty);
+    await a.sync(uid);
+    expect(items.stored[uid]!['m1']!.version, 2);
+    await b.sync(uid);
+    expect(b.photoOf('m1', p1), jpeg(1));
+  });
+
+  test('a photo added on one phone reaches the other without changing the item text', () async {
+    a.put(memory('m1'));
+    await a.sync(uid);
+    await b.sync(uid);
+    a.addPhoto('m1', p1, jpeg(5));
+    await a.sync(uid);
+    final r = await b.sync(uid);
+    expect(r.down.downloaded, 1);
+    expect(b.photoOf('m1', p1), jpeg(5));
+  });
+
+  test('a photo removed on one phone goes on the other, and off the server', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.sync(uid);
+    await b.sync(uid);
+    a.removePhoto('m1', p1);
+    final there = await a.sync(uid);
+    expect(there.gone.deleted, 1);
+    expect(photos.stored[uid]!.keys, [p2]);
+    await b.sync(uid);
+    expect(b.mine['m1']!.attachments.map((x) => x.id), [p2]);
+    expect(b.photoLedger.rows[uid]!.keys, [p2]);
+  });
+
+  test('photos added on both phones at once are all kept', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    await a.sync(uid);
+    await b.sync(uid);
+    a.addPhoto('m1', p2, jpeg(2));
+    b.addPhoto('m1', p3, jpeg(3));
+    await a.sync(uid);
+    await b.sync(uid);
+    await a.sync(uid);
+    for (final phone in [a, b]) {
+      expect(phone.mine['m1']!.attachments.map((x) => x.id).toSet(), {p1, p2, p3});
+      expect(phone.photoOf('m1', p3), jpeg(3));
+      expect(phone.photoOf('m1', p2), jpeg(2));
+    }
+  });
+
+  test('a photo removed on one phone while the other edits the text: both kept, the photo stays removed', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.sync(uid);
+    await b.sync(uid);
+    a.removePhoto('m1', p1);
+    b.put(b.mine['m1']!.copyWith(title: 'Renewed', updatedAt: DateTime.utc(2026, 6, 1)));
+    await a.sync(uid);
+    await b.sync(uid);
+    await a.sync(uid);
+    // Both phones changed the item, so the second edit becomes a conflict
+    // copy (live sync); the photo removal still reaches both phones.
+    for (final phone in [a, b]) {
+      expect(phone.mine['m1']!.title, 'Passport');
+      expect(phone.mine['m1']!.attachments.map((x) => x.id), [p2]);
+      final copy = phone.mine.values.singleWhere((m) => m.id != 'm1');
+      expect(copy.title, 'Renewed');
+      expect(copy.attachments, isEmpty, reason: 'photos stay with the original');
+      expect(phone.marks[copy.id]?.originalId, 'm1');
+    }
+    expect(photos.stored[uid]!.keys, [p2]);
+  });
+
+  test('deleting an item deletes its photos from the server and the other phone', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    a.put(memory('m2'), {p2: jpeg(2)});
+    await a.sync(uid);
+    await b.sync(uid);
+    a.mine.remove('m1');
+    final r = await a.sync(uid);
+    expect(r.gone.deleted, 1);
+    expect(photos.stored[uid]!.keys, [p2]);
+    await b.sync(uid);
+    expect(b.mine.keys, ['m2']);
+    expect(b.files.keys, isNot(contains(p1)));
+  });
+
+  test('an item kept after another phone deleted it uploads its photos again', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    await a.sync(uid);
+    await b.sync(uid);
+    a.mine.remove('m1');
+    await a.sync(uid);
+    expect(photos.stored[uid], isEmpty);
+    b.put(b.mine['m1']!.copyWith(title: 'Still need this', updatedAt: DateTime.utc(2026, 3, 1)));
+    await b.sync(uid);
+    await b.sync(uid);
+    expect(photos.stored[uid]!.keys, [p1]);
+    await a.sync(uid);
+    expect(a.photoOf('m1', p1), jpeg(1));
+  });
+
+  test('a photo too big to back up stays on this phone, and the rest still go', () async {
+    a.put(memory('m1'), {p1: jpeg(1, PhotoSync.maxPhotoBytes + 1), p2: jpeg(2)});
+    final r = await a.sync(uid);
+    expect((r.up.tooLarge, r.up.uploaded), (1, 1));
+    expect(photos.stored[uid]!.keys, [p2]);
+    expect(a.mine['m1']!.attachments.map((x) => x.id), [p1, p2], reason: 'kept here');
+    expect((await a.sync(uid)).up.tooLarge, 0, reason: 'not tried again each sync');
+    await b.sync(uid);
+    expect(b.mine['m1']!.attachments.map((x) => x.id), [p2]);
+    expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('too big'));
+  });
+
+  test('photos past the account’s space wait on the phone', () async {
+    final small = _Phone(items, photos, vaultKey, quota: 2 * (3000 + VaultCrypto.overhead));
+    small.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2), p3: jpeg(3)});
+    final r = await small.sync(uid);
+    expect((r.up.uploaded, r.up.overQuota), (2, 1));
+    expect(
+      ItemSyncNotifier.photoNote(r.up, r.down, r.gone),
+      'Photo backup is full, so 1 photo stays on this phone for now.',
+    );
+    small.removePhoto('m1', p1);
+    final next = await small.sync(uid);
+    expect(next.up.uploaded, 1, reason: 'room again once a photo is removed');
+  });
+
+  test('a lost connection is tried again, then left for the next sync', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    photos.failNext = [PhotoFailure.offline];
+    final r = await a.sync(uid);
+    expect(r.up.uploaded, 2, reason: 'the retry got through');
+    expect(a.waits, [PhotoSync.retryWaits.first]);
+
+    a.addPhoto('m1', p3, jpeg(3));
+    photos.failNext = List.filled(3, PhotoFailure.offline);
+    a.waits.clear();
+    final down = await a.sync(uid);
+    expect((down.up.uploaded, down.up.waiting, down.up.stopped), (0, 1, PhotoFailure.offline));
+    expect(a.waits, PhotoSync.retryWaits);
+    expect(ItemSyncNotifier.photoNote(down.up, down.down, down.gone), contains('next time you’re online'));
+    await b.sync(uid);
+    expect(b.mine['m1']!.attachments.map((x) => x.id), [p1, p2], reason: 'not named before it’s up');
+
+    expect((await a.sync(uid)).up.uploaded, 1);
+    await b.sync(uid);
+    expect(b.photoOf('m1', p3), jpeg(3));
+  });
+
+  test('a refused upload is not tried again in the same sync', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    photos.failNext = [PhotoFailure.denied];
+    final r = await a.sync(uid);
+    expect((r.up.uploaded, r.up.waiting, r.up.stopped), (0, 2, PhotoFailure.denied));
+    expect(a.waits, isEmpty);
+    expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('Sign in again'));
+  });
+
+  test('a photo the server lost stays a placeholder, and a swapped one is not opened', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.sync(uid);
+    photos.stored[uid]!.remove(p1);
+    photos.stored[uid]![p2] = await VaultCrypto.sealPhoto(jpeg(9), VaultCrypto.newKey(), uid: uid, photoId: p2);
+    final r = await b.sync(uid);
+    expect((r.down.downloaded, r.down.missing, r.down.unreadable), (0, 1, 1));
+    expect(b.mine['m1']!.attachments.every((x) => x.isPending), isTrue);
+    expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), isNotNull);
+  });
+
+  test('photos are not deleted while another phone’s item can’t be read', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    await a.sync(uid);
+    await b.sync(uid);
+    final good = items.stored[uid]!['m1']!;
+    items.stored[uid]!['m1'] = RemoteItem(id: 'm1', version: good.version, keyBox: good.keyBox, box: Uint8List(80));
+    a.mine.remove('m1');
+    final r = await a.sync(uid);
+    expect(r.gone.deleted, 0);
+    expect(photos.stored[uid]!.keys, [p1]);
+  });
+
+  test('accounts keep their photos apart', () async {
+    a.put(memory('m1'), {p1: jpeg(1)});
+    await a.sync('u1');
+    await b.sync('u2');
+    expect(b.mine, isEmpty);
+    expect(photos.stored['u2'], isNull);
+  });
+
+  group('merging one item’s photo list', () {
+    PhotoRecord record(String id, {bool uploaded = true, bool listed = true, bool localOnly = false}) => PhotoRecord(
+      id: id,
+      itemId: 'm1',
+      key: Uint8List(32),
+      mimeType: 'image/jpeg',
+      size: 100,
+      uploaded: uploaded,
+      listed: listed,
+      localOnly: localOnly,
+    );
+    Attachment file(String id) => Attachment(id: id, filePath: '/f/$id', mimeType: 'image/jpeg');
+    PhotoRef ref(String id) => record(id).ref;
+
+    test('keeps both sides’ additions and removals', () {
+      final merged = PhotoMerge.merge(
+        remote: [ref('both'), ref('addedThere'), ref('removedHere')],
+        local: [file('both'), file('addedHere'), file('removedThere'), file('notUp')],
+        records: {
+          'both': record('both'),
+          'addedHere': record('addedHere', listed: false),
+          'removedThere': record('removedThere'),
+          'removedHere': record('removedHere'),
+          'notUp': record('notUp', uploaded: false, listed: false),
+        },
+      );
+      expect(merged.listing.map((p) => p.id), ['both', 'addedHere', 'addedThere']);
+      expect(merged.local.map((x) => x.id), ['both', 'addedHere', 'notUp', 'addedThere']);
+      expect(merged.local.last.isPending, isTrue);
+    });
+
+    test('a photo too big to upload stays here, unlisted', () {
+      final merged = PhotoMerge.merge(
+        remote: const [],
+        local: [file('big')],
+        records: {'big': record('big', listed: false, localOnly: true)},
+      );
+      expect(merged.listing, isEmpty);
+      expect(merged.local.map((x) => x.id), ['big']);
+    });
+  });
+}
+
+/// One phone: items, photo files, both ledgers, and the same steps the app
+/// runs in ItemSyncNotifier.
+class _Phone implements SyncLocal, PhotoLocal {
+  _Phone(this.itemServer, this.photos, this.vaultKey, {this.quota = PhotoSync.defaultQuota});
+
+  final ItemServer itemServer;
+  final PhotoServer photos;
+  final Uint8List vaultKey;
+  final int quota;
+  final mine = <String, Memory>{};
+  final files = <String, Uint8List>{};
+  final itemLedger = _ItemLedger();
+  final photoLedger = _PhotoLedger();
+  final waits = <Duration>[];
+
+  void put(Memory m, [Map<String, Uint8List> photos = const {}]) {
+    photos.forEach((id, bytes) => files[id] = bytes);
+    mine[m.id] = m.copyWith(
+      updatedAt: _toSecond(m.updatedAt),
+      attachments: [
+        ...m.attachments,
+        for (final id in photos.keys) Attachment(id: id, filePath: '/f/$id', mimeType: 'image/jpeg'),
+      ],
+    );
+  }
+
+  void addPhoto(String itemId, String id, Uint8List bytes) {
+    final m = mine[itemId]!;
+    files[id] = bytes;
+    mine[itemId] = m.copyWith(
+      attachments: [
+        ...m.attachments,
+        Attachment(id: id, filePath: '/f/$id', mimeType: 'image/jpeg'),
+      ],
+      updatedAt: _toSecond(m.updatedAt.add(const Duration(minutes: 1))),
+    );
+  }
+
+  void removePhoto(String itemId, String id) {
+    final m = mine[itemId]!;
+    files.remove(id);
+    mine[itemId] = m.copyWith(
+      attachments: m.attachments.where((x) => x.id != id).toList(),
+      updatedAt: _toSecond(m.updatedAt.add(const Duration(minutes: 1))),
+    );
+  }
+
+  Uint8List? photoOf(String itemId, String id) {
+    final x = mine[itemId]!.attachments.firstWhere((x) => x.id == id);
+    return x.isPending ? null : files[id];
+  }
+
+  Future<({PhotoResult up, SyncResult items, PhotoResult down, PhotoResult gone})> sync(String uid) async {
+    final sync = PhotoSync(
+      server: photos,
+      ledger: photoLedger,
+      local: this,
+      quotaBytes: quota,
+      wait: (d) async => waits.add(d),
+    );
+    final up = await sync.upload(uid, mine.values.toList());
+    final result = await ItemSync(
+      server: itemServer,
+      local: this,
+      ledger: itemLedger,
+      photos: photoLedger,
+      vaultKey: (_) async => vaultKey,
+    ).sync(uid);
+    final down = await sync.download(uid, mine.values.toList());
+    final gone = result.photosComplete
+        ? await sync.collect(uid, mine.values.toList(), result.serverPhotos)
+        : const PhotoResult();
+    return (up: up, items: result, down: down, gone: gone);
+  }
+
+  @override
+  Future<List<Memory>> items() async => mine.values.toList();
+
+  final marks = <String, ConflictMark>{};
+
+  @override
+  Future<Map<String, ConflictMark>> conflicts() async => {...marks};
+
+  /// Like VaultNotifier.applySynced: files no item names any more go. Nothing
+  /// changes here during a pass, so nothing is skipped.
+  @override
+  Future<Set<String>> apply({
+    required List<Memory> changed,
+    required List<String> removed,
+    required Map<String, ConflictMark?> marks,
+    required Map<String, DateTime?> seen,
+  }) async {
+    for (final m in changed) {
+      final before = mine[m.id]?.attachments.map((x) => x.id).toSet() ?? {};
+      before.difference(m.attachments.map((x) => x.id).toSet()).forEach(files.remove);
+      mine[m.id] = m.copyWith(updatedAt: _toSecond(m.updatedAt));
+    }
+    for (final id in removed) {
+      mine.remove(id)?.attachments.forEach((x) => files.remove(x.id));
+    }
+    marks.forEach((id, mark) => mark == null ? this.marks.remove(id) : this.marks[id] = mark);
+    return const {};
+  }
+
+  @override
+  Future<Uint8List> read(Attachment attachment) async => files[attachment.id] ?? (throw StateError('no file'));
+
+  @override
+  Future<void> store(String itemId, Attachment attachment, Uint8List bytes) async {
+    files[attachment.id] = bytes;
+    final m = mine[itemId]!;
+    mine[itemId] = m.copyWith(
+      attachments: [
+        for (final x in m.attachments)
+          x.id == attachment.id ? Attachment(id: x.id, filePath: '/f/${x.id}', mimeType: x.mimeType) : x,
+      ],
+    );
+  }
+
+  static DateTime _toSecond(DateTime d) =>
+      DateTime.fromMillisecondsSinceEpoch(d.toUtc().millisecondsSinceEpoch ~/ 1000 * 1000, isUtc: true);
+}
+
+class _ItemLedger implements SyncLedger {
+  final rows = <String, Map<String, LedgerEntry>>{};
+
+  @override
+  Future<Map<String, LedgerEntry>> entries(String uid) async => {...?rows[uid]};
+
+  @override
+  Future<void> record(String uid, String itemId, LedgerEntry? entry) async {
+    final mine = rows.putIfAbsent(uid, () => {});
+    entry == null ? mine.remove(itemId) : mine[itemId] = entry;
+  }
+}
+
+class _PhotoLedger implements PhotoLedger {
+  final rows = <String, Map<String, PhotoRecord>>{};
+
+  @override
+  Future<Map<String, PhotoRecord>> entries(String uid) async => {...?rows[uid]};
+
+  @override
+  Future<void> put(String uid, PhotoRecord record) async => rows.putIfAbsent(uid, () => {})[record.id] = record;
+
+  @override
+  Future<void> forget(String uid, String photoId) async => rows[uid]?.remove(photoId);
+}
+
+/// Holds sealed photos the way storage.rules allows: written once, deleted
+/// by id. [failNext] fails the next calls, one failure each.
+class _PhotoServer implements PhotoServer {
+  final stored = <String, Map<String, Uint8List>>{};
+  var failNext = <PhotoFailure>[];
+
+  void _maybeFail() {
+    if (failNext.isEmpty) return;
+    final f = failNext.first;
+    failNext = failNext.sublist(1);
+    throw PhotoServerException(f);
+  }
+
+  @override
+  Future<void> put(String uid, String photoId, Uint8List sealed) async {
+    _maybeFail();
+    final there = stored[uid]?[photoId];
+    if (there != null && there.length != sealed.length) throw const PhotoServerException(PhotoFailure.denied);
+    if (sealed.length > PhotoSync.maxSealedBytes) throw const PhotoServerException(PhotoFailure.denied);
+    stored.putIfAbsent(uid, () => {})[photoId] = sealed;
+  }
+
+  @override
+  Future<Uint8List?> get(String uid, String photoId, {required int maxBytes}) async {
+    _maybeFail();
+    return stored[uid]?[photoId];
+  }
+
+  @override
+  Future<void> delete(String uid, String photoId) async {
+    _maybeFail();
+    stored[uid]?.remove(photoId);
+  }
+
+  @override
+  Future<void> deleteAll(String uid) async => stored.remove(uid);
+}
+
+/// Keeps versions as firestore.rules does.
+class _ItemServer implements ItemServer {
+  final stored = <String, Map<String, RemoteItem>>{};
+
+  @override
+  Future<List<RemoteItem>> items(String uid) async => [...?stored[uid]?.values];
+
+  @override
+  Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) async {
+    final now = stored[uid]?[item.id];
+    if (now?.version != previousVersion) throw ItemConflict(item.id);
+    if (item.version != (now?.version ?? 0) + 1) throw StateError('rules refuse version ${item.version}');
+    stored.putIfAbsent(uid, () => {})[item.id] = item;
+  }
+
+  @override
+  Future<void> deleteAll(String uid) async => stored.remove(uid);
+
+  @override
+  Stream<RemoteSnapshot> watch(String uid) => const Stream.empty();
+}

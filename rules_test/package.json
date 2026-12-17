@@ -1,0 +1,14 @@
+{
+  "name": "vaulty-rules-test",
+  "private": true,
+  "type": "module",
+  "description": "Checks storage.rules against the Firebase emulator. Run from the repo root: see README.md in this folder.",
+  "scripts": {
+    "test": "firebase emulators:exec --project demo-vaulty --only storage --config ../firebase.json 'node storage.rules.test.mjs'"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0",
+    "firebase-tools": "^15.0.0"
+  }
+}

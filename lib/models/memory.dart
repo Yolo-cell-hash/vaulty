@@ -32,9 +32,13 @@ class Attachment {
 
   final String id;
 
-  /// Path of the AES-GCM encrypted blob inside the app sandbox.
+  /// Path of the AES-GCM encrypted blob inside the app sandbox. Empty while
+  /// a photo another phone added is still on its way (photo_sync.dart).
   final String filePath;
   final String mimeType;
+
+  /// Synced from another phone and not downloaded yet.
+  bool get isPending => filePath.isEmpty;
 }
 
 class Reminder {

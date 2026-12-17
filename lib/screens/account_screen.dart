@@ -95,9 +95,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   static String _backupLine(SyncStatus sync) {
     if (sync.running) return 'Syncing…';
     if (sync.error != null) return sync.error!;
+    if (sync.photoNote != null) return sync.photoNote!;
     if (sync.live) return 'Up to date. Changes reach your other phones on their own';
-    if (sync.lastSynced != null) return 'Up to date. Items are encrypted before they leave this phone';
-    return 'Items are encrypted before they leave this phone';
+    if (sync.lastSynced != null) return 'Up to date. Items and photos are encrypted before they leave this phone';
+    return 'Items and photos are encrypted before they leave this phone';
   }
 
   /// Conflict copies to look at, oldest first.

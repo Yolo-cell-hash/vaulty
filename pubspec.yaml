@@ -61,6 +61,7 @@ dependencies:
   firebase_app_check: ^0.5.3
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
+  firebase_storage: ^14.2.0
 
 dev_dependencies:
   flutter_test:
