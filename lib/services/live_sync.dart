@@ -156,8 +156,9 @@ class LiveSync {
       _again = true;
       return running;
     }
-    // A pass now would see the item gone and send the delete before the
-    // person can undo it. A manual backup goes ahead, as before.
+    // A pass now would have nothing to do for the deleted item: sync counts it
+    // as here until its undo window ends. A manual backup still runs, and
+    // sends the delete on the pass after the window, like any other.
     if (!manual && deletesPending()) {
       if (_wanted) _schedule(localDelay);
       return Future.value();

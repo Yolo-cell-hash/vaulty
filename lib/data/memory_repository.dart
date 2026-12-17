@@ -172,11 +172,11 @@ class MemoryRepository {
     await _index(txn, m.id);
   }
 
-  Future<void> setArchived(String id, bool archived) async {
+  Future<void> setArchived(String id, bool archived, {DateTime? at}) async {
     final db = await _db;
     await db.update(
       'memories',
-      {'is_archived': archived ? 1 : 0, 'updated_at': _stamp(DateTime.now())},
+      {'is_archived': archived ? 1 : 0, 'updated_at': _stamp(at ?? DateTime.now())},
       where: 'id = ?',
       whereArgs: [id],
     );

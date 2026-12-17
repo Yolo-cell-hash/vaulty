@@ -62,6 +62,12 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     return now.millisecondsSinceEpoch ~/ 1000 > last ? now : DateTime.fromMillisecondsSinceEpoch((last + 1) * 1000);
   }
 
+  /// The item as stored now, archived or in its undo window included.
+  Future<Memory?> _stored(String id) async =>
+      _items.where((m) => m.id == id).firstOrNull ??
+      _pendingMemories[id] ??
+      (await snapshot()).where((m) => m.id == id).firstOrNull;
+
   /// Completes once the OS reminder queue matches the latest vault state.
   Future<void> pendingReschedule = Future.value();
 
@@ -186,7 +192,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   /// [clearConflict] also drops the item's conflict mark, once it's saved.
   Future<void> save(Memory memory, {bool clearConflict = false}) => _serial(() async {
-    final previous = _items.where((m) => m.id == memory.id).firstOrNull ?? _pendingMemories[memory.id];
+    final previous = await _stored(memory.id);
     await repository.save(
       memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)),
       clearConflict: clearConflict,
@@ -211,7 +217,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   Future<void> setArchived(String id, bool archived) => _serial(() async {
-    await repository.setArchived(id, archived);
+    await repository.setArchived(id, archived, at: _editTime((await _stored(id))?.updatedAt));
     Analytics.track(UsageEvent.itemArchived(archived: archived));
     await _reload();
   });

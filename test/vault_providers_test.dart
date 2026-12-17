@@ -90,6 +90,18 @@ void main() {
     expect(second.difference(first).inSeconds, greaterThanOrEqualTo(1));
   });
 
+  test('archiving in the same second as a save still moves the edit time on', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    final saved = (await vault.snapshot()).single.updatedAt;
+    await vault.setArchived('a', true);
+    final archived = (await vault.snapshot()).single.updatedAt;
+    expect(archived.difference(saved).inSeconds, greaterThanOrEqualTo(1));
+    await vault.setArchived('a', false);
+    expect((await vault.snapshot()).single.updatedAt.difference(archived).inSeconds, greaterThanOrEqualTo(1));
+  });
+
   test('an item in its undo window counts as here and unchanged for sync', () async {
     await container.read(vaultProvider.future);
     final vault = container.read(vaultProvider.notifier);
