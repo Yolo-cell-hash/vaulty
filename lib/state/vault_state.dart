@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/conflict_store.dart';
 import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
 import '../models/memory.dart';
@@ -142,23 +141,31 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
             existing[id]?.updatedAt.millisecondsSinceEpoch != seen[id]?.millisecondsSinceEpoch)
           id,
     };
-    for (final incoming in changed) {
-      if (skipped.contains(incoming.id)) continue;
-      await repository.save(incoming.copyWith(attachments: existing[incoming.id]?.attachments ?? const []));
-    }
-    for (final id in removed) {
-      if (skipped.contains(id)) continue;
+    final deletes = [
+      for (final id in removed)
+        if (!skipped.contains(id)) id,
+    ];
+    // One transaction: a conflict copy is saved with the server version that
+    // replaces its original, never after it.
+    await repository.applySynced(
+      saves: [
+        for (final incoming in changed)
+          if (!skipped.contains(incoming.id))
+            incoming.copyWith(attachments: existing[incoming.id]?.attachments ?? const []),
+      ],
+      deletes: deletes,
+      marks: {
+        for (final e in marks.entries)
+          if (!skipped.contains(e.key)) e.key: e.value,
+      },
+    );
+    for (final id in deletes) {
       _pendingDeletes.remove(id)?.cancel();
       _pendingMemories.remove(id);
-      await repository.delete(id);
       for (final a in existing[id]?.attachments ?? const <Attachment>[]) {
         await AttachmentStore.remove(a);
       }
     }
-    await const ConflictStore().setAll({
-      for (final e in marks.entries)
-        if (!skipped.contains(e.key)) e.key: e.value,
-    });
     // conflictsProvider watches this provider, so the reload below picks up
     // the marks just written.
     await _reload();
@@ -180,8 +187,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// [clearConflict] also drops the item's conflict mark, once it's saved.
   Future<void> save(Memory memory, {bool clearConflict = false}) => _serial(() async {
     final previous = _items.where((m) => m.id == memory.id).firstOrNull ?? _pendingMemories[memory.id];
-    await repository.save(memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)));
-    if (clearConflict) await const ConflictStore().setAll({memory.id: null});
+    await repository.save(
+      memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)),
+      clearConflict: clearConflict,
+    );
     if (previous != null) {
       final kept = memory.attachments.map((a) => a.id).toSet();
       for (final a in previous.attachments.where((a) => !kept.contains(a.id))) {

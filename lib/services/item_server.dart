@@ -130,8 +130,14 @@ class FirestoreItemServer implements ItemServer {
 
   @override
   Future<void> deleteAll(String uid) => _guard(() async {
-    for (final d in (await (await _items(uid)).get()).docs) {
-      await d.reference.delete();
+    // Sweeps until a read finds nothing, in case another phone's write landed
+    // during the sweep.
+    for (var round = 0; round < 5; round++) {
+      final docs = (await (await _items(uid)).get()).docs;
+      if (docs.isEmpty) return;
+      for (final d in docs) {
+        await d.reference.delete();
+      }
     }
   });
 

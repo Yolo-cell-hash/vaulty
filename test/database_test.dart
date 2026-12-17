@@ -196,4 +196,47 @@ void main() {
     expect(await db.query('sync_conflicts'), isEmpty);
     await db.close();
   });
+
+  test('synced changes land together or not at all, so a conflict copy is never lost', () async {
+    final db = await factory.openDatabase('${dir.path}/applied.db', options: current());
+    VaultDatabase.useForTesting(db);
+    const store = ConflictStore();
+    final mark = ConflictMark(originalId: 'a', madeAt: DateTime.utc(2026, 12, 16, 9));
+    await repo.save(memory('a', title: 'Phone edit'));
+
+    // The copy fails to save (two attachments with one id), so the server
+    // version must not replace the original either.
+    const twin = Attachment(id: 'att', filePath: '/x.jpg', mimeType: 'image/jpeg');
+    final broken = memory('copy', title: 'Phone edit').copyWith(attachments: [twin, twin]);
+    await expectLater(
+      repo.applySynced(
+        saves: [
+          memory('a', title: 'Server edit'),
+          broken,
+        ],
+        deletes: const [],
+        marks: {'copy': mark},
+      ),
+      throwsA(anything),
+    );
+    expect((await repo.loadAll()).map((m) => m.title), ['Phone edit']);
+    expect(await store.all(), isEmpty);
+
+    await repo.applySynced(
+      saves: [
+        memory('a', title: 'Server edit'),
+        memory('copy', title: 'Phone edit'),
+      ],
+      deletes: const [],
+      marks: {'copy': mark},
+    );
+    expect((await repo.loadAll()).map((m) => m.title).toSet(), {'Server edit', 'Phone edit'});
+    expect(await store.all(), {'copy': mark});
+
+    // Keeping both clears the mark with the save that gives the copy its new
+    // edit time.
+    await repo.save(memory('copy', title: 'Phone edit'), clearConflict: true);
+    expect(await store.all(), isEmpty);
+    await db.close();
+  });
 }

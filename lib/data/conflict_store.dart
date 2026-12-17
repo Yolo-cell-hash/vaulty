@@ -28,19 +28,22 @@ class ConflictStore {
   /// Sets each item's mark, or clears it for null.
   Future<void> setAll(Map<String, ConflictMark?> marks) async {
     if (marks.isEmpty) return;
-    final batch = (await _db).batch();
+    await (await _db).transaction((txn) => writeMarks(txn, marks));
+  }
+
+  /// [setAll] inside a transaction the caller already holds.
+  static Future<void> writeMarks(DatabaseExecutor db, Map<String, ConflictMark?> marks) async {
     for (final e in marks.entries) {
       final mark = e.value;
       if (mark == null) {
-        batch.delete('sync_conflicts', where: 'memory_id = ?', whereArgs: [e.key]);
+        await db.delete('sync_conflicts', where: 'memory_id = ?', whereArgs: [e.key]);
       } else {
-        batch.insert('sync_conflicts', {
+        await db.insert('sync_conflicts', {
           'memory_id': e.key,
           'original_id': mark.originalId,
           'made_at': mark.madeAt.toUtc().toIso8601String(),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     }
-    await batch.commit(noResult: true);
   }
 }
