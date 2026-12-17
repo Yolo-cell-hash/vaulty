@@ -1,0 +1,36 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../services/account_service.dart';
+import 'viewer_app.dart';
+import 'viewer_controller.dart';
+import 'viewer_server.dart';
+
+/// The view-only website. Build it on its own:
+///
+/// ```
+/// flutter build web -t lib/web/main_web.dart --dart-define=ACCOUNTS=true
+/// ```
+///
+/// It shares the key code and the look with the app, and nothing else: no
+/// database, no keychain, nothing written to the browser's storage.
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  final controller = ViewerController(
+    server: FirestoreViewerServer(),
+    enabled: AccountService.enabled,
+    label: browserLabel(defaultTargetPlatform),
+  )..start();
+  runApp(ViewerApp(controller: controller));
+}
+
+/// What the phone shows for this browser. Only the system, which the browser
+/// reports about itself.
+String browserLabel(TargetPlatform platform) => switch (platform) {
+  TargetPlatform.macOS => 'Browser on a Mac',
+  TargetPlatform.windows => 'Browser on Windows',
+  TargetPlatform.linux => 'Browser on Linux',
+  TargetPlatform.android => 'Browser on Android',
+  TargetPlatform.iOS => 'Browser on iPhone or iPad',
+  TargetPlatform.fuchsia => 'A browser',
+};

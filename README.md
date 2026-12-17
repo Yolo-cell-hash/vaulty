@@ -80,7 +80,7 @@ Where the build stands against the plan's phases:
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
 | 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Back up now, and a new phone restores them. Not yet: photos. |
-| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Not yet: the change feed and conflict copies, photo sync, removing a lost device, and the view-only website approved by QR code. |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: the change feed and conflict copies, photo sync, and removing a lost device. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
 
@@ -99,13 +99,16 @@ lib/
                  vault_keys, vault_setup, vault_server, firebase_app)
   state/         Riverpod providers
   screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
-                 calendar import, account, recovery key, device approval
+                 calendar import, account, recovery key, device approval, open on a computer
+  web/           the view-only website (its own entry point, main_web.dart; see WEB.md)
   widgets/       mascot (drawn in code), cards, shared UI kit, sheets (sign-in, usage data, reminders,
                  renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
+test_rules/      the rules' tests on the Firestore emulator
+web/             the website's page and icons
 ```
 
 ## Design

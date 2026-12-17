@@ -17,7 +17,7 @@
 		<key>NSFaceIDUsageDescription</key>
 		<string>Vaulty uses Face ID to unlock your private, on-device vault.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Vaulty uses the camera to scan documents, tags and labels. Photos never leave your device.</string>
+		<string>Vaulty uses the camera to scan documents, tags, labels and the code on Vaulty’s website. Photos never leave your device.</string>
 		<key>NSCalendarsFullAccessUsageDescription</key>
 		<string>Vaulty can bring in birthdays and renewals from your calendars, show your upcoming events, and keep a Vaulty calendar of your dates if you turn that on. Only titles and dates go into it; the details stay in Vaulty.</string>
 		<key>NSCalendarsUsageDescription</key>

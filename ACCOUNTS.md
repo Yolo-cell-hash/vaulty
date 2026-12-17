@@ -90,3 +90,5 @@ steps only you can do.
    approval and the recovery key.
 6. **Check on a real phone** after the setup above: both sign-ins on both platforms, and deleting an Apple account on
    Android (Apple's token revocation may not be available there; the account is still deleted).
+7. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
+   [WEB.md](WEB.md).

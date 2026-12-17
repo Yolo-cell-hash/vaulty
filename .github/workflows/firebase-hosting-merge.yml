@@ -1,0 +1,62 @@
+name: Deploy website
+
+# Builds the view-only website (lib/web/main_web.dart) and deploys it to
+# Firebase Hosting on each push to main. See WEB.md for the one-time setup:
+# the deploy secret, and the web app's values as repository variables.
+# Deploys the site only; Firestore rules are published separately.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  deploy:
+    name: Build and deploy the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HAS_DEPLOY_SECRET: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_VAULTY_E33AF != '' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get --enforce-lockfile
+
+      # CanvasKit is served from the site itself, not Google's CDN, so the page
+      # loads no code from anywhere else.
+      - name: Build
+        run: >-
+          flutter build web --release -t lib/web/main_web.dart --no-web-resources-cdn
+          --dart-define=ACCOUNTS=true
+          --dart-define=FIREBASE_WEB_API_KEY=${{ vars.FIREBASE_WEB_API_KEY }}
+          --dart-define=FIREBASE_WEB_APP_ID=${{ vars.FIREBASE_WEB_APP_ID }}
+          --dart-define=RECAPTCHA_SITE_KEY=${{ vars.RECAPTCHA_SITE_KEY }}
+
+      - name: Deploy to Firebase Hosting
+        if: env.HAS_DEPLOY_SECRET == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_VAULTY_E33AF }}
+          channelId: live
+          projectId: vaulty-e33af
+
+      - name: Skip the deploy until it's set up
+        if: env.HAS_DEPLOY_SECRET != 'true'
+        run: echo "::notice::No FIREBASE_SERVICE_ACCOUNT_VAULTY_E33AF secret yet, so the site was built but not deployed. See WEB.md."
