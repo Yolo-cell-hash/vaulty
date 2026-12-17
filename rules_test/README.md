@@ -9,5 +9,5 @@ npm install
 npm test
 ```
 
-`npm test` starts the Storage emulator with [firebase.json](../firebase.json), runs
+`npm test` starts the Storage and Firestore emulators (the quota check reads Firestore) with [firebase.json](../firebase.json), runs
 [storage.rules.test.mjs](storage.rules.test.mjs) and stops the emulator.
