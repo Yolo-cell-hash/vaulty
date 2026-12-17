@@ -102,6 +102,24 @@ void main() {
     expect((await vault.snapshot()).single.updatedAt.difference(archived).inSeconds, greaterThanOrEqualTo(1));
   });
 
+  test('archiving an item after sync read it keeps the archive change', () async {
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(memory('a'));
+    final read = (await vault.syncSnapshot()).single;
+    await vault.setArchived('a', true);
+
+    final skipped = await vault.applySynced(
+      changed: [read.copyWith(title: 'Edited there')],
+      removed: const [],
+      seen: {'a': read.updatedAt},
+    );
+    expect(skipped, {'a'});
+    final now = (await vault.snapshot()).single;
+    expect(now.isArchived, isTrue);
+    expect(now.title, 'Item a');
+  });
+
   test('an item in its undo window counts as here and unchanged for sync', () async {
     await container.read(vaultProvider.future);
     final vault = container.read(vaultProvider.notifier);
