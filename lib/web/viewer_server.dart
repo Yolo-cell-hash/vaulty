@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -51,6 +52,9 @@ class FirestoreViewerServer implements ViewerServer {
 
   Future<void> _start() => _starting ??= () async {
     final app = await Firebase.initializeApp(options: firebaseWeb);
+    if (recaptchaSiteKey.isNotEmpty) {
+      await FirebaseAppCheck.instance.activate(providerWeb: ReCaptchaEnterpriseProvider(recaptchaSiteKey));
+    }
     // Nothing from this visit outlives the tab: no saved sign-in, no cache.
     await FirebaseAuth.instance.setPersistence(Persistence.NONE);
     FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: false);
