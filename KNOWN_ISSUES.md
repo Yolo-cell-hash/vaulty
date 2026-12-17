@@ -10,7 +10,6 @@ medium, low.
 | ID | Issue | Nature | Severity | Status | Found in |
 |----|-------|--------|----------|--------|----------|
 | [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) | Secret values end up in the title and show on cards ("Wifi password at home is Sunflower-42") | functional | high | Open | Round 2, Android |
-| [#50](https://github.com/Yolo-cell-hash/vaulty/issues/50) | iPhone: every photo shows as a blank placeholder after an app update (stored absolute file paths) | functional | high | Open | Round 3, iOS |
 | [#26](https://github.com/Yolo-cell-hash/vaulty/issues/26) | Locked phone: Approve a new phone and New recovery key fail silently | functional | medium | Open | Round 1 |
 | [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) | Signing out without a keychain copy doesn't warn that the recovery key is needed | UI | medium | Open | Round 1 |
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
@@ -35,6 +34,7 @@ Fixed:
 - [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
 - [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
 - A delete made just before a manual backup reached other phones late (low), fixed by #49.
+- [#50](https://github.com/Yolo-cell-hash/vaulty/issues/50) iPhone photos showed as blank placeholders after an app update (high): photos are now stored and found by file name.
 - The lock screen let taps through to the vault underneath and showed it to screen readers (found in review of #34, fixed there).
 
 ## Not tested yet

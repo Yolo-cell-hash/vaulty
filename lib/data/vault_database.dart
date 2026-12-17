@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
+import '../services/attachment_store.dart';
 import '../services/secure_keys.dart';
 
 /// SQLCipher (AES-256) database holding every memory, plus an FTS5 index.
@@ -23,7 +22,7 @@ class VaultDatabase {
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
   /// v6 conflict copies · v7 photo sync ledger.
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -71,6 +70,7 @@ class VaultDatabase {
     if (from < 5) await _migrateToV5(db);
     if (from < 6) await _migrateToV6(db);
     if (from < 7) await _migrateToV7(db);
+    if (from < 8) await _migrateToV8(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -190,6 +190,22 @@ class VaultDatabase {
         PRIMARY KEY (account, photo_id)
       )''');
 
+  /// v8: photos are stored by file name only. iOS moves the app's folder on
+  /// every update, so full paths saved before one point nowhere.
+  static Future<void> _migrateToV8(Database db) async {
+    final rows = await db.query('memory_attachments', columns: ['id', 'file_path'], where: "file_path LIKE '%/%'");
+    final batch = db.batch();
+    for (final r in rows) {
+      batch.update(
+        'memory_attachments',
+        {'file_path': p.basename(r['file_path'] as String)},
+        where: 'id = ?',
+        whereArgs: [r['id']],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);
 
@@ -206,7 +222,7 @@ class VaultDatabase {
     await db.delete('sync_conflicts', where: 'memory_id NOT IN (SELECT id FROM memories)');
     for (final f in files) {
       try {
-        await File(f['file_path'] as String).delete();
+        await (await AttachmentStore.fileOf(f['file_path'] as String)).delete();
       } on Object {
         // Already gone; nothing to clean.
       }
