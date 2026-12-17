@@ -276,7 +276,7 @@ class MeScreen extends ConsumerWidget {
         const SizedBox(height: 6),
         Center(
           child: Text(
-            '${version == null ? '' : 'Version $version  ·  '}your vault stays on this phone',
+            '${version == null ? '' : 'Version $version  ·  '}encrypted on this phone before it syncs',
             style: context.type.caption.copyWith(color: c.inkFaint),
           ),
         ),

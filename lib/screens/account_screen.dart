@@ -46,12 +46,19 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _signOut() async {
+    final uid = ref.read(accountProvider).value?.uid;
+    // Without a keychain copy, signing out forgets the only key on this phone,
+    // so getting back in takes the recovery key or another phone.
+    final keychainCopy = uid != null && await VaultKeyStore.hasKeychainCopy(uid);
+    if (!mounted) return;
     final ok = await confirmDialog(
       context,
       title: 'Sign out?',
-      message:
-          'Your vault stays in your account and comes back when you sign in again. '
-          'Signing out erases it from this phone.',
+      message: keychainCopy
+          ? 'Your vault stays in your account and comes back when you sign in again. '
+                'Signing out erases it from this phone.'
+          : 'Your vault stays in your account, but signing out erases it from this phone. '
+                'To open it here again you’ll need your recovery key or another phone that has it.',
       confirm: 'Sign out',
     );
     if (!ok || !mounted) return;

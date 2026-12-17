@@ -11,6 +11,7 @@ import 'package:vaulty/app.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/data/vault_owner.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/account_screen.dart';
 import 'package:vaulty/screens/email_sign_in_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
@@ -265,6 +266,40 @@ void main() {
       uploaded: true,
     );
     expect(ItemSync.pending(mine: mine, known: known, photos: {'p': uploaded}), 3);
+  });
+
+  group('the sign-out dialog', () {
+    Future<void> openSignOut(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      auth.signedIn = const Account(uid: 'u1', method: SignInMethod.apple, email: 'sam@example.com');
+      final container = ProviderContainer(overrides: [itemSyncProvider.overrideWith(_Sync.new)]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const AccountScreen()),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('Sign out'));
+      await _settle(tester);
+    }
+
+    testWidgets('with a keychain copy, says the vault comes back on sign-in', (tester) async {
+      await tester.runAsync(() => VaultKeyStore.saveKeychainKey('u1', VaultCrypto.newKey()));
+      await openSignOut(tester);
+      expect(find.textContaining('comes back when you sign in again'), findsOneWidget);
+      expect(find.textContaining('you’ll need your recovery key'), findsNothing);
+      await _finish(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('without one, warns that getting back in takes the recovery key', (tester) async {
+      await openSignOut(tester);
+      expect(find.textContaining('you’ll need your recovery key or another phone'), findsOneWidget);
+      await _finish(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
   group('the sign-in gate', () {
