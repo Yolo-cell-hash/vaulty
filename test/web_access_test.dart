@@ -495,6 +495,9 @@ class _World implements WebSessionServer, ItemServer {
 
   @override
   Future<void> deleteAll(String uid) async => stored.clear();
+
+  @override
+  Stream<RemoteSnapshot> watch(String uid) => const Stream.empty();
 }
 
 /// The website's view of the server, signed in as its own anonymous user.
