@@ -162,6 +162,12 @@ when each phone has the app open (its live listener), and when a website session
 the label its browser gave. Photo sizes are close to the photo's own size, which hints at its dimensions. Never a
 title, detail, person, date, photo or search, and never a key it can use.
 
+**Email and password accounts** change none of this. Firebase keeps a hash of the password; the app never derives,
+wraps or unlocks a key with it. So a password reset by email, or a leaked password, gets someone into the account but
+not the vault: on a new phone without a synced keychain copy (iCloud Keychain on iPhone, which only reaches the
+person's own Apple account), they still need an existing phone's approval or the recovery key. The app gives a vault
+only to a confirmed email.
+
 ## Open questions for the reviewer
 
 - Is a six-digit code enough to compare, given each request lives 10 minutes and a person approves it by hand?

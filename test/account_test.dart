@@ -125,6 +125,7 @@ void main() {
       find.text('Continue with Google').hitTestable(),
       AccountService.googleAvailable ? findsOneWidget : findsNothing,
     );
+    expect(find.text('Continue with email').hitTestable(), findsOneWidget);
     expect(find.text('Not now').hitTestable(), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });

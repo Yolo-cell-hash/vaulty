@@ -11,7 +11,7 @@ What accounts add, from the code:
 
 | Where | What | Who can read it |
 |---|---|---|
-| Firebase Authentication (Google) | User ID, email address, name (if Apple or Google shares it), which provider was used, sign-in times | Us, through the Firebase console, and Google as our processor |
+| Firebase Authentication (Google) | User ID, email address, name (if Apple or Google shares it), which provider was used, sign-in times; for email accounts, a hash of the password and whether the email is confirmed | Us, through the Firebase console, and Google as our processor. Nobody can read the password back. |
 | Firestore, `asia-south1` | `vaults/{uid}`: the vault key sealed under the recovery key (73 bytes), created and updated times | Only the signed-in account. Nobody, including us, can open the sealed key. |
 | Firestore, `asia-south1` | `vaults/{uid}/requests/*`: a new phone's public key, a label ("An iPhone" or "An Android phone"), the time; after approval, the vault key sealed to that phone | Same as above. Deleted once used. |
 | iCloud Keychain (iPhone) | A copy of the vault key | Apple's end-to-end encrypted keychain, in the person's own Apple account |
@@ -30,8 +30,8 @@ What accounts add, from the code:
 ### "The short version" — replace the second bullet, add one
 
 - Vaulty has no ads. An account is optional: without one, nothing changes and everything stays on your phone.
-- If you sign in with Apple or Google, we keep your email address, your name (if Apple or Google shares it) and an
-  account ID, so you can use Vaulty on more than one phone. Your vault key is stored with us only in a sealed form
+- If you sign in with Apple, Google or your email, we keep your email address, your name (if Apple or Google shares
+  it) and an account ID, so you can use Vaulty on more than one phone. Your vault key is stored with us only in a sealed form
   that we can't open. See [Accounts](#accounts).
 
 ### New section, after "Permissions"
@@ -41,8 +41,12 @@ What accounts add, from the code:
 > You can use Vaulty without an account. Signing in is optional, and it's there so you can use Vaulty on more than one
 > phone and get your vault back if you lose yours.
 >
-> **Signing in.** You sign in with Apple or Google. We use Firebase Authentication, a Google service, to check who you
-> are. Signing in only proves who you are; it never unlocks your vault by itself.
+> **Signing in.** You sign in with Apple, Google, or your email and a password. We use Firebase Authentication, a
+> Google service, to check who you are. Signing in only proves who you are; it never unlocks your vault by itself.
+>
+> **Email and password.** If you make an account with your email, Firebase sends you an email to confirm the address,
+> and another if you ask to reset your password. Firebase stores your password only in a scrambled (hashed) form that
+> nobody can read back, including us. Your password is never used to lock or unlock your vault.
 >
 > **What we keep about your account**
 >
@@ -50,6 +54,7 @@ What accounts add, from the code:
 > - Your email address. If you use Apple's **Hide My Email**, we only get the relay address Apple gives us.
 > - Your name, if Apple or Google shares it. Apple only shares it the first time you sign in.
 > - Which provider you used, and when you created the account and last signed in.
+> - If you use email and a password: whether you've confirmed your email, and your password in hashed form.
 >
 > We use these only to run your account: to sign you in, to show you which account you're using, and to answer you if
 > you write to us. We don't use them for marketing, and we don't link them to your usage data.
@@ -68,7 +73,8 @@ What accounts add, from the code:
 >
 > **Signing out** removes the key from that phone. Your items on the phone stay.
 >
-> **Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple or Google,
+> **Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google
+> or your password,
 > then deletes your account and everything our server holds for it. If you signed in with Apple, Vaulty also tells
 > Apple to stop its sign-in for Vaulty. Your items on the phone stay. You can also ask us to delete it at
 > [ACCOUNT-DELETION-URL] or by email (see [Contact](#contact)).
@@ -107,7 +113,7 @@ Keep everything already in STORE_PRIVACY.md, and **add**:
 
 | Data type (Apple's category) | What it covers | Linked to the user? | Used for tracking? | Purpose |
 |---|---|---|---|---|
-| Contact Info → **Email Address** | Account email from Apple or Google | **Yes** | No | App Functionality |
+| Contact Info → **Email Address** | Account email from Apple, Google or email sign-up | **Yes** | No | App Functionality |
 | Contact Info → **Name** | Name, if Apple or Google shares it | **Yes** | No | App Functionality |
 | Identifiers → **User ID** | Firebase account ID | **Yes** | No | App Functionality |
 
@@ -133,7 +139,7 @@ Change these answers:
 
 | Question | New answer |
 |---|---|
-| Account creation | **My app allows users to create an account** → login via **OAuth** (Apple and Google) |
+| Account creation | **My app allows users to create an account** → login via **Username and password** and **OAuth** (Apple and Google) |
 | Delete account URL | `[ACCOUNT-DELETION-URL]` (required) |
 | Do you provide a way for users to request that their data is deleted? | **Yes** (in the app and at the URL above) |
 

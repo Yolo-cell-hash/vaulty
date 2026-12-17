@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../screens/onboarding/onboarding_widgets.dart';
 import '../screens/approve_this_phone_screen.dart';
+import '../screens/email_sign_in_screen.dart';
 import '../screens/recovery_key_screen.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
@@ -36,6 +37,14 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
     final toast = toaster(context);
     final nav = Navigator.of(context);
     try {
+      if (method == SignInMethod.email) {
+        // Sign in, sign up, confirm the email or reset the password there;
+        // true once signed in with a confirmed email.
+        final emailDone = await nav.push<bool>(
+          screenRoute(AppScreen.emailSignIn, (_) => const EmailSignInScreen(), fullscreenDialog: true),
+        );
+        if (emailDone != true || !mounted) return;
+      }
       final done = await ref.read(accountProvider.notifier).signIn(method);
       if (done == null || !mounted) return;
       final notifier = ref.read(accountProvider.notifier);
@@ -131,6 +140,15 @@ class _SignInSheetState extends ConsumerState<SignInSheet> {
               GoogleSignInButton(
                 busy: _busy == SignInMethod.google,
                 onPressed: busy ? null : () => _signIn(SignInMethod.google),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (AccountService.emailAvailable) ...[
+              VButton(
+                label: 'Continue with email',
+                kind: ButtonStyleKind.outline,
+                busy: _busy == SignInMethod.email,
+                onPressed: busy ? null : () => _signIn(SignInMethod.email),
               ),
               const SizedBox(height: 6),
             ],

@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
+import '../widgets/password_prompt.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
 import 'memory_detail_screen.dart';
@@ -128,17 +129,34 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _delete(Account account) async {
+    final confirmWith = account.method == SignInMethod.email ? 'your password' : account.method.label;
     final ok = await confirmDialog(
       context,
       title: 'Delete your account?',
       message:
           'This deletes your Vaulty account and its encrypted backup. Items on this phone stay. '
-          'You’ll confirm with ${account.method.label} first.',
+          'You’ll confirm with $confirmWith first.',
       confirm: 'Delete',
       destructive: true,
     );
     if (!ok || !mounted) return;
-    await _run(() => ref.read(accountProvider.notifier).delete(), 'Account deleted');
+    await _run(
+      () => ref
+          .read(accountProvider.notifier)
+          .delete(
+            // The screen may have closed while the delete was getting ready.
+            password: () async => !mounted
+                ? null
+                : askPassword(
+                    context,
+                    title: 'Enter your password',
+                    message: 'Confirm it’s you to delete ${account.display}.',
+                    confirm: 'Delete',
+                    destructive: true,
+                  ),
+          ),
+      'Account deleted',
+    );
   }
 
   Future<void> _unlock() async {

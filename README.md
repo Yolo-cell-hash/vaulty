@@ -62,7 +62,7 @@ Vaulty is moving from a phone-only vault to accounts that sync across devices, f
 provider can read a vault or reset its key. Every item is to be sealed on the phone before upload, and the phone's
 SQLCipher database stays the source of truth.
 
-- **Sign-in only proves who someone is.** Apple or Google never unlock a vault. A phone gets the vault key from
+- **Sign-in only proves who someone is.** Apple, Google or an email password never unlock a vault. A phone gets the vault key from
   another of the person's phones, from the phone maker's encrypted keychain, or from the recovery key, never from us.
   Lose all three and nobody, us included, can get it back.
 - **Off by default.** Accounts stay hidden until they're ready to ship. Turn them on in a build with
@@ -80,7 +80,7 @@ Where the build stands against the plan's phases:
 | Phase | Status |
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
-| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple and Google, the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. |
+| 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple, Google, or email and password (with email confirmation and password reset), the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. |
 | 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. Encrypted photo sync is built behind the switch (`photo_sync.dart`): photos are sealed on the phone with their own keys, backed up before their item names them, downloaded on other phones, and deleted from the server with their item; it needs Cloud Storage set up and [storage.rules](storage.rules) published first (ACCOUNTS.md). The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: removing a lost device. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
@@ -217,7 +217,9 @@ lost connections and refusals, lost or swapped photos, and accounts kept apart. 
 covers the placeholder for a photo still downloading. [rules_test](rules_test) checks [storage.rules](storage.rules)
 against the Storage emulator: own folder only, written once, id shape, sizes, content type and metadata.
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
-providers each platform offers.
+providers each platform offers. `test/email_sign_in_test.dart` covers email sign-in against a fake Firebase: sign-up,
+sign-in, confirming the email, resending the link, password reset that never reveals who has an account, error
+messages, and the password prompt for deleting an account.
 
 ## Database upgrades
 
