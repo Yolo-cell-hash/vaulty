@@ -58,6 +58,7 @@ dependencies:
   firebase_auth: ^7.2.0
   google_sign_in: ^7.2.0
   cloud_firestore: ^7.3.0
+  firebase_app_check: ^0.5.3
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
 
@@ -124,6 +125,11 @@ flutter:
         - asset: assets/fonts/DMMono-Regular.ttf
         - asset: assets/fonts/DMMono-Medium.ttf
           weight: 500
+    # Only for the "Continue with Google" button (Google's guidelines ask for
+    # Roboto Medium). Variable font; the button picks weight 500.
+    - family: GoogleButtonRoboto
+      fonts:
+        - asset: assets/fonts/Roboto-Variable.ttf
 
 # App icon: "Peekaboo" Vo. Sources in assets/icon/ are rendered from the
 # mascot painter; regenerate with `dart run flutter_launcher_icons`.

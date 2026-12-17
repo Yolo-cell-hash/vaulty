@@ -111,6 +111,21 @@ write that record, and only in one batch with the answer to a code less than 5 m
 7. **Delete account:** delete the server record (while the account still exists to authorise it), then the account,
    the device copy and the Keychain copy.
 
+## The keychain copy on Android
+
+Google's Block Store ([BlockStoreBridge.kt](android/app/src/main/kotlin/com/apex/vaulty/vaulty/BlockStoreBridge.kt)),
+one entry per account named `com.apex.vaulty.vault_key.<account uid>`, holding the raw 32-byte vault key.
+
+- **Written only end-to-end encrypted.** Before each write, the app asks Block Store whether its cloud backup will be
+  end-to-end encrypted (Android 9 or later with a screen lock). Only then does it write, with cloud backup on. Otherwise
+  it writes nothing, so a phone without a screen lock has no keychain copy and relies on approval or the recovery key.
+  This never writes with cloud backup off, which would also delete an earlier backed-up copy.
+- **Restores** on a new phone set up from the old one or from a Google backup, and after a reinstall when Google backup
+  is on. A copy shorter or longer than 32 bytes is ignored.
+- **Never in the way.** Without Google Play services, or when Block Store fails, the copy reads as missing and sign-in
+  carries on. Nothing is logged but the failure, never the key.
+- Block Store keeps at most 16 entries per app, so at most 16 accounts on one phone get a copy.
+
 ## What the server can learn
 
 Account email, sign-in provider, device list, how many items there are, their sizes and when they change, and when a
@@ -122,8 +137,11 @@ title, detail, person, date, photo or search, and never a key it can use.
 - Is a six-digit code enough to compare, given each request lives 10 minutes and a person approves it by hand?
 
 - Is 160 bits right for the recovery key, against the friction of 32 characters?
-- Android's Block Store survives reinstall and device setup but not every reset; is that enough as the second way
-  back, given the recovery key remains?
+- Android's Block Store survives reinstall (only with Google backup on) and device setup but not every reset; is that
+  enough as the second way back, given the recovery key remains?
+- On Android, a phone without a screen lock gets no keychain copy. Google's own guidance would still keep a copy there
+  for a direct phone-to-phone transfer, stored by Play services without end-to-end encryption. We chose not to, to keep
+  every keychain copy end-to-end encrypted. Is that the right trade?
 - Should signing out also remove the Keychain copy, at the cost of a harder sign-back-in?
 - Items: the version is in the associated data, so the server can't replay an old box as a newer version or move a
   box to another item or account. It can still hold back new writes, show an older version with its own number, or
