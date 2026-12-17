@@ -196,6 +196,17 @@ void main() {
       expect(sync.nowCalls, 1, reason: 'uploads straight away');
     });
 
+    test('a sign-in that fails part-way claims nothing', () async {
+      vaults.offline = true;
+      await expectLater(
+        container.read(accountProvider.notifier).signIn(SignInMethod.google),
+        throwsA(isA<StateError>()),
+      );
+      expect(auth.signOuts, 1, reason: 'undone');
+      expect(await VaultOwner.read(), isNull, reason: 'still free for whichever account signs in next');
+      expect(await itemsInDb(), 1);
+    });
+
     test('another account’s items are never taken up: without a yes, the sign-in is undone', () async {
       await VaultOwner.claim('u1');
       await expectLater(
@@ -537,9 +548,13 @@ class _Splash extends SplashDone {
 /// Only what signing in needs of the vault server.
 class _VaultServer implements VaultServer {
   final boxes = <String, Uint8List>{};
+  bool offline = false;
 
   @override
-  Future<Uint8List?> recoveryBox(String uid) async => boxes[uid];
+  Future<Uint8List?> recoveryBox(String uid) async {
+    if (offline) throw StateError('offline');
+    return boxes[uid];
+  }
 
   @override
   Future<bool> createVault(String uid, Uint8List recoveryBox) async {

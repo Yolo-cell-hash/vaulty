@@ -73,8 +73,9 @@ class AccountNotifier extends AsyncNotifier<Account?> {
         if (!(await eraseOther?.call() ?? false)) throw const OtherAccountsVault();
         await _eraseLocal();
       }
-      await VaultOwner.claim(account.uid);
       vault = await VaultSetup.ensure(account.uid);
+      // Only once signed in for good, so a failed sign-in claims nothing.
+      await VaultOwner.claim(account.uid);
     } catch (_) {
       // Signed in without a vault would be a half state: undo the sign-in.
       await auth.signOut();
