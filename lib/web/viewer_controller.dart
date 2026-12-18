@@ -71,12 +71,19 @@ class NewPhoto {
 /// A save or delete that didn't go through; [message] says why, for the
 /// person.
 class ViewerActionFailed implements Exception {
-  const ViewerActionFailed(this.message);
+  const ViewerActionFailed(this.message, {this.changedElsewhere = false});
   final String message;
+
+  /// Another device changed the item first. The page now holds that version,
+  /// so whatever was being edited is out of date.
+  final bool changedElsewhere;
 
   @override
   String toString() => 'ViewerActionFailed($message)';
 }
+
+const _changedElsewhere =
+    'This item changed on another device, so your change wasn’t saved. Open it again to see the latest, then make your change.';
 
 /// What the browser holds for one live item: what it needs to write the next
 /// version the way a phone would.
@@ -278,11 +285,25 @@ class ViewerController extends ChangeNotifier {
   /// this browser has. [add] photos are sealed and uploaded first, and
   /// [remove] drops photos from the item (phones delete the files once no item
   /// names them). Throws [ViewerActionFailed] with words for the person.
-  Future<void> save(Memory memory, {List<NewPhoto> add = const [], Set<String> remove = const {}}) async {
+  /// The version this browser holds of [itemId], or null for one it doesn't
+  /// have. An editor notes it when it opens and passes it to [save].
+  int? versionOf(String itemId) => _held[itemId]?.version;
+
+  /// Saves [memory]. [baseVersion] is the version the edit started from
+  /// ([versionOf] when the editor opened): if the page has read a newer one
+  /// since, saving would undo it, so it fails as changed elsewhere instead.
+  Future<void> save(
+    Memory memory, {
+    List<NewPhoto> add = const [],
+    Set<String> remove = const {},
+    int? baseVersion,
+  }) async {
     final bundle = _bundle;
     if (bundle == null) throw const ViewerActionFailed('This session has ended.');
     final uid = bundle.uid;
     final held = _held[memory.id];
+    if (baseVersion != null && held?.version != baseVersion)
+      throw const ViewerActionFailed(_changedElsewhere, changedElsewhere: true);
     final refs = [
       for (final p in held?.photos ?? const <PhotoRef>[])
         if (!remove.contains(p.id)) p,
@@ -361,9 +382,7 @@ class ViewerController extends ChangeNotifier {
       await job();
     } on ItemConflict {
       await refresh();
-      throw const ViewerActionFailed(
-        'This item changed on another device, so your change wasn’t saved. Check it and try again.',
-      );
+      throw const ViewerActionFailed(_changedElsewhere, changedElsewhere: true);
     } on ViewerSessionGone {
       if (bundle != null && photo && _clock().isBefore(bundle.expires)) {
         // Storage refuses a photo past the account's space the same way.
