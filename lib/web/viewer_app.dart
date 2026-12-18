@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/memory.dart';
 import '../theme/app_theme.dart';
@@ -141,6 +142,8 @@ class _CodeView extends StatelessWidget {
             'The code changes every few minutes. Only scan a code on a site you opened yourself.',
             style: context.type.caption,
           ),
+          const SizedBox(height: 20),
+          const SiteLinks(),
         ],
       ),
     );
@@ -391,4 +394,38 @@ class _ItemCardState extends State<_ItemCard> {
       ),
     );
   }
+}
+
+/// Links back to the website's own pages (tool/build_site.dart), in this tab.
+class SiteLinks extends StatelessWidget {
+  const SiteLinks({super.key});
+
+  static const links = {
+    'Home': '/',
+    'Privacy': '/privacy/',
+    'Terms': '/terms/',
+    'Delete your data': '/delete-account/',
+  };
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 18,
+    runSpacing: 6,
+    children: [
+      for (final MapEntry(key: label, value: path) in links.entries)
+        Semantics(
+          link: true,
+          child: GestureDetector(
+            onTap: () => launchUrl(Uri.parse(path), webOnlyWindowName: '_self'),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Text(
+                label,
+                style: context.type.caption.copyWith(color: context.vc.brand, decoration: TextDecoration.underline),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 }

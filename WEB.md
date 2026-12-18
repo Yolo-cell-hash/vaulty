@@ -1,4 +1,32 @@
-# Vaulty on the web (view only)
+# Vaulty on the web
+
+The website has two parts:
+
+| Address | What | Made from |
+|---|---|---|
+| `/` | Landing page | [site/pages/home.html](site/pages/home.html) |
+| `/about/` | Who we are, how Vaulty keeps a vault private | [site/pages/about.html](site/pages/about.html) |
+| `/privacy/` | Privacy policy (DPDP Act and GDPR) | [PRIVACY.md](PRIVACY.md) |
+| `/terms/` | Terms of use | [TERMS.md](TERMS.md) |
+| `/delete-account/` | How to delete an account and its data, in the app or by asking. Give this address to Google Play and App Store Connect. | [DATA_DELETION.md](DATA_DELETION.md) |
+| `/open/` | The view-only vault (below) | [lib/web/](lib/web/) |
+
+The pages are built by [tool/build_site.dart](tool/build_site.dart) from the Markdown files, so the repo and the site
+say the same thing. They run no scripts, set no cookies and load nothing from other sites (their own Content Security
+Policy says so), and they share one stylesheet, [site/assets/site.css](site/assets/site.css), in the app's colours and
+type. **The policies are drafts:** each shows a banner saying it needs a lawyer's review, and every
+`[TO FILL: ...]` or `[TO DECIDE: ...]` is highlighted on the page. `dart run tool/build_site.dart` lists how many are
+left on each page. [test/site_test.dart](test/site_test.dart) checks the links, the banner and that the privacy
+policy keeps the sections a DPDP and GDPR notice needs.
+
+To see the pages locally:
+
+```bash
+dart run tool/build_site.dart --out build/site
+python3 -m http.server -d build/site 8000   # then open http://localhost:8000
+```
+
+## The view-only vault
 
 A website that shows someone's vault on a computer, read-only, for 15 minutes at a time. The site shows a QR code;
 they scan it on a phone that has the vault (You → Account → Open on a computer) and approve. The phone hands the
@@ -18,13 +46,15 @@ flutter run -d chrome -t lib/web/main_web.dart --dart-define=ACCOUNTS=true \
   --dart-define=FIREBASE_WEB_API_KEY=<apiKey> --dart-define=FIREBASE_WEB_APP_ID=<appId>
 ```
 
+The deployed site serves it under `/open/`, built with `--base-href /open/ --output build/site/open`.
+
 Without them the site says "This site isn't set up yet". Add `--dart-define=RECAPTCHA_SITE_KEY=<key>` to turn on
 App Check for the site.
 
 ## Hosting
 
 The site is on Firebase Hosting in project `vaulty-e33af`, at https://vaulty-e33af.web.app once it's set up.
-[firebase.json](firebase.json) serves `build/web` with headers that stop other sites framing it.
+[firebase.json](firebase.json) serves `build/site` (the pages at the root, the vault under `/open/`) with headers that stop other sites framing it.
 [firebase-hosting-merge.yml](.github/workflows/firebase-hosting-merge.yml) builds the site and deploys it on each push
 to main, and can be run by hand from the Actions tab. It deploys the site only, never the Firestore rules.
 It signs in to Google without a key (Workload Identity Federation), so there's no deploy secret in GitHub: Google trusts
@@ -86,5 +116,11 @@ Code: [web_access.dart](lib/services/web_access.dart) (protocol and the phone's 
 5. **Clean-up**: a TTL policy on `webLinks.expires` and `webSessions.expires`, and removing old anonymous users
    (Identity Platform's automatic clean-up, or a scheduled function).
 6. **Key design review** of flow 6, with the reviewer questions in KEYS.md.
-7. Privacy policy: the server learns when a vault was opened on the web, the browser's label and how many items it
-   could show.
+7. **Policies**: fill in the `[TO FILL]` items and settle the `[TO DECIDE]` ones in PRIVACY.md, TERMS.md and
+   DATA_DELETION.md, have a lawyer review them, then remove the Draft notes (the site's banner comes from `draft: true`
+   in tool/build_site.dart). The open decisions: the minimum age (13+ in the stores, 18+ in the drafts, because the
+   DPDP Act needs a parent's verifiable consent under 18), whether India gets the same ask-first usage data as
+   Europe once the DPDP Rules take full effect on 13 May 2027, and how long website session records are kept.
+8. **Browser storage**: check in a browser what the Firebase JavaScript library keeps in IndexedDB on `/open/` (a
+   heartbeat record, and an App Check token once that's on). The privacy policy says it may keep small technical
+   records; if any of them isn't strictly necessary, it needs consent in the EU.

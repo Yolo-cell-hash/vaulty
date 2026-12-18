@@ -1,8 +1,13 @@
 {
   "hosting": {
-    "public": "build/web",
+    "public": "build/site",
     "ignore": ["firebase.json", "**/.*"],
-    "rewrites": [{ "source": "**", "destination": "/index.html" }],
+    "rewrites": [{ "source": "/open/**", "destination": "/open/index.html" }],
+    "redirects": [
+      { "source": "/privacy-policy", "destination": "/privacy/", "type": 301 },
+      { "source": "/delete", "destination": "/delete-account/", "type": 301 },
+      { "source": "/data-deletion", "destination": "/delete-account/", "type": 301 }
+    ],
     "headers": [
       {
         "source": "**",
@@ -16,7 +21,7 @@
         ]
       },
       {
-        "source": "/@(index.html|flutter_bootstrap.js|flutter_service_worker.js|version.json|manifest.json)",
+        "source": "/open/@(index.html|flutter_bootstrap.js|flutter_service_worker.js|version.json|manifest.json)",
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       }
     ]

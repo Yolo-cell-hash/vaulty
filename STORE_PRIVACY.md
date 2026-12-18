@@ -1,6 +1,6 @@
 # Store privacy answers
 
-The answers to give in App Store Connect ("App Privacy") and Play Console ("Data safety"), with the reasoning behind each. The public policy is in [PRIVACY.md](PRIVACY.md). Host it at a URL and paste that URL into both consoles.
+The answers to give in App Store Connect ("App Privacy") and Play Console ("Data safety"), with the reasoning behind each. The public policy is in [PRIVACY.md](PRIVACY.md), and the website shows it at `/privacy/` (WEB.md). Paste that URL into both consoles.
 
 **The things to account for:**
 
@@ -71,7 +71,7 @@ These match `ios/Runner/PrivacyInfo.xcprivacy`, which Xcode merges with ML Kit's
 
 Also in App Store Connect:
 
-- **Privacy Policy URL:** the hosted PRIVACY.md.
+- **Privacy Policy URL:** the website's `/privacy/` page.
 - **App Tracking Transparency:** not needed. Nothing tracks. The Analytics SDK could read the IDFA, but only after a tracking prompt, and Vaulty never shows one.
 - **Encryption / export compliance:** Vaulty uses standard AES-256 through SQLCipher and the `cryptography` package, only to protect the user's own data. Answer the export-compliance questions to match. Once confirmed, you can add `ITSAppUsesNonExemptEncryption` to Info.plist so the question stops appearing on each upload.
 
@@ -84,7 +84,7 @@ Play counts data as **collected** only when it is transmitted off the device. Th
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** |
 | Account creation | **My app allows users to create an account**: login via **Username and password** and **OAuth** (Apple and Google) |
-| Delete account URL | `[ACCOUNT-DELETION-URL]` (required) |
+| Delete account URL | The website's `/delete-account/` page, for now https://vaulty-e33af.web.app/delete-account/ (required) |
 | Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. Usage data can't be tied to an account; turning the switch off resets its ID. |
 
 | Data type | Collected | Shared | Ephemeral | Required | Purpose |
@@ -106,7 +106,7 @@ Play counts data as **collected** only when it is transmitted off the device. Th
 
 Other Play Console items:
 
-- **Privacy policy URL:** the hosted PRIVACY.md. Required.
+- **Privacy policy URL:** the website's `/privacy/` page. Required.
 - **Advertising ID declaration:** the app does **not** use an advertising ID.
 - **Permissions declarations:**
   - `USE_BIOMETRIC`: app lock.

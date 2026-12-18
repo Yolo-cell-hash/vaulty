@@ -1,0 +1,111 @@
+/* Vaulty website. Colours and type follow DESIGN.md: lilac backdrop, ink text,
+   one brand-violet word per headline, glass cards. No scripts, no web fonts
+   from anywhere else. */
+
+@font-face { font-family: "Instrument Sans"; font-weight: 400; font-display: swap; src: url("/assets/fonts/InstrumentSans-400.ttf") format("truetype"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 600; font-display: swap; src: url("/assets/fonts/InstrumentSans-600.ttf") format("truetype"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 700; font-display: swap; src: url("/assets/fonts/InstrumentSans-700.ttf") format("truetype"); }
+
+:root {
+  --bg: #F1EEFF;
+  --ink: #151419;
+  --ink-soft: #45424D;
+  --line: #DCD7EC;
+  --brand: #5039E0;
+  --brand-soft: #EBE8FF;
+  --acid: #D4F54A;
+  --warn: #86510A;
+  --warn-soft: #FAF0DE;
+  --glass: linear-gradient(160deg, rgba(255,255,255,.72), rgba(255,255,255,.40) 55%, rgba(255,255,255,.52));
+  --rim: rgba(255,255,255,.78);
+  --shadow: 0 10px 30px rgba(43,24,140,.10);
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--bg); }
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 400 17px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(40rem 30rem at 10% -5%, rgba(157,137,255,.35), transparent 70%),
+    radial-gradient(36rem 28rem at 95% 10%, rgba(212,245,74,.22), transparent 70%),
+    radial-gradient(40rem 30rem at 80% 90%, rgba(80,57,224,.14), transparent 70%),
+    var(--bg);
+  min-height: 100vh;
+}
+
+a { color: var(--brand); }
+a:hover { text-decoration-thickness: 2px; }
+
+.top, main, footer { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.25rem; padding-bottom: 1.25rem; flex-wrap: wrap; }
+.brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.25rem; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.brand img { border-radius: 9px; }
+.top nav, footer nav { display: flex; gap: 1.1rem; flex-wrap: wrap; align-items: center; }
+.top nav a, footer nav a { color: var(--ink-soft); text-decoration: none; font-weight: 600; font-size: .95rem; }
+.top nav a:hover, footer nav a:hover { color: var(--ink); }
+
+.pill, .button {
+  display: inline-block; border-radius: 999px; padding: .55rem 1.1rem; font-weight: 600; text-decoration: none;
+  background: var(--ink); color: #F6F4EF !important;
+}
+.button { padding: .85rem 1.5rem; font-size: 1.05rem; }
+.button.ghost { background: var(--glass); color: var(--ink) !important; border: 1px solid var(--rim); box-shadow: var(--shadow); }
+
+h1, h2, h3 { font-weight: 700; line-height: 1.15; }
+h1 { font-size: clamp(2.3rem, 6vw, 3.6rem); letter-spacing: -.04em; margin: .4em 0 .35em; }
+h2 { font-size: 1.6rem; letter-spacing: -.025em; margin: 2em 0 .5em; }
+h3 { font-size: 1.2rem; letter-spacing: -.015em; margin: 1.6em 0 .4em; }
+.accent { color: var(--brand); }
+
+.lead { font-size: 1.2rem; color: var(--ink-soft); max-width: 38rem; }
+.actions { display: flex; gap: .8rem; flex-wrap: wrap; margin: 1.6rem 0 0; }
+
+.hero { padding: 2.5rem 0 1rem; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin: 2rem 0; }
+.card {
+  background: var(--glass); border: 1px solid var(--rim); border-radius: 24px; padding: 1.4rem 1.4rem 1.2rem;
+  box-shadow: var(--shadow);
+}
+.card h3 { margin-top: 0; }
+.card p { margin: 0; color: var(--ink-soft); }
+
+.hero-card {
+  background: linear-gradient(160deg, #26232E, #151419); color: #F6F4EF; border-radius: 28px; padding: 2rem;
+  box-shadow: var(--shadow); margin: 2.5rem 0;
+}
+.hero-card h2 { margin-top: 0; color: #F6F4EF; }
+.hero-card p { color: #D8D5E0; }
+.hero-card .button { background: var(--acid); color: var(--ink) !important; }
+.hero-card ol { color: #D8D5E0; padding-left: 1.2rem; }
+
+/* Policy pages, made from the Markdown files in the repo. */
+.doc main { background: var(--glass); border: 1px solid var(--rim); border-radius: 28px; box-shadow: var(--shadow); padding: 1rem 2rem 2rem; }
+.doc h1 { font-size: clamp(2rem, 5vw, 2.8rem); }
+.doc table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; display: block; overflow-x: auto; }
+.doc th, .doc td { border-bottom: 1px solid var(--line); padding: .55rem .6rem; text-align: left; vertical-align: top; }
+.doc th { font-weight: 600; }
+.doc blockquote { margin: 1rem 0; padding: .6rem 1rem; border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 0 12px 12px 0; }
+.doc code { font-size: .9em; background: var(--brand-soft); padding: .05em .35em; border-radius: 6px; }
+
+.draft {
+  max-width: 60rem; margin: 0 auto 1rem; padding: .8rem 1.25rem; border-radius: 16px;
+  background: var(--warn-soft); color: var(--warn); font-weight: 600;
+}
+mark.todo { background: #FFE58A; color: var(--ink); padding: 0 .2em; border-radius: 4px; }
+
+footer { padding-top: 3rem; padding-bottom: 3rem; color: var(--ink-soft); font-size: .9rem; }
+footer p { margin: 1rem 0 0; }
+
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121117; --ink: #F1EFF7; --ink-soft: #B9B5C6; --line: #2E2B3A; --brand: #A89BFF; --brand-soft: #24203A;
+          --glass: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.03) 55%, rgba(255,255,255,.05));
+          --rim: rgba(255,255,255,.10); --warn-soft: #3A2C12; --warn: #F1C47A; }
+  .pill, .button { background: #F1EFF7; color: #151419 !important; }
+  mark.todo { background: #8A6D00; color: #fff; }
+}

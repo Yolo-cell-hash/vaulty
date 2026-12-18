@@ -282,6 +282,11 @@ void main() {
       await pump(tester);
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.text('Go to You → Account → Open on a computer.'), findsOneWidget);
+      // Links back to the site's own pages, so the policies are a click away.
+      for (final label in SiteLinks.links.keys) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(SiteLinks.links['Privacy'], '/privacy/');
     });
 
     testWidgets('shows the vault read-only, hides sensitive details until asked, and searches', (tester) async {
