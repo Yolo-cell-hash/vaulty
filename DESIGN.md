@@ -126,8 +126,16 @@ Glass pieces live in `lib/widgets/glass.dart`: `GlassBackdrop`, `FrostedGlass`, 
 
 People live in `lib/widgets/person_widgets.dart`: `PersonAvatar` (their photo in a circle, or the `Monogram` when
 they have none; use it wherever a person shows), `NewPersonBubble` (the glass **+** that starts the People row, like a
-highlights row) and `PersonSheet` (name and photo, to add or edit someone). A person's page offers the kinds of thing
+highlights row) and `PersonSheet` (name, photo and groups, to add or edit someone). A person's page offers the kinds of thing
 to add as chips under their name, and the same list behind its bottom button.
+
+Groups of people (Family, Work, Friends, or anything someone makes) live in `lib/widgets/group_widgets.dart`.
+`GroupChips` sits above Coming up and People on the home screen, and under the Radar's title: All, then each group as
+the same glass pill filters as `UnderlineTabs`, then an Edit pill that opens `GroupsSheet` (add, rename, delete).
+Picking one narrows the People row, Up next, Coming up and the Radar to that group's people; the Memory bank keeps its
+own filters. Nothing shows until there's a group. `GroupPicker` is the row of chips to tick in the person sheet and on a
+person's page, where their groups sit as chips under their name. Before anyone has a group, it offers Family, Work and
+Friends as suggestions; none exists until it's picked. How groups are stored is in `lib/models/people_groups.dart`.
 
 Memory UI lives in `lib/widgets/memory_cards.dart`: `HeroCard`, `DateBlock`, `MemoryRow`, `MemoryList`,
 `FactCard` and `MemoryGrid`.

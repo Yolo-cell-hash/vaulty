@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/calendar_events.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/group_widgets.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/renew_sheet.dart';
@@ -24,11 +25,16 @@ class RadarScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
-    final radar = ref.watch(radarProvider);
+    final all = ref.watch(radarProvider);
+    // The group picked on the home screen's chips narrows this too. Calendar
+    // events aren't about anyone in the vault, so they show under All only.
+    final filter = ref.watch(groupFilterProvider);
+    final radar = filter.memories(all);
     // Dates brought in with Import are already here, counting down.
     final events = [
-      for (final e in ref.watch(upcomingEventsProvider).value ?? const <CalendarOccurrence>[])
-        if (!alreadyInVault(memoryFromEvent(e), radar)) e,
+      if (filter.isAll)
+        for (final e in ref.watch(upcomingEventsProvider).value ?? const <CalendarOccurrence>[])
+          if (!alreadyInVault(memoryFromEvent(e), all)) e,
     ];
     final groups = <(String, List<Memory>)>[
       ('Overdue', radar.where((m) => m.daysLeft! < 0).toList()),
@@ -51,6 +57,18 @@ class RadarScreen extends ConsumerWidget {
                   Text('Radar', style: context.type.display),
                   const SizedBox(height: 6),
                   Text('Everything with a date, most urgent first.', style: context.type.bodySoft),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SliverToBoxAdapter(child: GroupChips(padding: EdgeInsets.only(top: 16))),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                   const SizedBox(height: 22),
                   Row(
                     children: [
@@ -71,13 +89,14 @@ class RadarScreen extends ConsumerWidget {
               ),
             ),
           ),
-        ),
         if (radar.isEmpty && events.isEmpty)
-          const SliverFillRemaining(
+          SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyState(
-              title: 'Nothing on the radar',
-              subtitle: 'Give anything a date and it shows up here, counting down.',
+              title: filter.isAll ? 'Nothing on the radar' : 'Nothing on the radar for ${filter.group!.name}',
+              subtitle: filter.isAll
+                  ? 'Give anything a date and it shows up here, counting down.'
+                  : 'Dates tagged with someone in ${filter.group!.name} show up here.',
               mood: MascotMood.sleepy,
               prop: MascotProp.zzz,
             ),

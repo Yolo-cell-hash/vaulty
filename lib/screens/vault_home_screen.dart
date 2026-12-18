@@ -14,6 +14,7 @@ import '../widgets/common.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/group_widgets.dart';
 import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
@@ -59,8 +60,12 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     final vault = ref.watch(vaultProvider);
     final items = vault.value ?? const <Memory>[];
     final radar = ref.watch(radarProvider);
-    final comingUp = ref.watch(comingUpProvider);
-    final people = ref.watch(peopleRowProvider);
+    // A group picked on the chips narrows Coming up and People to its people.
+    final filter = ref.watch(groupFilterProvider);
+    final comingUp = filter.memories(ref.watch(comingUpProvider));
+    final groupRadar = filter.memories(radar);
+    final people = filter.people(ref.watch(peopleRowProvider));
+    final group = filter.group;
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     final (lastBackup, backupEvery, backupSnoozed) = ref.watch(
       settingsProvider.select((s) => (s.lastBackup, s.backupEveryDays, s.backupSnoozedUntil)),
@@ -98,8 +103,10 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
         else if (items.isEmpty) ...[
           // Even before the first memory, someone can be added from here, and
           // people already added stay in view.
+          const SliverToBoxAdapter(child: GroupChips()),
           const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
           SliverToBoxAdapter(child: PeopleStrip(people: people)),
+          if (group != null && people.isEmpty) SliverToBoxAdapter(child: EmptyGroupNote(group: group)),
           const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault()),
         ]
         else ...[
@@ -108,6 +115,17 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 20, Space.l, 0),
                 child: _BackupCard(count: items.length, lastBackup: lastBackup, everyDays: backupEvery),
+              ),
+            ),
+          const SliverToBoxAdapter(child: GroupChips()),
+          if (group != null && comingUp.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.page, 14, Space.page, 0),
+                child: Text(
+                  'Nothing coming up for ${group.name} in the next two months.',
+                  style: context.type.bodySoft,
+                ),
               ),
             ),
           if (comingUp.isNotEmpty) ...[
@@ -122,7 +140,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
                 child: SectionHeader(
                   title: 'Coming up',
                   // The Radar also holds what's too far off for the home screen.
-                  action: radar.length > comingUp.take(5).length ? 'All ${radar.length}' : 'Radar',
+                  action: groupRadar.length > comingUp.take(5).length ? 'All ${groupRadar.length}' : 'Radar',
                   onAction: widget.onOpenRadar,
                 ),
               ),
@@ -132,6 +150,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
           // Always there, so someone can be added from the "New" bubble.
           const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
           SliverToBoxAdapter(child: PeopleStrip(people: people)),
+          if (group != null && people.isEmpty) SliverToBoxAdapter(child: EmptyGroupNote(group: group)),
           const SliverToBoxAdapter(
             child: SectionHeader(title: 'Memory bank', padding: EdgeInsets.fromLTRB(Space.page, 28, Space.page, 6)),
           ),

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
 import '../models/memory.dart';
+import '../models/people_groups.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
@@ -120,11 +121,14 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Re-plans every reminder (e.g. after the default time changes).
   void reschedule() => _schedule(_items);
 
-  /// What the vault lists: everything but people's profiles, which only
-  /// [profilesProvider] shows. Sync and backups see them ([snapshot]).
+  /// What the vault lists: everything but people's profiles and groups, which
+  /// only [profilesProvider] and [groupsProvider] show. Sync and backups see
+  /// them ([snapshot]).
   static List<Memory> _listed(List<Memory> all) => all.where((m) => !m.isProfile).toList();
 
-  /// People's profiles, as of the last load. [profilesProvider] reads them.
+  /// The hidden items as of the last load: people's profiles, and the groups'
+  /// own items (people_groups.dart). [profilesProvider] and [groupsProvider]
+  /// read them.
   List<Memory> get profiles => _profiles;
   List<Memory> _profiles = const [];
 
@@ -344,15 +348,17 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Adds someone from the People row, with a photo if one was picked. A
   /// profile item holds them (and the photo) so they're in the vault, and on
   /// the other phones, before any memory mentions them. Someone already there
-  /// by that name just gets the photo. Returns the person.
-  Future<Tag> addPerson(String name, {Attachment? photo}) => _serial(() async {
+  /// by that name just gets the photo. [groups] (group ids) are the groups
+  /// they're put in, on top of any they're in already. Returns the person.
+  Future<Tag> addPerson(String name, {Attachment? photo, Set<String> groups = const {}}) => _serial(() async {
     _writable();
     final clean = name.trim();
     final known = await repository.loadTags();
     final draft = Tag(id: _newTagId(), name: clean, kind: TagKind.person);
     final person = known.where((t) => t.sameAs(draft)).firstOrNull ?? draft;
-    await _writeProfile(person, photo: photo, keepPhoto: photo == null);
+    await _writeProfile(person, photo: photo, keepPhoto: photo == null, addGroups: groups);
     Analytics.track(UsageEvent.personAdded(withPhoto: photo != null));
+    if (groups.isNotEmpty) Analytics.track(UsageEvent.personGroupsChanged(groups: groups.length));
     await _reload();
     return person;
   });
@@ -366,16 +372,25 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   /// Saves [person]'s one profile: the one [profileFor] picks, or a new one.
-  /// Any other profile of theirs (two phones may each have made one) goes.
-  /// [keepPhoto] leaves the photo as it is when [photo] is null.
-  Future<void> _writeProfile(Tag person, {Attachment? photo, required bool keepPhoto}) async {
+  /// Any other profile of theirs (two phones may each have made one) goes,
+  /// and the groups it named move to the one that stays.
+  /// [keepPhoto] leaves the photo as it is when [photo] is null. [groups]
+  /// replaces the groups they're in; otherwise [addGroups] adds to them.
+  Future<void> _writeProfile(
+    Tag person, {
+    Attachment? photo,
+    required bool keepPhoto,
+    Set<String>? groups,
+    Set<String> addGroups = const {},
+  }) async {
     final all = profilesOf(await repository.loadAll(), person.id);
     final current = profileFor(all);
     final now = DateTime.now();
     final attachments = photo != null
         ? [photo]
         : (keepPhoto ? current?.attachments ?? const <Attachment>[] : const <Attachment>[]);
-    final profile = current == null
+    final memberships = groups ?? {for (final p in all) ...membershipsOf(p), ...addGroups};
+    final base = current == null
         ? Memory(
             id: _newTagId(),
             title: person.name,
@@ -386,6 +401,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
             attachments: attachments,
           )
         : current.copyWith(attachments: attachments, updatedAt: _editTime(current.updatedAt));
+    final profile = withMemberships(base, memberships, _newTagId);
     await repository.save(profile);
     if (current != null) {
       final kept = attachments.map((a) => a.id).toSet();
@@ -398,13 +414,115 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
   }
 
+  /// Keeps one profile for [personId] (after a merge), with every group the
+  /// others named, so merging two people never drops a group.
   Future<void> _dropExtraProfiles(String personId) async {
     final all = profilesOf(await repository.loadAll(), personId);
     final keep = profileFor(all);
-    for (final extra in all.where((p) => p.id != keep?.id)) {
+    if (keep == null) return;
+    final extras = all.where((p) => p.id != keep.id).toList();
+    if (extras.isEmpty) return;
+    final mine = membershipsOf(keep);
+    final merged = {...mine, for (final p in extras) ...membershipsOf(p)};
+    if (merged.length != mine.toSet().length) {
+      await repository.save(withMemberships(keep, merged, _newTagId).copyWith(updatedAt: _editTime(keep.updatedAt)));
+    }
+    for (final extra in extras) {
       await _deleteProfile(extra);
     }
   }
+
+  // --------------------------------------------------------------- groups --
+
+  /// Makes a group called [name], or returns the one already called that (any
+  /// case). [suggested]: picked from [suggestedGroups], for usage data.
+  Future<PeopleGroup> addGroup(String name, {bool suggested = false}) => _serial(() async {
+    _writable();
+    final clean = cleanGroupName(name);
+    if (clean.isEmpty) throw ArgumentError.value(name, 'name', 'A group needs a name');
+    final hidden = await _hidden();
+    final existing = groupsFrom(hidden).where((g) => g.name.toLowerCase() == clean.toLowerCase());
+    if (existing.isNotEmpty) return existing.first;
+    // Groups read in the order they were made, and the database keeps whole
+    // seconds, so a new one is always at least a second after the last.
+    final groupTimes = [
+      for (final m in hidden)
+        if (isGroupItem(m)) m.createdAt,
+    ];
+    final made = _editTime(groupTimes.isEmpty ? null : groupTimes.reduce((a, b) => a.isAfter(b) ? a : b));
+    final item = Memory(
+      id: _newTagId(),
+      title: clean,
+      category: MemoryCategory.other,
+      isProfile: true,
+      createdAt: made,
+      updatedAt: made,
+      metadata: [MetaEntry(id: _newTagId(), key: groupMarkKey, value: '1')],
+    );
+    await repository.save(item);
+    Analytics.track(UsageEvent.groupAdded(suggested: suggested));
+    await _reload();
+    return PeopleGroup(id: item.id, name: clean, itemIds: {item.id});
+  });
+
+  /// Renames [group]. A name another group already has merges the two:
+  /// everyone in either is then in the one group. Returns the group as it
+  /// now reads.
+  Future<PeopleGroup> renameGroup(PeopleGroup group, String name) => _serial(() async {
+    _writable();
+    var clean = cleanGroupName(name);
+    if (clean.isEmpty) throw ArgumentError.value(name, 'name', 'A group needs a name');
+    final hidden = await _hidden();
+    // Onto another group's name: take its spelling, so the two read as one.
+    final other = groupsFrom(hidden).where((g) => g.id != group.id && g.name.toLowerCase() == clean.toLowerCase());
+    if (other.isNotEmpty) clean = other.first.name;
+    for (final m in hidden) {
+      if (!group.itemIds.contains(m.id) || m.title == clean) continue;
+      await repository.save(m.copyWith(title: clean, updatedAt: _editTime(m.updatedAt)));
+    }
+    Analytics.track(UsageEvent.groupRenamed());
+    await _reload();
+    final now = groupsFrom(_profiles);
+    return now.firstWhere((g) => g.itemIds.containsAll(group.itemIds), orElse: () => group);
+  });
+
+  /// Deletes [group]. Its people stay, and so do their memories; they're just
+  /// not in it anymore, here and, through sync, on the other phones.
+  Future<void> deleteGroup(PeopleGroup group) => _serial(() async {
+    _writable();
+    for (final m in await _hidden()) {
+      if (group.itemIds.contains(m.id)) {
+        await repository.delete(m.id);
+        continue;
+      }
+      final mine = membershipsOf(m);
+      if (!mine.any(group.itemIds.contains)) continue;
+      final left = mine.where((id) => !group.itemIds.contains(id));
+      await repository.save(withMemberships(m, left, _newTagId).copyWith(updatedAt: _editTime(m.updatedAt)));
+    }
+    Analytics.track(UsageEvent.groupRemoved());
+    if (ref.read(selectedGroupProvider) == group.id) ref.read(selectedGroupProvider.notifier).select(null);
+    await _reload();
+  });
+
+  /// Puts [person] in exactly [groups] (group ids; empty takes them out of
+  /// every group). Someone with no profile yet gets one, as when added from
+  /// the People row.
+  Future<void> setPersonGroups(Tag person, Set<String> groups) => _serial(() async {
+    _writable();
+    final hidden = await _hidden();
+    final before = {for (final p in profilesOf(hidden, person.id)) ...membershipsOf(p)};
+    if (before.length == groups.length && before.containsAll(groups)) return;
+    await _writeProfile(person, keepPhoto: true, groups: groups);
+    Analytics.track(UsageEvent.personGroupsChanged(groups: groups.length));
+    await _reload();
+  });
+
+  /// The hidden items as stored now.
+  Future<List<Memory>> _hidden() async => [
+    for (final m in await repository.loadAll())
+      if (m.isProfile) m,
+  ];
 
   /// A profile goes at once, with no undo window: removing a person asked
   /// first, and a replaced profile is never shown. Sync passes the delete on.
@@ -526,6 +644,83 @@ final personPhotoProvider = Provider.family<Attachment?, String>(
 final peopleRowProvider = Provider<List<Tag>>((ref) {
   final profiles = ref.watch(profilesProvider);
   return ref.watch(peopleProvider).where((p) => p.uses > 0 || profiles.containsKey(p.id)).toList();
+});
+
+/// Every group of people (Family, Work…), oldest first.
+final groupsProvider = Provider<List<PeopleGroup>>((ref) {
+  ref.watch(vaultProvider);
+  return groupsFrom(ref.read(vaultProvider.notifier).profiles);
+});
+
+/// The group item ids each person's profiles name, by person id. Only people
+/// in at least one group.
+final membershipsProvider = Provider<Map<String, Set<String>>>((ref) {
+  ref.watch(vaultProvider);
+  final byPerson = <String, Set<String>>{};
+  for (final m in ref.read(vaultProvider.notifier).profiles) {
+    final mine = membershipsOf(m);
+    if (mine.isEmpty) continue;
+    for (final t in m.people) {
+      (byPerson[t.id] ??= {}).addAll(mine);
+    }
+  }
+  return byPerson;
+});
+
+/// The groups [personId] is in, in the groups' order.
+final personGroupsProvider = Provider.family<List<PeopleGroup>, String>(
+  (ref, personId) => groupsOfPerson(
+    ref.watch(groupsProvider),
+    ref.watch(membershipsProvider.select((m) => m[personId] ?? const <String>{})),
+  ),
+);
+
+/// The group picked on the home screen's chips (its id), or null for All.
+/// The Radar shows the same. It lasts until the app is closed.
+final selectedGroupProvider = NotifierProvider<SelectedGroupNotifier, String?>(SelectedGroupNotifier.new);
+
+class SelectedGroupNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? groupId) => state = groupId;
+}
+
+/// What the picked group narrows the People row, Coming up and the Radar to.
+/// [group] is null for All, which shows everything.
+class GroupFilter {
+  const GroupFilter._(this.group, this._members);
+
+  static const all = GroupFilter._(null, <String>{});
+
+  final PeopleGroup? group;
+  final Set<String> _members;
+
+  bool get isAll => group == null;
+
+  /// Whether [person] is in the group.
+  bool hasPerson(Tag person) => isAll || _members.contains(person.id);
+
+  /// Whether [m] is about someone in the group.
+  bool hasMemory(Memory m) => isAll || m.people.any((p) => _members.contains(p.id));
+
+  List<Tag> people(List<Tag> people) => isAll ? people : people.where(hasPerson).toList();
+
+  List<Memory> memories(List<Memory> items) => isAll ? items : items.where(hasMemory).toList();
+}
+
+/// The picked group's filter. A group deleted while picked (here or on
+/// another phone) reads as All.
+final groupFilterProvider = Provider<GroupFilter>((ref) {
+  final id = ref.watch(selectedGroupProvider);
+  if (id == null) return GroupFilter.all;
+  final group = ref.watch(groupsProvider).where((g) => g.id == id || g.itemIds.contains(id)).firstOrNull;
+  if (group == null) return GroupFilter.all;
+  final members = {
+    for (final e in ref.watch(membershipsProvider).entries)
+      if (group.contains(e.value)) e.key,
+  };
+  return GroupFilter._(group, members);
 });
 
 /// The live profiles that are tagged with person [personId].

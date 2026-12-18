@@ -153,6 +153,17 @@ final class UsageEvent {
 
   UsageEvent.personPhotoChanged({required bool removed}) : this._('person_photo_changed', {'has_photo': !removed});
 
+  UsageEvent.groupAdded({required bool suggested}) : this._('group_added', {'suggested': suggested});
+
+  UsageEvent.groupRenamed() : this._('group_renamed');
+
+  UsageEvent.groupRemoved() : this._('group_removed');
+
+  /// [groups]: how many groups the person is in now.
+  UsageEvent.personGroupsChanged({required int groups}) : this._('person_groups_changed', {'groups': groups});
+
+  UsageEvent.groupPicked({required bool all}) : this._('group_filter_picked', {'is_all': all});
+
   UsageEvent.calendarAccess({required bool granted}) : this._('calendar_access_answered', {'granted': granted});
 
   UsageEvent.calendarImported({required int picked}) : this._('calendar_imported', {'picked': picked});

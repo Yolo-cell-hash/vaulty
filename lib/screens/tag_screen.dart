@@ -13,6 +13,7 @@ import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/group_widgets.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
@@ -199,6 +200,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
                   ],
                 ),
               ),
+              if (tag.isPerson) _PersonGroups(person: tag),
               if (tag.isPerson) _QuickAdd(person: tag),
               if (items.isEmpty)
                 EmptyState(
@@ -228,6 +230,42 @@ class _TagScreenState extends ConsumerState<TagScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The groups a person is in, under their name. A tap on any of them, or on
+/// "Add to a group", picks their groups.
+class _PersonGroups extends ConsumerWidget {
+  const _PersonGroups({required this.person});
+
+  final Tag person;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.vc;
+    final groups = ref.watch(personGroupsProvider(person.id));
+    void edit() => showPersonGroupsSheet(context, person);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page, 16, Space.page, 0),
+      child: Semantics(
+        container: true,
+        label: groups.isEmpty ? null : 'Groups: ${groups.map((g) => g.name).join(', ')}',
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (groups.isNotEmpty) VIcon(G.people, size: 17, color: c.inkFaint),
+            for (final g in groups) VChip(label: g.name, onTap: edit),
+            VChip(
+              label: groups.isEmpty ? 'Add to a group' : 'Groups',
+              icon: groups.isEmpty ? G.plus : G.pen,
+              onTap: edit,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -493,6 +531,7 @@ class ManageTagsScreen extends ConsumerWidget {
     final all = ref.watch(tagsProvider).value ?? const <Tag>[];
     final people = all.where((t) => t.isPerson).toList();
     final tags = all.where((t) => !t.isPerson).toList();
+    final groups = ref.watch(groupsProvider);
 
     ListRow row(Tag t) => ListRow(
       title: t.isPerson ? t.name : '#${t.name}',
@@ -526,6 +565,18 @@ class ManageTagsScreen extends ConsumerWidget {
             children: [
               ListRow(title: 'Add a person', glyph: G.plus, onTap: () => showAddPersonSheet(context)),
               ...people.map(row),
+            ],
+          ),
+          const SizedBox(height: 24),
+          ListGroup(
+            header: 'Groups',
+            children: [
+              ListRow(
+                title: groups.isEmpty ? 'Make a group' : 'Edit groups',
+                subtitle: groups.isEmpty ? 'Like Family, Work or Friends' : groups.map((g) => g.name).join(', '),
+                glyph: G.people,
+                onTap: () => showGroupsSheet(context),
+              ),
             ],
           ),
           const SizedBox(height: 24),
