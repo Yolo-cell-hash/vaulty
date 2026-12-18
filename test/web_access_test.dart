@@ -410,10 +410,10 @@ void main() {
     late _World world;
     setUp(() => world = _World());
 
-    Future<ViewerController> pump(WidgetTester tester) async {
+    Future<ViewerController> pump(WidgetTester tester, {Size size = const Size(1280, 1600)}) async {
       final controller = ViewerController(server: world.browser, enabled: true, label: 'Browser on a Mac');
       addTearDown(controller.dispose);
-      tester.view.physicalSize = const Size(1280, 1600);
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ViewerApp(controller: controller));
@@ -433,7 +433,8 @@ void main() {
     testWidgets('shows the QR code and how to scan it', (tester) async {
       await pump(tester);
       expect(find.byType(QrImageView), findsOneWidget);
-      expect(find.text('Go to You → Account → Open on a computer.'), findsOneWidget);
+      expect(find.text('Go to You, then Account, then Open on a computer.'), findsOneWidget);
+      expect(find.text('Your phone should say “Browser on a Mac”.'), findsOneWidget);
       // Links back to the site's own pages, so the policies are a click away.
       for (final label in SiteLinks.links.keys) {
         expect(find.text(label), findsOneWidget);
@@ -490,7 +491,8 @@ void main() {
       expect(find.text('4711'), findsNothing);
       await tester.tap(find.text('Show'));
       await tester.pump();
-      expect(find.text('4711'), findsOneWidget);
+      // In the row and in the details panel.
+      expect(find.text('4711'), findsWidgets);
 
       await tester.enterText(find.byType(TextField), 'pass');
       await tester.pump();
@@ -502,33 +504,35 @@ void main() {
       final controller = await pump(tester);
       await approve(tester, controller);
 
-      await tester.tap(find.text('Add an item'));
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit the details instead'));
       await tester.pumpAndSettle();
       expect(find.text('New item'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Gym locker');
-      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 17');
-      await tester.enterText(find.widgetWithText(TextField, 'People'), 'Mom');
-      await tester.tap(find.text('Save'));
+      await tester.enterText(find.byKey(const ValueKey('title')), 'Gym locker');
+      await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 17');
+      await tester.enterText(find.byKey(const ValueKey('people')), 'Mom');
+      await tester.tap(find.text('Save to vault'));
       await settle(tester);
       await tester.pumpAndSettle();
-      expect(find.text('Gym locker'), findsOneWidget);
+      // Saved, and picked: in the list and in the details panel.
+      expect(find.text('Gym locker'), findsWidgets);
       final added = world.stored.values.single;
       final read = await tester.runAsync(() => world.open(added));
       expect(read!.memory.rawContent, 'Locker 17');
       expect(read.memory.tags.single.name, 'Mom');
 
-      await tester.tap(find.text('Gym locker'));
-      await tester.pump();
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 18');
-      await tester.tap(find.text('Save'));
+      expect(find.text('Edit Gym locker'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+      await tester.tap(find.text('Save changes'));
       await settle(tester);
       await tester.pumpAndSettle();
       expect(world.stored[added.id]!.version, 2);
-      expect(find.text('Locker 18'), findsOneWidget, reason: 'the card stays open with the new notes');
+      expect(find.text('Locker 18'), findsWidgets, reason: 'the details stay open with the new notes');
 
-      await tester.tap(find.text('Delete'));
+      await tester.tap(find.byTooltip('Delete this item'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete').last);
       await settle(tester);
@@ -547,16 +551,109 @@ void main() {
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 20', version: 2));
-      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 18');
-      await tester.tap(find.text('Save'));
+      await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+      await tester.tap(find.text('Save changes'));
       await settle(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Edit item'), findsNothing, reason: 'the out-of-date editor closed');
+      expect(find.text('Edit Gym locker'), findsNothing, reason: 'the out-of-date editor closed');
       expect(world.stored['a']!.version, 2);
       final read = await tester.runAsync(() => world.open(world.stored['a']!));
       expect(read!.memory.rawContent, 'Locker 20');
-      expect(find.text('Locker 20'), findsOneWidget, reason: 'the page shows the phone’s version');
+      expect(find.text('Locker 20'), findsWidgets, reason: 'the page shows the phone’s version');
+    });
+
+    testWidgets('adds an item from one typed line', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start typing and you’ll see how it’s saved.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Home wifi password is sunshine22');
+      await tester.pump();
+      expect(find.text('Start typing and you’ll see how it’s saved.'), findsNothing, reason: 'the preview filled in');
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      final read = await tester.runAsync(() => world.open(world.stored.values.single));
+      expect(read!.memory.rawContent, 'Home wifi password is sunshine22');
+      expect(read.memory.title, isNotEmpty);
+      expect(find.text('Just say it.'), findsNothing, reason: 'the dialog closed');
+      expect(find.text(read.memory.title), findsWidgets, reason: 'the new item is picked');
+    });
+
+    testWidgets('radar groups dated items, and renews and archives them', (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      await tester.runAsync(() async {
+        await world.addItem('g', 'Gym pass', expiry: today.subtract(const Duration(days: 3)));
+        await world.addItem(
+          'c',
+          'Car insurance',
+          expiry: today.add(const Duration(days: 10)),
+          category: MemoryCategory.expiryDoc,
+        );
+        await world.addItem('n', 'Shoe size', details: 'EU 43');
+      });
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      expect(find.text('One thing is overdue, and one is due in the next two weeks.'), findsOneWidget);
+
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text('OVERDUE'), findsOneWidget);
+      expect(find.text('NEXT 2 WEEKS'), findsOneWidget);
+      expect(find.text('Shoe size'), findsNothing, reason: 'only dated items are on the radar');
+
+      // Renew the overdue pass for a year from its old date.
+      await tester.tap(find.text('Renewed').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1 year'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final renewed = await tester.runAsync(() => world.open(world.stored['g']!));
+      final old = today.subtract(const Duration(days: 3));
+      expect(renewed!.memory.expiryDate, DateTime(old.year + 1, old.month, old.day));
+      expect(world.stored['g']!.version, 2);
+
+      await tester.tap(find.byTooltip('Archive Car insurance'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final archived = await tester.runAsync(() => world.open(world.stored['c']!));
+      expect(archived!.memory.isArchived, isTrue);
+      expect(find.text('Car insurance'), findsNothing);
+
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final back = await tester.runAsync(() => world.open(world.stored['c']!));
+      expect(back!.memory.isArchived, isFalse);
+      expect(find.text('Car insurance'), findsOneWidget);
+    });
+
+    testWidgets('fits a phone-sized window', (tester) async {
+      await tester.runAsync(() async {
+        await world.addItem('a', 'Passport', details: 'Number P123');
+        await world.addItem('b', 'Bike lock code', details: '4711', sensitive: true);
+      });
+      final controller = await pump(tester, size: const Size(390, 844));
+      expect(find.byType(QrImageView), findsOneWidget);
+      await approve(tester, controller);
+
+      expect(find.text('Your vault'), findsOneWidget);
+      expect(find.text('Sign out'), findsOneWidget);
+      await tester.tap(find.text('Passport'));
+      await tester.pump();
+      expect(find.text('Edit'), findsOneWidget, reason: 'the details open under the row');
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Passport'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Everything with a date, most urgent first.'), findsOneWidget);
     });
 
     testWidgets('signing out leaves a way to start again', (tester) async {
@@ -565,7 +662,7 @@ void main() {
       await tester.tap(find.text('Sign out'));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
-      expect(find.text('Signed out'), findsOneWidget);
+      expect(find.text('You’re signed out'), findsOneWidget);
       expect(find.text('Show a new code'), findsOneWidget);
       expect(find.text('Passport'), findsNothing);
     });
@@ -675,6 +772,8 @@ class _World implements WebSessionServer, ItemServer {
     bool sensitive = false,
     int version = 1,
     Uint8List? photo,
+    DateTime? expiry,
+    MemoryCategory category = MemoryCategory.staticFact,
   }) async {
     final key = VaultCrypto.newKey();
     final refs = <PhotoRef>[];
@@ -689,6 +788,8 @@ class _World implements WebSessionServer, ItemServer {
       title: title,
       rawContent: details,
       isSensitive: sensitive,
+      expiryDate: expiry,
+      category: category,
       createdAt: DateTime.utc(2026, 1, 1),
       updatedAt: DateTime.utc(2026, 1, 1),
     );

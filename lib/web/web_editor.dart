@@ -1,14 +1,16 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/memory.dart';
 import '../services/photo_sync.dart';
 import '../theme/app_theme.dart';
-import '../widgets/common.dart';
+import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
+import 'vault_view.dart' show webDate;
 import 'viewer_controller.dart';
+import 'web_look.dart';
 
 /// Photo types the website takes, by file extension.
 const webPhotoTypes = {
@@ -31,15 +33,29 @@ Future<List<NewPhoto>> pickWebPhotos() async {
   ];
 }
 
-/// Adds or changes one item from the website, the way the phone's editor
-/// does. Pops true once saved.
+/// Adds or changes one item, in the page, the way the phone's editor does.
+/// Calls [onDone] with true once saved, false when closed without saving.
 class WebEditor extends StatefulWidget {
-  const WebEditor({super.key, required this.controller, required this.memory, this.isNew = false, this.pick});
+  const WebEditor({
+    super.key,
+    required this.controller,
+    required this.memory,
+    required this.onDone,
+    this.isNew = false,
+    this.pick,
+    this.initialPhotos = const [],
+    this.onDelete,
+  });
 
   final ViewerController controller;
   final Memory memory;
   final bool isNew;
   final PhotoPicker? pick;
+
+  /// Photos picked before the editor opened (from "Just say it").
+  final List<NewPhoto> initialPhotos;
+  final ValueChanged<bool> onDone;
+  final VoidCallback? onDelete;
 
   @override
   State<WebEditor> createState() => _WebEditorState();
@@ -71,8 +87,9 @@ class _WebEditorState extends State<WebEditor> {
   late bool _sensitive = widget.memory.isSensitive;
   late final List<_Detail> _details = [for (final m in widget.memory.metadata) _Detail(m.id, m.key, m.value)];
   final _remove = <String>{};
-  final _add = <NewPhoto>[];
+  late final _add = <NewPhoto>[...widget.initialPhotos];
   bool _saving = false;
+  late bool _dirty = widget.isNew && (widget.memory.title.isNotEmpty || widget.initialPhotos.isNotEmpty);
 
   /// The version this edit started from, so a save can't undo a newer one.
   /// Read when the editor opens, not at save time.
@@ -105,6 +122,11 @@ class _WebEditorState extends State<WebEditor> {
     super.dispose();
   }
 
+  void _change(VoidCallback fn) => setState(() {
+    fn();
+    _dirty = true;
+  });
+
   List<Tag> _tagsFrom(String text, TagKind kind) {
     final old = widget.memory.tags.where((t) => t.kind == kind);
     final out = <Tag>[];
@@ -126,7 +148,7 @@ class _WebEditorState extends State<WebEditor> {
       firstDate: DateTime(1900),
       lastDate: DateTime(now.year + 100),
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked != null) _change(() => _date = picked);
   }
 
   Future<void> _pickPhotos() async {
@@ -139,7 +161,8 @@ class _WebEditorState extends State<WebEditor> {
     }
     if (!mounted) return;
     final tooBig = picked.where((p) => p.bytes.length > PhotoSync.maxPhotoBytes).length;
-    setState(() => _add.addAll(picked.where((p) => p.bytes.length <= PhotoSync.maxPhotoBytes)));
+    final fits = picked.where((p) => p.bytes.length <= PhotoSync.maxPhotoBytes).toList();
+    if (fits.isNotEmpty) _change(() => _add.addAll(fits));
     if (tooBig > 0) {
       toaster(context)(
         tooBig == 1
@@ -150,7 +173,22 @@ class _WebEditorState extends State<WebEditor> {
     }
   }
 
+  Future<void> _cancel() async {
+    if (_dirty) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Discard your changes?',
+        message: 'What you changed here won’t be saved.',
+        confirm: 'Discard',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    widget.onDone(false);
+  }
+
   Future<void> _save() async {
+    if (_saving) return;
     final title = _title.text.trim();
     if (title.isEmpty) {
       toaster(context)('Give it a title first.', icon: G.close);
@@ -174,189 +212,415 @@ class _WebEditorState extends State<WebEditor> {
     setState(() => _saving = true);
     try {
       await widget.controller.save(memory, add: _add, remove: _remove, baseVersion: _baseVersion);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) widget.onDone(true);
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       toaster(context)(e.message, icon: G.close);
       // Out of date or ended: close, so the page shows what's there now.
-      if (e.changedElsewhere || widget.controller.state is! ViewerOpen) Navigator.of(context).pop(false);
+      if (e.changedElsewhere || widget.controller.state is! ViewerOpen) widget.onDone(false);
     }
+  }
+
+  // ---------------------------------------------------------------- view --
+
+  Widget _field(String key, TextEditingController c, {String? hint, int lines = 1, TextStyle? style}) => TextField(
+    key: ValueKey(key),
+    controller: c,
+    minLines: lines,
+    maxLines: lines == 1 ? 1 : 12,
+    onChanged: (_) => setState(() => _dirty = true),
+    style: style ?? webText(context, 15.5),
+    decoration: webField(context, hint: hint),
+  );
+
+  Widget _header(BuildContext context, bool narrow) {
+    final c = context.vc;
+    final title = widget.isNew
+        ? 'New item'
+        : 'Edit ${_title.text.trim().isEmpty ? widget.memory.title : _title.text.trim()}';
+    final buttons = Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        WebButton(
+          label: 'Cancel',
+          kind: WebButtonKind.glass,
+          flat: true,
+          height: 48,
+          onPressed: _saving ? null : _cancel,
+        ),
+        WebButton(
+          label: widget.isNew ? 'Save to vault' : 'Save changes',
+          icon: G.check,
+          height: 48,
+          busy: _saving,
+          onPressed: _saving ? null : _save,
+        ),
+      ],
+    );
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: webHeading(context, narrow ? 28 : 36)),
+        const SizedBox(height: 4),
+        Text(
+          _dirty ? 'Changes not saved yet' : (widget.isNew ? 'Fill in what you know.' : 'Nothing changed yet'),
+          style: webText(context, 14.5, weight: FontWeight.w500, color: _dirty ? c.warn : c.inkSoft),
+        ),
+      ],
+    );
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading,
+          const SizedBox(height: 14),
+          Align(alignment: Alignment.centerLeft, child: buttons),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: heading),
+        const SizedBox(width: 16),
+        buttons,
+      ],
+    );
+  }
+
+  Widget _left(BuildContext context) {
+    final c = context.vc, w = context.web;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Title'),
+        _field(
+          'title',
+          _title,
+          hint: 'Passport',
+          style: webText(context, 19, weight: FontWeight.w600),
+        ),
+        const SizedBox(height: 18),
+        const FieldLabel('Kind'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final k in MemoryCategory.values)
+              Semantics(
+                button: true,
+                selected: _category == k,
+                child: Material(
+                  color: _category == k ? c.ink : w.field,
+                  shape: StadiumBorder(side: BorderSide(color: _category == k ? c.ink : w.fieldLine)),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: () => _change(() => _category = k),
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          VIcon(k.glyph, size: 17, color: _category == k ? c.onInk : k.color(c)),
+                          const SizedBox(width: 8),
+                          Text(
+                            k.label,
+                            style: webText(
+                              context,
+                              14.5,
+                              weight: FontWeight.w600,
+                              color: _category == k ? c.onInk : c.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, box) {
+            final date = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FieldLabel('Date'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Material(
+                        color: w.field,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: w.fieldLine),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: _pickDate,
+                          child: Container(
+                            height: 50,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Row(
+                              children: [
+                                VIcon(G.calendar, size: 18, color: c.inkSoft),
+                                const SizedBox(width: 10),
+                                Text(
+                                  _date == null ? 'Add a date' : webDate(_date!),
+                                  style: webText(context, 15.5, color: _date == null ? c.inkFaint : c.ink),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_date != null) ...[
+                      const SizedBox(width: 6),
+                      WebIconButton(G.close, label: 'Remove the date', onTap: () => _change(() => _date = null)),
+                    ],
+                  ],
+                ),
+              ],
+            );
+            final repeats = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FieldLabel('Repeats'),
+                DropdownButtonFormField<Recurrence>(
+                  initialValue: _recurrence,
+                  decoration: webField(context, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13)),
+                  style: webText(context, 15.5),
+                  borderRadius: BorderRadius.circular(16),
+                  items: [for (final r in Recurrence.values) DropdownMenuItem(value: r, child: Text(r.label))],
+                  onChanged: _date == null ? null : (r) => _change(() => _recurrence = r ?? _recurrence),
+                ),
+              ],
+            );
+            if (box.maxWidth < 460) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [date, const SizedBox(height: 18), repeats],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: date),
+                const SizedBox(width: 12),
+                Expanded(flex: 2, child: repeats),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 22),
+        const FieldLabel('Details'),
+        for (final d in _details)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: d.key,
+                    onChanged: (_) => setState(() => _dirty = true),
+                    style: webText(context, 15, weight: FontWeight.w600),
+                    decoration: webField(context, hint: 'Label'),
+                    // Same line height for both fonts, so the two boxes line up.
+                    strutStyle: const StrutStyle(fontSize: 15, height: 1.3, forceStrutHeight: true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: d.value,
+                    onChanged: (_) => setState(() => _dirty = true),
+                    style: context.type.mono(15, c.ink),
+                    decoration: webField(context, hint: 'Value'),
+                    // Same line height for both fonts, so the two boxes line up.
+                    strutStyle: const StrutStyle(fontSize: 15, height: 1.3, forceStrutHeight: true),
+                  ),
+                ),
+                WebIconButton(
+                  G.trash,
+                  label: 'Remove ${d.key.text.trim().isEmpty ? 'this detail' : d.key.text.trim()}',
+                  onTap: () => _change(() => _details.remove(d)),
+                ),
+              ],
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: WebButton(
+            label: 'Add a detail',
+            icon: G.plus,
+            kind: WebButtonKind.glass,
+            flat: true,
+            height: 42,
+            onPressed: () => _change(() => _details.add(_Detail(_uuid.v4(), '', ''))),
+          ),
+        ),
+        const SizedBox(height: 22),
+        const FieldLabel('Notes'),
+        _field('notes', _notes, hint: 'Anything else worth keeping', lines: 4),
+      ],
+    );
+  }
+
+  Widget _right(BuildContext context) {
+    final c = context.vc, w = context.web;
+    final existing = _existing;
+    final thumbs = [
+      for (final p in existing)
+        _Thumb(
+          image: FutureBuilder(
+            future: widget.controller.photo(widget.memory.id, p.id),
+            builder: (context, snap) =>
+                snap.data == null ? const Center(child: Spinner()) : Image.memory(snap.data!, fit: BoxFit.cover),
+          ),
+          onRemove: () => _change(() => _remove.add(p.id)),
+        ),
+      for (final p in _add)
+        _Thumb(
+          image: Image.memory(p.bytes, fit: BoxFit.cover),
+          onRemove: () => _change(() => _add.remove(p)),
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Photos'),
+        if (thumbs.isNotEmpty) ...[
+          LayoutBuilder(
+            builder: (context, box) {
+              final cell = (box.maxWidth - 10) / 2;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [for (final t in thumbs) SizedBox(width: cell, height: 110, child: t)],
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
+        DashedBox(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: _saving ? null : _pickPhotos,
+              child: SizedBox(
+                height: 64,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    VIcon(G.upload, size: 19, color: c.brand),
+                    const SizedBox(width: 9),
+                    Text(
+                      'Choose photos',
+                      style: webText(context, 15, weight: FontWeight.w600, color: c.brand),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text('JPG, PNG, WebP or GIF, up to 10 MB each.', style: webText(context, 13, color: c.inkSoft)),
+        const SizedBox(height: 22),
+        const FieldLabel('People'),
+        _field('people', _people, hint: 'Mom, Joe'),
+        const SizedBox(height: 18),
+        const FieldLabel('Tags'),
+        _field('tags', _tags, hint: 'car, home'),
+        const SizedBox(height: 18),
+        Container(
+          decoration: BoxDecoration(
+            color: w.field,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: w.fieldLine),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+          child: Row(
+            children: [
+              VIcon(G.lock, size: 19, color: c.brand),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Secret', style: webText(context, 15.5, weight: FontWeight.w600)),
+                    Text('Hidden until you choose Show', style: webText(context, 13, color: c.inkSoft)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _sensitive,
+                activeThumbColor: Colors.white,
+                activeTrackColor: c.brand,
+                onChanged: (v) => _change(() => _sensitive = v),
+              ),
+            ],
+          ),
+        ),
+        if (widget.onDelete != null) ...[
+          const SizedBox(height: 22),
+          WebButton(
+            label: 'Delete this item',
+            icon: G.trash,
+            kind: WebButtonKind.danger,
+            height: 46,
+            onPressed: _saving ? null : widget.onDelete,
+          ),
+        ],
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final existing = _existing;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(Space.page, 24, Space.page, 40),
-              children: [
-                Row(
-                  children: [
-                    VIconButton(
-                      G.close,
-                      label: 'Close',
-                      onTap: _saving ? null : () => Navigator.of(context).pop(false),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(widget.isNew ? 'New item' : 'Edit item', style: context.type.headline)),
-                    VButton(label: 'Save', expand: false, height: 44, busy: _saving, onPressed: _saving ? null : _save),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _title,
-                  autofocus: widget.isNew,
-                  decoration: const InputDecoration(labelText: 'Title'),
-                  textInputAction: TextInputAction.next,
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<MemoryCategory>(
-                  initialValue: _category,
-                  decoration: const InputDecoration(labelText: 'Kind'),
-                  items: [for (final c in MemoryCategory.values) DropdownMenuItem(value: c, child: Text(c.label))],
-                  onChanged: (c) => setState(() => _category = c ?? _category),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: VButton(
-                        label: _date == null ? 'Add a date' : DateFormat.yMMMd().format(_date!),
-                        icon: G.calendar,
-                        kind: ButtonStyleKind.outline,
-                        height: 48,
-                        onPressed: _pickDate,
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
+        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): _save,
+        const SingleActivator(LogicalKeyboardKey.escape): _cancel,
+      },
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final narrow = box.maxWidth < 760;
+          final body = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(context, narrow),
+              const SizedBox(height: 22),
+              Container(
+                decoration: webGlass(context, radius: 28),
+                padding: EdgeInsets.all(narrow ? 18 : 26),
+                child: narrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [_left(context), const SizedBox(height: 26), _right(context)],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 3, child: _left(context)),
+                          const SizedBox(width: 28),
+                          Expanded(flex: 2, child: _right(context)),
+                        ],
                       ),
-                    ),
-                    if (_date != null) ...[
-                      const SizedBox(width: 8),
-                      VIconButton(G.close, label: 'Remove the date', onTap: () => setState(() => _date = null)),
-                    ],
-                  ],
-                ),
-                if (_date != null) ...[
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<Recurrence>(
-                    initialValue: _recurrence,
-                    decoration: const InputDecoration(labelText: 'Repeats'),
-                    items: [for (final r in Recurrence.values) DropdownMenuItem(value: r, child: Text(r.label))],
-                    onChanged: (r) => setState(() => _recurrence = r ?? _recurrence),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _notes,
-                  minLines: 3,
-                  maxLines: 10,
-                  decoration: const InputDecoration(labelText: 'Notes'),
-                ),
-                const SizedBox(height: 20),
-                Text('Details', style: context.type.eyebrow),
-                const SizedBox(height: 8),
-                for (final d in _details)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: d.key,
-                            decoration: const InputDecoration(hintText: 'Label'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: d.value,
-                            decoration: const InputDecoration(hintText: 'Value'),
-                          ),
-                        ),
-                        VIconButton(
-                          G.trash,
-                          label: 'Remove this detail',
-                          onTap: () => setState(() => _details.remove(d)),
-                        ),
-                      ],
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: VButton(
-                    label: 'Add a detail',
-                    icon: G.plus,
-                    kind: ButtonStyleKind.outline,
-                    expand: false,
-                    height: 40,
-                    onPressed: () => setState(() => _details.add(_Detail(_uuid.v4(), '', ''))),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _people,
-                  decoration: const InputDecoration(labelText: 'People', hintText: 'Mom, Joe'),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _tags,
-                  decoration: const InputDecoration(labelText: 'Tags', hintText: 'car, home'),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Sensitive', style: context.type.body),
-                  subtitle: Text('Hidden until you choose Show', style: context.type.caption),
-                  value: _sensitive,
-                  onChanged: (v) => setState(() => _sensitive = v),
-                ),
-                const SizedBox(height: 12),
-                Text('Photos', style: context.type.eyebrow),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final p in existing)
-                      _Thumb(
-                        image: FutureBuilder(
-                          future: widget.controller.photo(widget.memory.id, p.id),
-                          builder: (context, snap) => snap.data == null
-                              ? const Center(child: Spinner())
-                              : Image.memory(snap.data!, fit: BoxFit.cover),
-                        ),
-                        onRemove: () => setState(() => _remove.add(p.id)),
-                      ),
-                    for (final p in _add)
-                      _Thumb(
-                        image: Image.memory(p.bytes, fit: BoxFit.cover),
-                        onRemove: () => setState(() => _add.remove(p)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: VButton(
-                    label: 'Add photos',
-                    icon: G.image,
-                    kind: ButtonStyleKind.outline,
-                    expand: false,
-                    height: 40,
-                    onPressed: _saving ? null : _pickPhotos,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text('JPG, PNG, WebP or GIF, up to 10 MB each.', style: context.type.caption),
-              ],
-            ),
-          ),
-        ),
+              ),
+            ],
+          );
+          if (!box.hasBoundedHeight) return body;
+          return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
+        },
       ),
     );
   }
@@ -369,19 +633,15 @@ class _Thumb extends StatelessWidget {
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 96,
-    height: 96,
-    child: Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipRRect(borderRadius: BorderRadius.circular(Radii.m), child: image),
-        Positioned(
-          top: 2,
-          right: 2,
-          child: VIconButton(G.close, label: 'Remove this photo', onTap: onRemove),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ClipRRect(borderRadius: BorderRadius.circular(16), child: image),
+      Positioned(
+        top: 6,
+        right: 6,
+        child: WebIconButton(G.close, label: 'Remove this photo', glass: true, size: 34, iconSize: 15, onTap: onRemove),
+      ),
+    ],
   );
 }

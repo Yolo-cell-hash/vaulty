@@ -1,17 +1,19 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../models/memory.dart';
 import '../theme/app_theme.dart';
-import '../widgets/common.dart';
+import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
+import '../widgets/mascot.dart';
+import 'vault_view.dart';
 import 'viewer_controller.dart';
-import 'web_editor.dart';
+import 'web_look.dart';
+
+export 'vault_view.dart' show VaultView;
 
 /// The website: a QR code, then the vault, used like on another phone.
 class ViewerApp extends StatelessWidget {
@@ -21,11 +23,13 @@ class ViewerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    ThemeData theme(Brightness b) => AppTheme.build(b).copyWith(scaffoldBackgroundColor: Colors.transparent);
     return MaterialApp(
       title: 'Vaulty',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.build(Brightness.light),
-      darkTheme: AppTheme.build(Brightness.dark),
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      builder: (context, child) => WebBackdrop(child: child!),
       home: ViewerHome(controller: controller),
     );
   }
@@ -41,480 +45,426 @@ class ViewerHome extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => Scaffold(
-        body: SafeArea(
-          child: switch (controller.state) {
-            ViewerStarting() || ViewerOpening() => const Center(child: Spinner()),
-            ViewerUnavailable(:final message) => _Message(title: message, body: null),
-            ViewerShowingCode(:final code) => _CodeView(data: code.encode()),
-            ViewerOpen() && final open => VaultView(state: open, controller: controller),
-            ViewerEnded(:final reason) => _Message(
-              title: switch (reason) {
-                EndReason.expired => 'Your session ended',
-                EndReason.removed => 'Your phone signed this computer out',
-                EndReason.signedOut => 'Signed out',
-                EndReason.failed => 'That didn’t work',
-              },
-              body: switch (reason) {
-                EndReason.failed => 'Couldn’t open your vault here. Check your connection and scan a new code.',
-                _ => 'Nothing from your vault is kept on this computer.',
-              },
-              action: 'Show a new code',
-              onAction: controller.start,
+        body: switch (controller.state) {
+          ViewerStarting() => const OpenPage(code: null),
+          ViewerOpening() => const OpenPage(code: null, opening: true),
+          ViewerShowingCode(:final code) => OpenPage(code: code.encode(), label: code.label),
+          ViewerUnavailable(:final message) => EndedPage(
+            title: message,
+            body: 'You can still use Vaulty on your phone. Everything you keep is there.',
+          ),
+          ViewerOpen() && final open => VaultView(state: open, controller: controller),
+          ViewerEnded(:final reason) => EndedPage(
+            title: switch (reason) {
+              EndReason.expired => 'Your session ended',
+              EndReason.removed => 'Your phone signed this computer out',
+              EndReason.signedOut => 'You’re signed out',
+              EndReason.failed => 'That didn’t work',
+            },
+            body: switch (reason) {
+              EndReason.failed => 'Couldn’t open your vault here. Check your connection and scan a new code.',
+              _ =>
+                'Nothing from your vault is kept on this computer. Everything you saved is in your vault, on your phone.',
+            },
+            onNewCode: controller.start,
+          ),
+        },
+      ),
+    );
+  }
+}
+
+/// A page outside the vault: the wordmark on top, links at the bottom, and
+/// [child] in between, kept to the design's 1240px column.
+class _Frame extends StatelessWidget {
+  const _Frame({required this.child, this.headerEnd, this.footerStart});
+
+  final Widget child;
+  final Widget? headerEnd;
+  final Widget? footerStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    final side = narrow ? 20.0 : 32.0;
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: Padding(
+              // The design's 1240px column, centred.
+              padding: EdgeInsets.fromLTRB(
+                math.max(side, (box.maxWidth - 1240) / 2 + side),
+                narrow ? 20 : 28,
+                math.max(side, (box.maxWidth - 1240) / 2 + side),
+                20,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Wordmark(size: 30, onTap: () => SiteLinks.open('/')),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: headerEnd == null
+                            ? const SizedBox()
+                            : Align(
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(fit: BoxFit.scaleDown, child: headerEnd),
+                              ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: narrow ? 28 : 32),
+                    child: Center(child: child),
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: context.web.line)),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 32,
+                        runSpacing: 8,
+                        children: [?footerStart, const SiteLinks()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          },
+          ),
         ),
       ),
     );
   }
 }
 
-/// Keeps the site to a readable column on wide screens.
-class _Column extends StatelessWidget {
-  const _Column({required this.child, this.maxWidth = 720});
+/// "Open your vault with your phone": the steps and the QR code. With no
+/// [code] yet it shows a spinner in the card, and "Approved" once [opening].
+class OpenPage extends StatefulWidget {
+  const OpenPage({super.key, required this.code, this.label, this.opening = false});
 
-  final Widget child;
-  final double maxWidth;
+  final String? code;
+
+  /// What the phone will call this browser.
+  final String? label;
+  final bool opening;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: child,
-    ),
-  );
+  State<OpenPage> createState() => _OpenPageState();
 }
 
-class _CodeView extends StatelessWidget {
-  const _CodeView({required this.data});
+class _OpenPageState extends State<OpenPage> {
+  DateTime _shownAt = DateTime.now();
+  Timer? _tick;
 
-  final String data;
+  @override
+  void initState() {
+    super.initState();
+    _startTick();
+  }
+
+  @override
+  void didUpdateWidget(OpenPage old) {
+    super.didUpdateWidget(old);
+    if (old.code != widget.code) {
+      _shownAt = DateTime.now();
+      _startTick();
+    }
+  }
+
+  void _startTick() {
+    _tick?.cancel();
+    if (widget.code == null) return;
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  String get _left {
+    final left = ViewerController.codeRefresh - DateTime.now().difference(_shownAt);
+    final s = left.isNegative ? 0 : left.inSeconds;
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    return _Column(
-      maxWidth: 520,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(Space.page, 48, Space.page, 40),
-        children: [
-          Text('Vaulty', style: context.type.eyebrow),
-          const SizedBox(height: 10),
-          Text('Use your vault on this computer', style: context.type.display),
-          const SizedBox(height: 12),
-          Text(
-            'For up to an hour, like another phone: view, add, change and delete. Your vault is opened in this '
-            'browser, and nothing is saved on this computer.',
-            style: context.type.bodySoft,
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final steps = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        accentTitle(
+          context,
+          'Open your vault with your phone',
+          webHeading(context, wide ? 60 : 40).copyWith(height: 1.03, letterSpacing: wide ? -2.4 : -1.6),
+        ),
+        const SizedBox(height: 18),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Text(
+            'No password to type here. Scan the code, approve it, and use your vault on this computer for up to an '
+            'hour.',
+            style: webText(context, 18, height: 1.5, color: c.inkSoft),
           ),
-          const SizedBox(height: 28),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                // A QR code reads best dark on light, in either theme.
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(Radii.l),
-                border: Border.all(color: c.line),
-              ),
-              child: Semantics(
-                label: 'QR code to scan with Vaulty on your phone',
-                child: QrImageView(
-                  data: data,
-                  size: 240,
-                  padding: EdgeInsets.zero,
-                  backgroundColor: Colors.white,
-                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF111111)),
-                  dataModuleStyle: const QrDataModuleStyle(
-                    dataModuleShape: QrDataModuleShape.square,
-                    color: Color(0xFF111111),
-                  ),
-                ),
-              ),
+        ),
+        const SizedBox(height: 36),
+        const _Step(
+          n: 1,
+          title: 'Open Vaulty on your phone',
+          body: 'Go to You, then Account, then Open on a computer.',
+        ),
+        const SizedBox(height: 20),
+        const _Step(n: 2, title: 'Scan this code', body: 'Only scan a code on a site you opened yourself.'),
+        const SizedBox(height: 20),
+        _Step(
+          n: 3,
+          title: 'Check the name, then approve',
+          body: 'Your phone should say “${widget.label ?? 'A browser'}”.',
+        ),
+      ],
+    );
+    final card = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 432),
+      child: Container(
+        padding: const EdgeInsets.all(28),
+        decoration: webHero(context, radius: 36),
+        child: _codeCard(context),
+      ),
+    );
+    return _Frame(
+      headerEnd: TextButton(
+        onPressed: () => SiteLinks.open('/'),
+        style: TextButton.styleFrom(
+          foregroundColor: c.brand,
+          minimumSize: const Size(44, 44),
+          textStyle: webText(context, 15, weight: FontWeight.w600),
+        ),
+        child: const Text('New to Vaulty?'),
+      ),
+      footerStart: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          VIcon(G.lock, size: 20, color: c.inkSoft),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'Decrypted in this tab only. Closing it forgets everything.',
+              style: webText(context, 14, color: c.inkSoft),
             ),
           ),
-          const SizedBox(height: 28),
-          const _Step(n: 1, text: 'Open Vaulty on your phone.'),
-          const _Step(n: 2, text: 'Go to You → Account → Open on a computer.'),
-          const _Step(n: 3, text: 'Scan this code, and approve.'),
-          const SizedBox(height: 16),
-          Text(
-            'The code changes every few minutes. Only scan a code on a site you opened yourself.',
-            style: context.type.caption,
-          ),
-          const SizedBox(height: 20),
-          const SiteLinks(),
         ],
       ),
+      child: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: steps),
+                const SizedBox(width: 88),
+                card,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                steps,
+                const SizedBox(height: 40),
+                Center(child: card),
+              ],
+            ),
+    );
+  }
+
+  Widget _codeCard(BuildContext context) {
+    if (widget.opening) {
+      return AspectRatio(
+        aspectRatio: 1,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .08),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 84,
+                height: 84,
+                decoration: const BoxDecoration(color: kAcid, shape: BoxShape.circle),
+                child: const Center(child: VIcon(G.check, size: 42, color: kAcidInk, stroke: 2.2)),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                'Approved',
+                style: webText(context, 24, weight: FontWeight.w700, tracking: -.02, color: kOnHero),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Opening your vault in this browser…',
+                style: webText(context, 15, color: kOnHeroSoft),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final code = widget.code;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          // A QR code reads best dark on light, in either theme.
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: code == null
+                ? const Center(child: Spinner(size: 28, color: Color(0xFF151419)))
+                : Semantics(
+                    label: 'QR code to scan with Vaulty on your phone',
+                    child: QrImageView(
+                      data: code,
+                      padding: EdgeInsets.zero,
+                      backgroundColor: Colors.white,
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF151419)),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Color(0xFF151419),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            const VIcon(G.phone, size: 26, color: kOnHero),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    code == null ? 'Getting a code' : 'New code in $_left',
+                    style: webText(context, 16, weight: FontWeight.w600, color: kOnHero),
+                  ),
+                  Text('Waiting for your phone', style: webText(context, 14.5, color: kOnHeroSoft)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
 
 class _Step extends StatelessWidget {
-  const _Step({required this.n, required this.text});
+  const _Step({required this.n, required this.title, required this.body});
 
   final int n;
-  final String text;
+  final String title;
+  final String body;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
+  Widget build(BuildContext context) {
+    final c = context.vc;
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 26, child: Text('$n.', style: context.type.mono(15))),
-        Expanded(child: Text(text, style: context.type.body)),
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: webLens(context),
+          child: Text('$n', style: webNumber(context, 18, color: c.brand).copyWith(letterSpacing: 0)),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: webText(context, 17, weight: FontWeight.w600, tracking: -.01)),
+                Text(body, style: webText(context, 15, height: 1.5, color: c.inkSoft)),
+              ],
+            ),
+          ),
+        ),
       ],
-    ),
-  );
+    );
+  }
 }
 
-class _Message extends StatelessWidget {
-  const _Message({required this.title, required this.body, this.action, this.onAction});
+/// After a session, or when the site can't open a vault: Vo, a title, and
+/// a way to start again.
+class EndedPage extends StatelessWidget {
+  const EndedPage({super.key, required this.title, required this.body, this.onNewCode});
 
   final String title;
-  final String? body;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) => _Column(
-    maxWidth: 520,
-    child: Padding(
-      padding: const EdgeInsets.all(Space.page),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: context.type.headline),
-          if (body != null) ...[const SizedBox(height: 10), Text(body!, style: context.type.bodySoft)],
-          if (action != null) ...[
-            const SizedBox(height: 24),
-            VButton(label: action!, expand: false, onPressed: onAction),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
-/// The vault: search, a list, an item's details on tap, and adding, changing
-/// and deleting items as on a phone.
-class VaultView extends StatefulWidget {
-  const VaultView({super.key, required this.state, required this.controller, this.pick});
-
-  final ViewerOpen state;
-  final ViewerController controller;
-
-  /// Picks photos for the editor. Swapped out in tests.
-  final PhotoPicker? pick;
-
-  @override
-  State<VaultView> createState() => _VaultViewState();
-}
-
-class _VaultViewState extends State<VaultView> {
-  String _query = '';
-  bool _refreshing = false;
-  late Timer _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    // The countdown in the header.
-    _tick = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _tick.cancel();
-    super.dispose();
-  }
-
-  List<Memory> get _shown {
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return widget.state.items;
-    return [
-      for (final m in widget.state.items)
-        if (m.title.toLowerCase().contains(q) ||
-            (!m.isSensitive && m.rawContent.toLowerCase().contains(q)) ||
-            m.tags.any((t) => t.name.toLowerCase().contains(q)))
-          m,
-    ];
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _refreshing = true);
-    try {
-      await widget.controller.refresh();
-    } finally {
-      if (mounted) setState(() => _refreshing = false);
-    }
-  }
-
-  Future<void> _edit(Memory memory, {bool isNew = false}) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => WebEditor(controller: widget.controller, memory: memory, isNew: isNew, pick: widget.pick),
-      ),
-    );
-    if (saved == true && mounted) toaster(context)(isNew ? 'Added to your vault' : 'Saved');
-  }
-
-  Future<void> _delete(Memory memory) async {
-    final ok = await confirmDialog(
-      context,
-      title: 'Delete “${memory.title}”?',
-      message: 'It goes from your vault on every device, and its photos with it.',
-      confirm: 'Delete',
-      destructive: true,
-    );
-    if (!ok || !mounted) return;
-    try {
-      await widget.controller.delete(memory.id);
-      if (mounted) toaster(context)('Deleted');
-    } on ViewerActionFailed catch (e) {
-      if (mounted) toaster(context)(e.message, icon: G.close);
-    }
-  }
+  final String body;
+  final VoidCallback? onNewCode;
 
   @override
   Widget build(BuildContext context) {
-    final minutes = (widget.state.expires.difference(DateTime.now()).inSeconds / 60).ceil().clamp(0, 999);
-    final items = _shown;
-    return _Column(
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 32, Space.page, 0),
-            sliver: SliverList.list(
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text('Your vault', style: context.type.display)),
-                    VIconButton(G.repeat, label: 'Refresh', onTap: _refreshing ? null : _refresh),
-                    const SizedBox(width: 8),
-                    VButton(
-                      label: 'Sign out',
-                      kind: ButtonStyleKind.outline,
-                      expand: false,
-                      height: 44,
-                      onPressed: widget.controller.signOut,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text('Ends in $minutes min, or when you sign out here or on your phone.', style: context.type.bodySoft),
-                if (widget.state.unreadable > 0) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '${widget.state.unreadable} ${widget.state.unreadable == 1 ? 'item couldn’t' : 'items couldn’t'} '
-                    'be opened here. Update Vaulty on your phone, then scan a new code.',
-                    style: context.type.caption,
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: VButton(
-                    label: 'Add an item',
-                    icon: G.plus,
-                    expand: false,
-                    height: 44,
-                    onPressed: () => _edit(widget.controller.blank(), isNew: true),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  decoration: const InputDecoration(hintText: 'Search your vault', prefixIcon: Icon(Icons.search)),
-                  onChanged: (v) => setState(() => _query = v),
-                ),
-                const SizedBox(height: 16),
-                if (items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 24),
-                    child: Text(
-                      widget.state.items.isEmpty ? 'Your vault is empty.' : 'Nothing matches.',
-                      style: context.type.bodySoft,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 40),
-            sliver: SliverList.separated(
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, i) => _ItemCard(
-                key: ValueKey(items[i].id),
-                memory: items[i],
-                photos: widget.state.photos[items[i].id] ?? const [],
-                conflictCopy: widget.controller.isConflictCopy(items[i].id),
-                loadPhoto: (p) => widget.controller.photo(items[i].id, p),
-                onEdit: () => _edit(items[i]),
-                onDelete: () => _delete(items[i]),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ItemCard extends StatefulWidget {
-  const _ItemCard({
-    super.key,
-    required this.memory,
-    required this.photos,
-    required this.conflictCopy,
-    required this.loadPhoto,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final Memory memory;
-  final List<WebPhoto> photos;
-  final bool conflictCopy;
-  final Future<Uint8List?> Function(String photoId) loadPhoto;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  State<_ItemCard> createState() => _ItemCardState();
-}
-
-class _ItemCardState extends State<_ItemCard> {
-  bool _open = false;
-  bool _revealed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = widget.memory;
-    final hide = m.isSensitive && !_revealed;
-    final when = m.nextDate;
-    return VCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: InkWell(
-        onTap: () => setState(() => _open = !_open),
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    return _Frame(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(child: Text(m.title, style: context.type.item)),
-                if (widget.conflictCopy) ...[Text('Copy', style: context.type.caption), const SizedBox(width: 8)],
-                if (m.hasExpiry) Text(m.countdownText, style: context.type.caption),
-              ],
+            const Mascot(size: 148, mood: MascotMood.wink, animate: false),
+            const SizedBox(height: 22),
+            accentTitle(
+              context,
+              title,
+              webHeading(context, wide ? 60 : 40).copyWith(letterSpacing: wide ? -2.4 : -1.6),
+              align: TextAlign.center,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 16),
             Text(
-              [
-                m.category.label,
-                if (when != null) DateFormat.yMMMd().format(when),
-                for (final t in m.tags) t.label,
-              ].join(' · '),
-              style: context.type.caption,
+              body,
+              textAlign: TextAlign.center,
+              style: webText(context, 18, height: 1.5, color: context.vc.inkSoft),
             ),
-            if (_open) ...[
-              const SizedBox(height: 12),
-              if (hide)
-                VButton(
-                  label: 'Show',
-                  icon: G.eye,
-                  kind: ButtonStyleKind.outline,
-                  expand: false,
-                  height: 40,
-                  onPressed: () => setState(() => _revealed = true),
-                )
-              else ...[
-                if (m.rawContent.isNotEmpty) SelectableText(m.rawContent, style: context.type.body),
-                for (final meta in m.metadata)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(width: 140, child: Text(meta.key, style: context.type.caption)),
-                        Expanded(child: SelectableText(meta.value, style: context.type.mono(14))),
-                      ],
-                    ),
-                  ),
-                if (widget.photos.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [for (final p in widget.photos) _Photo(load: () => widget.loadPhoto(p.id))],
-                    ),
-                  ),
+            const SizedBox(height: 32),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                if (onNewCode != null)
+                  WebButton(label: 'Show a new code', icon: G.scan, height: 56, fontSize: 16, onPressed: onNewCode),
+                WebButton(
+                  label: 'Go to the home page',
+                  kind: WebButtonKind.glass,
+                  height: 56,
+                  fontSize: 16,
+                  onPressed: () => SiteLinks.open('/'),
+                ),
               ],
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  VButton(
-                    label: 'Edit',
-                    icon: G.pen,
-                    kind: ButtonStyleKind.outline,
-                    expand: false,
-                    height: 40,
-                    onPressed: widget.onEdit,
-                  ),
-                  const SizedBox(width: 8),
-                  VButton(
-                    label: 'Delete',
-                    icon: G.trash,
-                    kind: ButtonStyleKind.outline,
-                    expand: false,
-                    height: 40,
-                    onPressed: widget.onDelete,
-                  ),
-                ],
-              ),
-            ],
+            ),
           ],
         ),
       ),
     );
   }
-}
-
-/// One of an item's photos, fetched and opened in the browser.
-class _Photo extends StatefulWidget {
-  const _Photo({required this.load});
-
-  final Future<Uint8List?> Function() load;
-
-  @override
-  State<_Photo> createState() => _PhotoState();
-}
-
-class _PhotoState extends State<_Photo> {
-  late final Future<Uint8List?> _bytes = widget.load();
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 160,
-    height: 160,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(Radii.m),
-      child: FutureBuilder(
-        future: _bytes,
-        builder: (context, snap) => switch (snap) {
-          AsyncSnapshot(connectionState: ConnectionState.done, data: final bytes?) => Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            semanticLabel: 'Photo',
-          ),
-          AsyncSnapshot(connectionState: ConnectionState.done) => Center(
-            child: Text('Couldn’t load this photo', style: context.type.caption, textAlign: TextAlign.center),
-          ),
-          _ => const Center(child: Spinner()),
-        },
-      ),
-    ),
-  );
 }
 
 /// Links back to the website's own pages (tool/build_site.dart), in this tab.
@@ -522,7 +472,7 @@ class SiteLinks extends StatelessWidget {
   const SiteLinks({super.key});
 
   static const links = {
-    'Home': '/',
+    'About': '/about/',
     'Privacy': '/privacy/',
     'Terms': '/terms/',
     'Delete your data': '/delete-account/',
@@ -534,28 +484,31 @@ class SiteLinks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = context.type.caption.copyWith(color: context.vc.brand, decoration: TextDecoration.underline);
-    return Wrap(
-      spacing: 6,
-      runSpacing: 2,
-      children: [
-        // TextButtons, so each link takes keyboard focus and opens with Enter.
-        for (final MapEntry(key: label, value: path) in links.entries)
-          Semantics(
-            link: true,
-            child: TextButton(
-              onPressed: () => open(path),
-              style: TextButton.styleFrom(
-                foregroundColor: context.vc.brand,
-                textStyle: style,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final c = context.vc;
+    return Semantics(
+      container: true,
+      label: 'Site',
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 0,
+        children: [
+          // TextButtons, so each link takes keyboard focus and opens with Enter.
+          for (final MapEntry(key: label, value: path) in links.entries)
+            Semantics(
+              link: true,
+              child: TextButton(
+                onPressed: () => open(path),
+                style: TextButton.styleFrom(
+                  foregroundColor: c.inkSoft,
+                  textStyle: webText(context, 14, weight: FontWeight.w600),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(44, 44),
+                ),
+                child: Text(label),
               ),
-              child: Text(label),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
