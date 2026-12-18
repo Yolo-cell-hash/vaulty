@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/memory.dart';
+import '../services/item_server.dart';
 import '../services/item_sync.dart';
+import '../services/photo_sync.dart';
 import '../services/vault_keys.dart';
 import '../services/web_access.dart';
 import 'viewer_server.dart';
@@ -35,15 +38,54 @@ class ViewerOpening extends ViewerState {
   const ViewerOpening();
 }
 
-/// The vault, read-only, until [expires].
+/// The vault, open like on another device, until [expires].
 class ViewerOpen extends ViewerState {
-  const ViewerOpen({required this.items, required this.expires, required this.hidden});
+  const ViewerOpen({required this.items, required this.expires, required this.unreadable, this.photos = const {}});
 
   final List<Memory> items;
   final DateTime expires;
 
-  /// Items saved after the phone approved this browser, or that didn't open.
-  final int hidden;
+  /// Items this vault key couldn't open, or in a format this build doesn't
+  /// know.
+  final int unreadable;
+
+  /// The photos each item names, by item id.
+  final Map<String, List<WebPhoto>> photos;
+}
+
+/// One photo an item names. Its bytes come from [ViewerController.photo].
+@immutable
+class WebPhoto {
+  const WebPhoto({required this.id, required this.mimeType});
+  final String id;
+  final String mimeType;
+}
+
+/// A photo picked in the browser, not uploaded yet.
+class NewPhoto {
+  const NewPhoto({required this.bytes, required this.mimeType});
+  final Uint8List bytes;
+  final String mimeType;
+}
+
+/// A save or delete that didn't go through; [message] says why, for the
+/// person.
+class ViewerActionFailed implements Exception {
+  const ViewerActionFailed(this.message);
+  final String message;
+
+  @override
+  String toString() => 'ViewerActionFailed($message)';
+}
+
+/// What the browser holds for one live item: what it needs to write the next
+/// version the way a phone would.
+class _Held {
+  const _Held({required this.version, required this.itemKey, required this.photos, this.conflict});
+  final int version;
+  final Uint8List itemKey;
+  final List<PhotoRef> photos;
+  final ConflictMark? conflict;
 }
 
 enum EndReason { expired, removed, signedOut, failed }
@@ -54,11 +96,17 @@ class ViewerEnded extends ViewerState {
 }
 
 /// The website's whole life: a code, the phone's answer, the vault for a
-/// short while, and nothing left behind. Keys live only in this object and
-/// are dropped the moment the session ends.
+/// while, used like on another device, and nothing left behind. Keys live
+/// only in this object and are dropped the moment the session ends.
 class ViewerController extends ChangeNotifier {
-  ViewerController({required this.server, required this.enabled, this.label = 'A browser', DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  ViewerController({
+    required this.server,
+    required this.enabled,
+    this.label = 'A browser',
+    DateTime Function()? clock,
+    String Function()? newId,
+  }) : _clock = clock ?? DateTime.now,
+       _newId = newId ?? const Uuid().v4;
 
   final ViewerServer server;
 
@@ -68,6 +116,7 @@ class ViewerController extends ChangeNotifier {
   /// What the phone shows for this browser.
   final String label;
   final DateTime Function() _clock;
+  final String Function() _newId;
 
   ViewerState _state = const ViewerStarting();
   ViewerState get state => _state;
@@ -75,6 +124,8 @@ class ViewerController extends ChangeNotifier {
   String? _linkId;
   SimpleKeyPair? _keyPair;
   WebBundle? _bundle;
+  final _held = <String, _Held>{};
+  final _photoCache = <String, Uint8List>{};
   StreamSubscription<WebLinkAnswer?>? _answers;
   StreamSubscription<bool>? _alive;
   Timer? _codeTimer;
@@ -156,23 +207,33 @@ class ViewerController extends ChangeNotifier {
     }
   }
 
-  /// Reads the items again. Edits made on a phone since show up; new items
-  /// need a new approval, since this browser only has the keys it was given.
+  /// Reads the items again, with every change made on a phone since.
   Future<void> refresh() async {
     final bundle = _bundle;
     if (bundle == null) return;
-    final List<Memory> items = [];
-    var hidden = 0;
+    final items = <Memory>[];
+    final photos = <String, List<WebPhoto>>{};
+    final held = <String, _Held>{};
+    var unreadable = 0;
     try {
       for (final r in await server.items(bundle.uid)) {
         if (r.deleted) continue;
-        final key = bundle.itemKeys[r.id];
-        final memory = key == null ? null : await _openItem(bundle.uid, key, r.id, r.version, r.box!);
-        if (memory == null || memory.isArchived) {
-          if (memory == null) hidden++;
+        final opened = await _openItem(bundle.uid, bundle.vaultKey, r);
+        if (opened == null) {
+          unreadable++;
           continue;
         }
-        items.add(memory);
+        held[r.id] = _Held(
+          version: r.version,
+          itemKey: opened.itemKey,
+          photos: opened.photos,
+          conflict: opened.conflict,
+        );
+        if (opened.memory.isArchived) continue;
+        items.add(opened.memory);
+        if (opened.photos.isNotEmpty) {
+          photos[r.id] = [for (final p in opened.photos) WebPhoto(id: p.id, mimeType: p.mimeType)];
+        }
       }
     } on Object catch (e) {
       // Most likely the phone removed this session or it ran out.
@@ -181,17 +242,137 @@ class ViewerController extends ChangeNotifier {
       return _end(_clock().isBefore(bundle.expires) ? EndReason.removed : EndReason.expired);
     }
     if (_bundle == null) return;
+    _held
+      ..clear()
+      ..addAll(held);
     items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-    _set(ViewerOpen(items: items, expires: bundle.expires, hidden: hidden));
+    _set(ViewerOpen(items: items, expires: bundle.expires, unreadable: unreadable, photos: photos));
   }
 
-  static Future<Memory?> _openItem(String uid, Uint8List key, String id, int version, Uint8List box) async {
+  static Future<({Memory memory, Uint8List itemKey, List<PhotoRef> photos, ConflictMark? conflict})?> _openItem(
+    String uid,
+    Uint8List vaultKey,
+    RemoteItem r,
+  ) async {
     try {
-      final content = await VaultCrypto.openItem(box, key, uid: uid, itemId: id, itemVersion: version);
-      final memory = ItemSync.decode(content);
-      return memory?.id == id ? memory : null;
+      final itemKey = await VaultCrypto.openItemKey(r.keyBox!, vaultKey, uid: uid, itemId: r.id);
+      final content = await VaultCrypto.openItem(r.box!, itemKey, uid: uid, itemId: r.id, itemVersion: r.version);
+      final item = ItemSync.decodeItem(content);
+      if (item == null || item.memory.id != r.id) return null;
+      return (memory: item.memory, itemKey: itemKey, photos: item.photos, conflict: item.conflict);
     } on SealError {
       return null;
+    }
+  }
+
+  /// Whether the item is a conflict copy, which the page marks.
+  bool isConflictCopy(String itemId) => _held[itemId]?.conflict != null;
+
+  /// A new item, with today's times and a fresh id, for the editor to fill.
+  Memory blank() {
+    final now = _clock();
+    return Memory(id: _newId(), title: '', createdAt: now, updatedAt: now);
+  }
+
+  /// Saves [memory] as a phone would: a new item, or the next version of one
+  /// this browser has. [add] photos are sealed and uploaded first, and
+  /// [remove] drops photos from the item (phones delete the files once no item
+  /// names them). Throws [ViewerActionFailed] with words for the person.
+  Future<void> save(Memory memory, {List<NewPhoto> add = const [], Set<String> remove = const {}}) async {
+    final bundle = _bundle;
+    if (bundle == null) throw const ViewerActionFailed('This session has ended.');
+    final uid = bundle.uid;
+    final held = _held[memory.id];
+    final refs = [
+      for (final p in held?.photos ?? const <PhotoRef>[])
+        if (!remove.contains(p.id)) p,
+    ];
+    for (final photo in add) {
+      if (photo.bytes.length > PhotoSync.maxPhotoBytes) {
+        throw const ViewerActionFailed('That photo is over 10 MB. Pick a smaller one.');
+      }
+      final id = _newId();
+      final key = VaultCrypto.newKey();
+      final sealed = await VaultCrypto.sealPhoto(photo.bytes, key, uid: uid, photoId: id);
+      await _write(() => server.putPhoto(uid, id, sealed), photo: true);
+      refs.add(PhotoRef(id: id, mimeType: photo.mimeType, key: key, size: sealed.length));
+      _photoCache[id] = photo.bytes;
+    }
+    final version = (held?.version ?? 0) + 1;
+    final itemKey = held?.itemKey ?? VaultCrypto.newKey();
+    final content = memory.copyWith(updatedAt: _clock(), attachments: const []);
+    final box = await VaultCrypto.sealItem(
+      ItemSync.encode(content, conflict: held?.conflict, photos: refs),
+      itemKey,
+      uid: uid,
+      itemId: memory.id,
+      itemVersion: version,
+    );
+    if (box.length > ItemSync.maxBox) {
+      throw const ViewerActionFailed('This item is too long to save. Shorten the notes or details.');
+    }
+    final item = RemoteItem(
+      id: memory.id,
+      version: version,
+      keyBox: await VaultCrypto.sealItemKey(itemKey, bundle.vaultKey, uid: uid, itemId: memory.id),
+      box: box,
+    );
+    await _write(() => server.put(uid, item, previousVersion: held?.version));
+    await refresh();
+  }
+
+  /// Deletes an item the way a phone does: a tombstone with the next
+  /// version, so every device removes it too.
+  Future<void> delete(String itemId) async {
+    final bundle = _bundle;
+    final held = _held[itemId];
+    if (bundle == null) throw const ViewerActionFailed('This session has ended.');
+    if (held == null) throw const ViewerActionFailed('That item is already gone.');
+    final tombstone = RemoteItem.deleted(id: itemId, version: held.version + 1);
+    await _write(() => server.put(bundle.uid, tombstone, previousVersion: held.version));
+    await refresh();
+  }
+
+  /// The photo's bytes, opened in the browser. Null when it can't be fetched
+  /// or opened.
+  Future<Uint8List?> photo(String itemId, String photoId) async {
+    final cached = _photoCache[photoId];
+    if (cached != null) return cached;
+    final bundle = _bundle;
+    final ref = _held[itemId]?.photos.where((p) => p.id == photoId).firstOrNull;
+    if (bundle == null || ref == null) return null;
+    try {
+      final sealed = await server.photo(bundle.uid, photoId, maxBytes: PhotoSync.maxSealedBytes);
+      if (sealed == null || _bundle == null) return null;
+      final bytes = await VaultCrypto.openPhoto(sealed, ref.key, uid: bundle.uid, photoId: photoId);
+      _photoCache[photoId] = bytes;
+      return bytes;
+    } on Object catch (e) {
+      debugPrint('photo failed: $e');
+      return null;
+    }
+  }
+
+  /// Runs one write and turns the server's answer into words, ending the
+  /// session when the server says it's over.
+  Future<void> _write(Future<void> Function() job, {bool photo = false}) async {
+    final bundle = _bundle;
+    try {
+      await job();
+    } on ItemConflict {
+      await refresh();
+      throw const ViewerActionFailed(
+        'This item changed on another device, so your change wasn’t saved. Check it and try again.',
+      );
+    } on ViewerSessionGone {
+      if (bundle != null && photo && _clock().isBefore(bundle.expires)) {
+        // Storage refuses a photo past the account's space the same way.
+        throw const ViewerActionFailed('That photo wasn’t saved. Your photo storage may be full.');
+      }
+      if (_bundle != null) await _end(_clock().isBefore(bundle!.expires) ? EndReason.removed : EndReason.expired);
+      throw const ViewerActionFailed('This session has ended.');
+    } on ViewerServerError catch (e) {
+      throw ViewerActionFailed(e.message);
     }
   }
 
@@ -209,6 +390,8 @@ class ViewerController extends ChangeNotifier {
     _alive = null;
     _keyPair = null;
     _bundle = null;
+    _held.clear();
+    _photoCache.clear();
     _linkId = null;
     _set(ViewerEnded(reason));
     if (linkId != null) await server.signOut(linkId, uid: uid);
@@ -223,6 +406,8 @@ class ViewerController extends ChangeNotifier {
     _alive?.cancel();
     _keyPair = null;
     _bundle = null;
+    _held.clear();
+    _photoCache.clear();
     super.dispose();
   }
 }

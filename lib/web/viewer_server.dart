@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 
 import '../services/item_server.dart';
@@ -16,7 +17,22 @@ class WebLinkAnswer {
   final Uint8List box;
 }
 
-/// The browser's side on the server. Rules: firestore.rules.
+/// The server refused a write because the session is over or was removed.
+class ViewerSessionGone implements Exception {
+  const ViewerSessionGone();
+}
+
+/// The server couldn't be reached, or failed for another reason. Nothing was
+/// saved.
+class ViewerServerError implements Exception {
+  const ViewerServerError(this.message);
+  final String message;
+
+  @override
+  String toString() => 'ViewerServerError($message)';
+}
+
+/// The browser's side on the server. Rules: firestore.rules, storage.rules.
 abstract interface class ViewerServer {
   /// False when this build has no Firebase web app to talk to.
   bool get configured;
@@ -33,6 +49,18 @@ abstract interface class ViewerServer {
   /// Every item of the account, as sealed boxes. Allowed only while the
   /// session record exists and hasn't expired.
   Future<List<RemoteItem>> items(String uid);
+
+  /// Writes [item] if the server still holds [previousVersion] (null: no item
+  /// yet), the way a phone does. Throws [ItemConflict] when another device
+  /// got there first, [ViewerSessionGone] when the session is over, and
+  /// [ViewerServerError] otherwise.
+  Future<void> put(String uid, RemoteItem item, {required int? previousVersion});
+
+  /// Uploads one sealed photo. Photos are written once and never replaced.
+  Future<void> putPhoto(String uid, String photoId, Uint8List sealed);
+
+  /// One sealed photo; null when it isn't there.
+  Future<Uint8List?> photo(String uid, String photoId, {required int maxBytes});
 
   /// True while the phone hasn't removed this session.
   Stream<bool> sessionAlive(String uid, String linkId);
@@ -90,6 +118,53 @@ class FirestoreViewerServer implements ViewerServer {
   Future<List<RemoteItem>> items(String uid) async {
     final snap = await _db.collection('vaults/$uid/items').get(const GetOptions(source: Source.server));
     return [for (final d in snap.docs) ?_item(d.id, d.data())];
+  }
+
+  @override
+  Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) => _guard(() async {
+    final doc = _db.doc('vaults/$uid/items/${item.id}');
+    await _db.runTransaction((tx) async {
+      final now = await tx.get(doc);
+      final version = now.data()?['version'];
+      if ((now.exists ? version : null) != previousVersion) throw ItemConflict(item.id);
+      tx.set(doc, {
+        'version': item.version,
+        'updated': FieldValue.serverTimestamp(),
+        'deleted': item.deleted,
+        if (!item.deleted) ...{'key': Blob(item.keyBox!), 'box': Blob(item.box!)},
+      });
+    });
+  });
+
+  Reference _photo(String uid, String photoId) => FirebaseStorage.instance.ref('vaults/$uid/photos/$photoId');
+
+  @override
+  Future<void> putPhoto(String uid, String photoId, Uint8List sealed) =>
+      _guard(() => _photo(uid, photoId).putData(sealed, SettableMetadata(contentType: 'application/octet-stream')));
+
+  @override
+  Future<Uint8List?> photo(String uid, String photoId, {required int maxBytes}) => _guard(() async {
+    try {
+      return await _photo(uid, photoId).getData(maxBytes);
+    } on FirebaseException catch (e) {
+      if (e.code == 'object-not-found') return null;
+      rethrow;
+    }
+  });
+
+  static Future<T> _guard<T>(Future<T> Function() job) async {
+    try {
+      return await job();
+    } on FirebaseException catch (e) {
+      throw switch (e.code) {
+        'permission-denied' || 'unauthenticated' || 'unauthorized' => const ViewerSessionGone(),
+        'quota-exceeded' => const ViewerServerError('Your photo storage is full.'),
+        'unavailable' || 'deadline-exceeded' || 'retry-limit-exceeded' => const ViewerServerError(
+          'Couldn’t reach Vaulty. Check your connection and try again.',
+        ),
+        _ => const ViewerServerError('Something went wrong. Try again in a moment.'),
+      };
+    }
   }
 
   @override

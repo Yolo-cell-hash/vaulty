@@ -1,6 +1,6 @@
 // Builds the website's own pages: the landing page, About, and the privacy
 // policy, terms of use and data deletion page, made from the Markdown files in
-// the repo so the site and the repo never disagree. The view-only vault (the
+// the repo so the site and the repo never disagree. The website's vault (the
 // Flutter app in lib/web/) is built separately into <out>/open/. See WEB.md.
 //
 //   dart run tool/build_site.dart [--out build/site]

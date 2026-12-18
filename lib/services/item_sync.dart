@@ -422,8 +422,8 @@ class ItemSync {
   /// An item's content before sealing: the backup file's JSON for one memory
   /// (its photos left out), the uploaded photos it names, each with its own
   /// key, and its conflict mark when it's a conflict copy. Phones from before
-  /// conflict copies read the memory and ignore the mark.
-  @visibleForTesting
+  /// conflict copies read the memory and ignore the mark. The website seals
+  /// items with it too.
   static Uint8List encode(Memory m, {ConflictMark? conflict, List<PhotoRef> photos = const []}) => utf8.encode(
     jsonEncode({
       'format': contentFormat,
@@ -433,13 +433,11 @@ class ItemSync {
     }),
   );
 
-  /// The reverse of [encode]; null for a format this build doesn't know. The
-  /// view-only website opens items with it too.
+  /// The reverse of [encode]; null for a format this build doesn't know.
   static Memory? decode(List<int> content) => decodeItem(content)?.memory;
 
   /// The memory, its conflict mark and the photos an item's content names.
   /// Malformed photo entries are skipped.
-  @visibleForTesting
   static ({Memory memory, ConflictMark? conflict, List<PhotoRef> photos})? decodeItem(List<int> content) {
     try {
       final root = jsonDecode(utf8.decode(content)) as Map<String, dynamic>;

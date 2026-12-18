@@ -27,7 +27,8 @@ Future<String?> _scanWithCamera(BuildContext context) => AuthService.guardExtern
 );
 
 /// You → Account → Open on a computer: scan the website's QR code to let one
-/// browser view the vault for a short while, and sign browsers out.
+/// browser use the vault like another device for a while, and sign browsers
+/// out.
 class WebSessionsScreen extends ConsumerStatefulWidget {
   const WebSessionsScreen({super.key, this.scan = _scanWithCamera});
 
@@ -63,24 +64,22 @@ class _WebSessionsScreenState extends ConsumerState<WebSessionsScreen> {
     }
     final ok = await confirmDialog(
       context,
-      title: 'Let ${code.label.toLowerCase()} view your vault?',
+      title: 'Let ${code.label.toLowerCase()} open your vault?',
       message:
-          'For ${WebAccess.lifetime.inMinutes} minutes, view only. Only approve a code on a site you opened '
-          'yourself just now.',
+          'For ${WebAccess.lifetime.inMinutes} minutes it can view, add, change and delete items, like another '
+          'phone. Only approve a code on a site you opened yourself just now.',
       confirm: 'Approve',
     );
     if (!ok || !mounted) return;
     setState(() => _busy = true);
     try {
-      // So the website sees what was saved on this phone a moment ago.
+      // So the website starts from what was saved on this phone a moment ago.
       await ref.read(itemSyncProvider.notifier).now();
       final until = await WebApproval.approve(uid, code);
       Haptics.success();
       if (mounted) toast('Open on your computer until ${_time(until)}', icon: G.check);
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
-    } on WebBundleTooLarge {
-      toast('Your vault is too big to open on the web yet', icon: G.warning);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -126,15 +125,19 @@ class _WebSessionsScreenState extends ConsumerState<WebSessionsScreen> {
           final all = snap.data ?? const <WebSession>[];
           if (uid != null) _tidy(uid, all);
           final now = DateTime.now();
-          final open = [for (final s in all) if (s.isOpen(now)) s];
+          final open = [
+            for (final s in all)
+              if (s.isOpen(now)) s,
+          ];
           return ListView(
             padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 40),
             children: [
               Text('Open on a computer', style: context.type.display),
               const SizedBox(height: 8),
               Text(
-                'On your computer, open Vaulty’s website and scan the code it shows. That browser can view your '
-                'vault for ${WebAccess.lifetime.inMinutes} minutes, and can’t change anything.',
+                'On your computer, open Vaulty’s website and scan the code it shows. That browser can use your '
+                'vault like another phone for ${WebAccess.lifetime.inMinutes} minutes: view, add, change and '
+                'delete.',
                 style: context.type.bodySoft,
               ),
               const SizedBox(height: 20),
@@ -183,8 +186,8 @@ class _WebSessionsScreenState extends ConsumerState<WebSessionsScreen> {
                 Text('No computer has your vault open.', style: context.type.caption),
               const SizedBox(height: 20),
               Text(
-                'The website gets the keys to the items backed up now, never your vault key, and nothing is '
-                'saved on the computer.',
+                'The browser keeps your vault key in that tab only, and nothing is saved on the computer. '
+                'Signing it out here cuts it off at once.',
                 style: context.type.caption,
               ),
             ],

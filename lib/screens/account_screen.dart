@@ -267,7 +267,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 ),
                 ListRow(
                   title: 'Open on a computer',
-                  subtitle: 'Scan the code on Vaulty’s website to view your vault there',
+                  subtitle: 'Scan the code on Vaulty’s website to use your vault there',
                   glyph: G.scan,
                   onTap: _busy
                       ? null

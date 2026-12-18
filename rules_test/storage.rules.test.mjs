@@ -1,5 +1,6 @@
 // Checks storage.rules against the Storage emulator: each account reaches only
-// its own sealed photos, a photo is written once, sizes and shapes are held to
+// its own sealed photos (and a browser it approved, while that lasts), a photo
+// is written once, sizes and shapes are held to
 // what the app sends, uploads stop at the quota, and email accounts upload
 // only once confirmed. See README.md in this folder to run it.
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
@@ -71,6 +72,32 @@ await t('upload past the quota refused', assertFails(photo(u2, fresh(21), 'u2').
 await setUsage('u2', QUOTA);
 await t('a full account can still delete', assertSucceeds(photo(u2, fresh(20), 'u2').delete()));
 await t('a full account can still read', assertSucceeds(u2.ref('vaults/u2/photos').listAll()));
+
+// A browser the phone approved (firestore.rules, webSessions): fetches and
+// adds photos like a phone while its session is open, but never lists or
+// deletes.
+const browser = env.authenticatedContext('browserAnon1').storage();
+const setSession = (uid, minutes) =>
+  env.withSecurityRulesDisabled((c) =>
+    c.firestore().doc(`vaults/${uid}/webSessions/browserAnon1`).set({ label: 'x', expires: new Date(Date.now() + minutes * 60000) }),
+  );
+await photo(u1, fresh(40)).put(bytes(5000), sealed);
+await t('browser with no session cannot read', assertFails(photo(browser, fresh(40)).getMetadata()));
+await t('browser with no session cannot upload', assertFails(photo(browser, fresh(41)).put(bytes(5000), sealed)));
+await setSession('u1', 30);
+await t('approved browser fetches a photo', assertSucceeds(photo(browser, fresh(40)).getMetadata()));
+await t('approved browser uploads a sealed photo', assertSucceeds(photo(browser, fresh(42)).put(bytes(5000), sealed)));
+await t('approved browser cannot overwrite a photo', assertFails(photo(browser, fresh(42)).put(bytes(5000), sealed)));
+await t('approved browser cannot upload an open image', assertFails(photo(browser, fresh(43)).put(bytes(5000), { contentType: 'image/jpeg' })));
+await t('approved browser cannot list', assertFails(browser.ref('vaults/u1/photos').listAll()));
+await t('approved browser cannot delete', assertFails(photo(browser, fresh(40)).delete()));
+await t('approved browser cannot reach another account', assertFails(photo(browser, fresh(44), 'u2').put(bytes(5000), sealed)));
+await setUsage('u1', QUOTA);
+await t('approved browser stops at the quota too', assertFails(photo(browser, fresh(45)).put(bytes(5000), sealed)));
+await setUsage('u1', 0);
+await setSession('u1', -1);
+await t('browser past its session cannot read', assertFails(photo(browser, fresh(40)).getMetadata()));
+await t('browser past its session cannot upload', assertFails(photo(browser, fresh(46)).put(bytes(5000), sealed)));
 
 const emailUser = (confirmed) =>
   env.authenticatedContext('u3', { firebase: { sign_in_provider: 'password' }, email_verified: confirmed }).storage();

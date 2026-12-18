@@ -82,7 +82,7 @@ Where the build stands against the plan's phases:
 |---|---|
 | 0 · Groundwork | Key design written in [KEYS.md](KEYS.md); Firebase Authentication and Firestore set up. **The outside review of the key design is still to do, and nothing ships before it.** |
 | 1 · Accounts and encrypted backup | Built behind the switch: sign-in with Apple, Google, or email and password (with email confirmation and password reset), the vault key, the recovery key (shown once, last group typed back, replaceable under You → Account), the keychain copy (iCloud Keychain on iPhone, Block Store on Android phones with a screen lock), sign-out and account deletion, and encrypted upload and restore of items (`item_sync.dart`): each item is sealed on the phone and backed up after changes, on sign-in and from You → Account → Sync now, and a new phone restores them. |
-| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. Encrypted photo sync is built behind the switch (`photo_sync.dart`): photos are sealed on the phone with their own keys, backed up before their item names them, downloaded on other phones, and deleted from the server with their item; it needs Cloud Storage set up and [storage.rules](storage.rules) published first (ACCOUNTS.md). The view-only website approved by QR code is built too ([WEB.md](WEB.md)). Not yet: removing a lost device. |
+| 2 · Sync across devices | Device approval is built early: a new phone shows a six-digit code, and You → Account → Approve a new phone on a phone with the vault hands the key over. Live sync is built behind the switch: while the app is open, edits reach the other phones within seconds, offline changes catch up when the connection is back, and when two phones change one item at once both versions are kept, the second as a conflict copy the person resolves on the item's page. Encrypted photo sync is built behind the switch (`photo_sync.dart`): photos are sealed on the phone with their own keys, backed up before their item names them, downloaded on other phones, and deleted from the server with their item; it needs Cloud Storage set up and [storage.rules](storage.rules) published first (ACCOUNTS.md). The website approved by QR code is built too: it works like another phone for up to an hour ([WEB.md](WEB.md)). Not yet: removing a lost device. |
 | 3 · Launch worldwide | Not started: penetration test (the gate before launch), new privacy policy, terms and store labels, age check, EU and UK representatives, and Free/Plus subscriptions (prices still open). |
 | 4 · Smart features | After launch: meaning-based search and answers on the phone first, with cloud AI only as a separate opt-in. |
 
@@ -102,7 +102,7 @@ lib/
   state/         Riverpod providers
   screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
                  calendar import, account, recovery key, device approval, open on a computer
-  web/           the view-only vault on the website, at /open/ (its own entry point, main_web.dart; see WEB.md)
+  web/           the vault on the website, at /open/ (its own entry point, main_web.dart; see WEB.md)
   widgets/       mascot (drawn in code), cards, shared UI kit, sheets (sign-in, usage data, reminders,
                  renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
@@ -114,7 +114,7 @@ firebase.json    Hosting for the website, the Cloud Functions, and the Firebase 
 functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
-web/             the view-only vault's page and icons
+web/             the website vault's page and icons
 site/            the website's own pages: landing, About, and the layout the policies are shown in (WEB.md)
 tool/build_site.dart  builds those pages, and the privacy policy, terms and data deletion page from PRIVACY.md,
                  TERMS.md and DATA_DELETION.md

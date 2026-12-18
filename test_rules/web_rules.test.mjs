@@ -1,5 +1,6 @@
-// The view-only website's rules (KEYS.md, flow 6), that items stay the
-// owner's to write, that email accounts write only once confirmed, and that
+// The website's rules (KEYS.md, flow 6): a browser the phone approved reads
+// and writes items like another phone while its session is open; that items
+// stay the owner's otherwise, that email accounts write only once confirmed, and that
 // the photo storage count is the server's to keep.
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -90,6 +91,7 @@ test('an approval is turned away when it breaks the limits', async () => {
   await assertFails(approve(as(OWNER), { expires: inMinutes(-1) }), 'already over');
   await assertFails(approve(as(OWNER), { expires: inMinutes(15), linkExpires: inMinutes(30) }), 'two different ends');
   await assertFails(approve(as(OWNER), { box: bytes(40) }), 'a box too small to be sealed');
+  await assertFails(approve(as(OWNER), { box: bytes(1025) }), 'a box bigger than a vault key needs');
   await assertFails(approve(as(OWNER), { label: 'x'.repeat(41) }));
   await assertFails(approve(as(OWNER), { uid: OTHER }), 'into someone else’s vault');
   await assertFails(approve(as(BROWSER), { uid: BROWSER }), 'the browser approving itself');
@@ -107,7 +109,7 @@ test('a session record can’t be made without answering a code', async () => {
   );
 });
 
-test('the browser reads items only while its session is open, and never writes', async () => {
+test('the browser reads items only while its session is open', async () => {
   await browserPostsCode();
   await assertFails(getDocs(collection(as(BROWSER), `vaults/${OWNER}/items`)), 'before approval');
   await assertSucceeds(approve(as(OWNER)));
@@ -116,12 +118,26 @@ test('the browser reads items only while its session is open, and never writes',
   await assertFails(getDoc(doc(as(BROWSER), `vaults/${OWNER}`)), 'not the vault record');
   await assertFails(getDocs(collection(as(BROWSER), `vaults/${OTHER}/items`)), 'not another vault');
   await assertFails(getDocs(collection(as(BROWSER), `vaults/${OWNER}/webSessions`)), 'not the list of sessions');
-  await assertFails(updateDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), { version: 2, updated: serverTimestamp() }));
-  await assertFails(deleteDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`)));
   await assertFails(
     updateDoc(doc(as(BROWSER), `vaults/${OWNER}/webSessions/${BROWSER}`), { expires: inMinutes(50) }),
     'can’t stretch its own session',
   );
+});
+
+test('an approved browser adds, changes and deletes items like a phone', async () => {
+  const item = (version) => ({ version, updated: serverTimestamp(), deleted: false, key: bytes(73), box: bytes(60) });
+  await browserPostsCode();
+  await assertFails(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/b`), item(1)), 'before approval');
+  await assertSucceeds(approve(as(OWNER)));
+  await assertSucceeds(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/b`), item(1)));
+  await assertSucceeds(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), item(2)));
+  await assertFails(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), item(2)), 'over a version it hasn’t seen');
+  await assertFails(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), { ...item(3), box: bytes(262145) }), 'too big');
+  await assertSucceeds(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), { version: 3, updated: serverTimestamp(), deleted: true }));
+  await assertFails(deleteDoc(doc(as(BROWSER), `vaults/${OWNER}/items/b`)), 'only a phone removes a document');
+  await assertFails(setDoc(doc(as(BROWSER), `vaults/${OTHER}/items/c`), item(1)), 'not another vault');
+  await assertSucceeds(deleteDoc(doc(as(OWNER), `vaults/${OWNER}/webSessions/${BROWSER}`)));
+  await assertFails(setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/b`), item(2)), 'after the phone signs it out');
 });
 
 test('the phone signs a browser out, and its reads stop', async () => {
@@ -133,7 +149,7 @@ test('the phone signs a browser out, and its reads stop', async () => {
   await assertFails(getDocs(collection(as(BROWSER), `vaults/${OWNER}/items`)));
 });
 
-test('an expired session reads nothing', async () => {
+test('an expired session reads and writes nothing', async () => {
   await env.withSecurityRulesDisabled((ctx) =>
     setDoc(doc(ctx.firestore(), `vaults/${OWNER}/webSessions/${BROWSER}`), {
       label: 'x',
@@ -142,6 +158,9 @@ test('an expired session reads nothing', async () => {
     }),
   );
   await assertFails(getDocs(collection(as(BROWSER), `vaults/${OWNER}/items`)));
+  await assertFails(
+    setDoc(doc(as(BROWSER), `vaults/${OWNER}/items/a`), { version: 2, updated: serverTimestamp(), deleted: true }),
+  );
 });
 
 test('the browser signs itself out; nobody else can touch its session', async () => {

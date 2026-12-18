@@ -9,7 +9,7 @@ The website has two parts:
 | `/privacy/` | Privacy policy (DPDP Act and GDPR) | [PRIVACY.md](PRIVACY.md) |
 | `/terms/` | Terms of use | [TERMS.md](TERMS.md) |
 | `/delete-account/` | How to delete an account and its data, in the app or by asking. Give this address to Google Play and App Store Connect. | [DATA_DELETION.md](DATA_DELETION.md) |
-| `/open/` | The view-only vault (below) | [lib/web/](lib/web/) |
+| `/open/` | Your vault on a computer (below) | [lib/web/](lib/web/) |
 
 The pages are built by [tool/build_site.dart](tool/build_site.dart) from the Markdown files, so the repo and the site
 say the same thing. They run no scripts, set no cookies and load nothing from other sites (their own Content Security
@@ -30,13 +30,18 @@ dart run tool/build_site.dart --out build/site
 python3 -m http.server -d build/site 8000   # then open http://localhost:8000
 ```
 
-## The view-only vault
+## Your vault on a computer
 
-A website that shows someone's vault on a computer, read-only, for 15 minutes at a time. The site shows a QR code;
-they scan it on a phone that has the vault (You → Account → Open on a computer) and approve. The phone hands the
-browser the keys to the items it can show, sealed so only that browser can open them, and the browser decrypts the
-items itself. The server never sees a key or an item. The protocol is flow 6 in [KEYS.md](KEYS.md), with the
-reviewer questions it raises.
+A website that opens someone's vault on a computer and works like another phone, for up to an hour at a time: they
+can view, add, change and delete items, and add photos. The site shows a QR code; they scan it on a phone that has
+the vault (You → Account → Open on a computer) and approve. The phone hands the browser the vault key, sealed so only
+that browser can open it, and the browser encrypts and decrypts everything itself, the way a phone does. The server
+never sees a key or an item. The browser shows on the phone under Open on a computer, where Sign out cuts it off at
+once. The protocol is flow 6 in [KEYS.md](KEYS.md), with the reviewer questions it raises.
+
+Signing a browser out stops it reading or writing anything, but doesn't change the vault key; that waits for removing
+a lost device. Photos added in the browser go up as picked (up to 10 MB each, JPG, PNG, WebP or GIF), without the
+phone's resizing.
 
 **Off by default** in the phone app, behind the same switch as accounts. The deployed site is built with it on.
 
@@ -75,8 +80,11 @@ One-time setup, signed in to Firebase as the account that owns the project:
    secret, so they go under Variables.
 3. **Turn on Anonymous sign-in**: Authentication → Sign-in method → Add new provider → Anonymous. The site's domains
    (`vaulty-e33af.web.app`, `vaulty-e33af.firebaseapp.com`) are authorized already.
-4. **Publish the rules**: from a checkout of main, `firebase deploy --only firestore:rules`. This also publishes the
-   items rules. Until then the site can't make a code.
+4. **Publish the rules**: from a checkout of main, `firebase deploy --only firestore:rules,storage`. This also
+   publishes the items and photo rules. Until then the site can't make a code, and a browser can't add photos.
+   Storage asks once to let its rules read Firestore; say yes.
+   Then let the site download sealed photos from the bucket (browsers need CORS for that):
+   `gcloud storage buckets update gs://vaulty-e33af.firebasestorage.app --cors-file=storage-cors.json`.
 5. **Let GitHub deploy without a key**, in the Google Cloud console for vaulty-e33af (done once, December 2026):
    - APIs and services: enable the IAM Service Account Credentials API and the Security Token Service API.
    - Service accounts: create `github-web-deploy` with the roles Firebase Hosting Admin and Service Usage Consumer.
@@ -95,18 +103,22 @@ One-time setup, signed in to Firebase as the account that owns the project:
 - **Browser**: signs in anonymously (kept in memory only, nothing in local storage), makes a throwaway X25519 key
   pair, posts the public half to `webLinks/{its uid}` and shows `vaultyweb1:<uid>:<public key>:<label>` as a QR
   code. A new code replaces it every 4½ minutes; the phone can answer a code for 5.
-- **Phone**: reads the public key from the camera (not from the server), backs up first, opens the item key of each
-  live item and seals them, with the account, the link and the end time, to the browser. In one write it adds
-  `vaults/{uid}/webSessions/{link}` and the answer.
-- **Browser**: opens the answer, reads the items while the session record exists and hasn't expired, and drops every
-  key and decrypted item when the session ends, the phone signs it out or the person signs out. Items saved after
-  the approval stay hidden until the next one; edits to approved items show on Refresh.
-- **Rules** ([firestore.rules](firestore.rules)): only the owner's phone can approve, once, for up to an hour; the
-  browser can read items only while its session record is open, and can't write anything in the vault.
+- **Phone**: reads the public key from the camera (not from the server) and seals the vault key, with the account,
+  the link and the end time, to the browser. In one write it adds `vaults/{uid}/webSessions/{link}` and the answer.
+- **Browser**: opens the answer and then works like another phone while the session record exists and hasn't
+  expired: it reads and opens items, saves edits as the next version, adds items with new item keys, deletes with a
+  tombstone, and seals photos before uploading them. A change a phone made meanwhile is never overwritten; the page
+  says so and reads again. It drops the vault key and every decrypted item when the session ends, the phone signs it
+  out or the person signs out. Phones pick up its changes like any other device's.
+- **Rules** ([firestore.rules](firestore.rules), [storage.rules](storage.rules)): only the owner's phone can approve,
+  once, for up to an hour; while its session record is open the browser can read and write items with the same
+  checks as a phone, and fetch and add photos, but it can't remove an item document, list or delete photos, or
+  stretch its session.
 
 Code: [web_access.dart](lib/services/web_access.dart) (protocol and the phone's side),
 [web_sessions_screen.dart](lib/screens/web_sessions_screen.dart), [lib/web/](lib/web/) (the site). Tests:
-[web_access_test.dart](test/web_access_test.dart) and [test_rules/](test_rules/) (rules on the emulator).
+[web_access_test.dart](test/web_access_test.dart), [test_rules/](test_rules/) and [rules_test/](rules_test/)
+(Firestore and Storage rules on the emulator).
 
 ## Still to do before it can ship
 

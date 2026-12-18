@@ -1,6 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 
-/// The Firebase web app the view-only website talks to (project vaulty-e33af).
+/// The Firebase web app the website talks to (project vaulty-e33af).
 ///
 /// The web app's `apiKey` and `appId` come in at build time, so a deploy needs
 /// no code change: `--dart-define=FIREBASE_WEB_API_KEY=… --dart-define=
