@@ -1,0 +1,7 @@
+[
+  {
+    "origin": ["https://vaulty-e33af.web.app", "https://vaulty-e33af.firebaseapp.com"],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]

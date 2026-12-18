@@ -6,7 +6,7 @@ import 'viewer_app.dart';
 import 'viewer_controller.dart';
 import 'viewer_server.dart';
 
-/// The view-only website. Build it on its own:
+/// The website's vault page. Build it on its own:
 ///
 /// ```
 /// flutter build web -t lib/web/main_web.dart --dart-define=ACCOUNTS=true

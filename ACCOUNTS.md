@@ -145,7 +145,7 @@ steps only you can do.
    plan names as the biggest cost lever.
 8. **Unconfirmed emails:** done. The rules let an email account into its vault, items and photos only once its email
    is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
-9. **View-only website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
+9. **Website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).
 10. **Erase everything** (You) erases the phone only. With a signed-in account, the next sync brings the vault back
     from the account. It should become "sign out" or "delete account" now that accounts are required.

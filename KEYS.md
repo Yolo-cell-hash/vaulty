@@ -8,13 +8,13 @@ outside the team review it before any of it ships.** Code: [vault_keys.dart](lib
 
 | Key | Size | Made | Lives | Protects |
 |---|---|---|---|---|
-| Vault key | 256 bits, random | On the first signed-in device | Each device's Keychain / Keystore storage, never synced by us | Every item key |
+| Vault key | 256 bits, random | On the first signed-in device | Each device's Keychain / Keystore storage, never synced by us; and the memory of a browser tab the phone approved, for at most an hour | Every item key |
 | Recovery key | 160 bits, random | With the vault key | Only with the person: shown once, never stored by the app | A second copy of the vault key, kept on our server |
 | Keychain copy | (the vault key) | With the vault key | iCloud Keychain (iOS) or Block Store (Android), end-to-end encrypted by Apple or Google | Restore after losing every device |
 | Item key | 256 bits, random | Per item, when it's first uploaded | Next to the item, wrapped by the vault key | That item's content, including its photo keys |
 | Photo key | 256 bits, random | Per photo, when it's first uploaded | Inside its item's content box | That one photo |
 | Approval key pair | X25519, one per request | On a new device, for one approval | Memory only, gone after | Receiving the vault key from an approving device |
-| Website key pair | X25519, one per QR code | In the browser, for each code it shows | The browser tab's memory only | Receiving item keys from the phone that scans the code |
+| Website key pair | X25519, one per QR code | In the browser, for each code it shows | The browser tab's memory only, dropped once the vault key arrives | Receiving the vault key from the phone that scans the code |
 
 The local SQLCipher database and photo keys stay as they are, and never leave the phone.
 
@@ -26,7 +26,7 @@ The local SQLCipher database and photo keys stay as they are, and never leave th
   needed; Argon2id is reserved for anything a person makes up.
 - **Device approval:** X25519 key agreement between a throwaway key pair on each side, then HKDF-SHA256 (salt
   `vaulty/v1/approval-salt`, info `vaulty/v1/approval/<request id>`), then XChaCha20-Poly1305.
-- **View-only website:** the same construction as device approval with its own labels: X25519, then HKDF-SHA256
+- **Website:** the same construction as device approval with its own labels: X25519, then HKDF-SHA256
   (salt `vaulty/v1/web-salt`, info `vaulty/v1/web/<link id>`), then XChaCha20-Poly1305.
 - **Library:** `package:cryptography` (Dart), already used for backups and photos. No home-made primitives.
 - **Randomness:** the platform's secure random generator only.
@@ -45,7 +45,7 @@ reused as something else:
 | Item key under the vault key | `vaulty/v1/item-key/<account uid>/<item id>` |
 | Item content under its item key | `vaulty/v1/item/<account uid>/<item id>/<version>` |
 | Vault key to an approved device | `vaulty/v1/approval/<account uid>/<request id>` |
-| Item keys to a browser | `vaulty/v1/web/<account uid>/<link id>` |
+| Vault key to a browser | `vaulty/v1/web/<account uid>/<link id>` |
 | Photo under its photo key | `vaulty/v1/photo/<account uid>/<photo id>` |
 
 **Recovery key as shown:** 32 Crockford base32 characters in eight groups of four, for example
@@ -102,15 +102,18 @@ phones. A server that swapped in its own public key would make the codes differ,
 is the browser's anonymous Firebase uid. The label ("Browser on a Mac") is what the browser says about itself and
 proves nothing; it's cut to 40 characters.
 
-**Website bundle** (what the phone seals to the browser): JSON `{"format": 1, "uid", "link", "expires" (ms since
-epoch, UTC), "keys": {item id: item key, base64}}`. The browser checks that `uid` and `link` match the box's
-associated data and refuses a bundle whose `expires` has passed.
+**Website bundle** (what the phone seals to the browser): JSON `{"format": 2, "uid", "link", "expires" (ms since
+epoch, UTC), "vaultKey" (base64, 32 bytes)}`. The browser checks that `uid` and `link` match the box's associated
+data and refuses a bundle whose `expires` has passed. It refuses format 1 (item keys only, from the view-only build).
 
 **Web sessions** at `vaults/{uid}/webSessions/{link id}`: `label`, `created` (server time), `expires`. **Links** at
 `webLinks/{link id}`: the browser's `publicKey` and `created`, then the phone's `uid`, `approverKey`, `box` (the
-sealed bundle, at most 1,000,000 bytes, about 9,000 items) and the same `expires`. The rules let a browser read
-`vaults/{uid}/items` only while a session record for its own sign-in exists and hasn't expired, let only the account
-write that record, and only in one batch with the answer to a code less than 5 minutes old, for at most an hour.
+sealed bundle, at most 1,024 bytes) and the same `expires`. While a session record for its own sign-in exists and
+hasn't expired, the rules let a browser read, create and update `vaults/{uid}/items` with the same checks as a phone
+(so a delete is a tombstone; only a phone removes a document), and fetch and add photos under
+[storage.rules](storage.rules) with the same shape and quota checks (it can't list or delete them). Only the account
+writes the session record, and only in one batch with the answer to a code less than 5 minutes old, for at most an
+hour.
 
 ## Flows
 
@@ -128,15 +131,18 @@ write that record, and only in one batch with the answer to a code less than 5 m
 4. **Lost device removed:** make a new vault key, re-seal the item keys (not the items or photos), seal the new vault
    key under the recovery key again, and hand it to the remaining devices.
 5. **Sign out:** delete the device copy of the vault key. The Keychain copy stays, so signing back in is easy.
-6. **View-only website:** the browser signs in to Firebase anonymously (kept in memory only), makes a website key
-   pair, posts the public half to `webLinks/{link id}` and shows it in a QR code, with a fresh code every few
-   minutes. On the phone, You → Account → Open on a computer scans it and asks to approve. The phone backs up, opens
-   the item key of every live item on the server with the vault key, seals them to the public key **read from the
-   camera**, and writes the session record and the answer in one batch. The browser opens the bundle, reads the
-   items, and opens each with its item key. It never gets the vault key. The session lasts 15 minutes: the browser
-   drops every key and decrypted item when it ends, when the person signs out there, or when the phone signs it out
-   (deleting the session record, which the rules then use to refuse every read). Items saved after the approval
-   have item keys the browser doesn't hold, so it shows them as hidden until the next approval.
+6. **Website, as another device:** the browser signs in to Firebase anonymously (kept in memory only), makes a
+   website key pair, posts the public half to `webLinks/{link id}` and shows it in a QR code, with a fresh code every
+   few minutes. On the phone, You → Account → Open on a computer scans it and asks to approve. The phone seals the
+   **vault key** to the public key **read from the camera**, and writes the session record and the answer in one
+   batch. The browser opens the bundle and then works like another phone: it reads items and opens their item keys
+   with the vault key, saves an edit as the next version under the item's own key, makes a new item key for a new
+   item, deletes with a tombstone, and seals each photo it adds under a new photo key before uploading it. A write
+   checks the version it read, so a change made on a phone meanwhile is never overwritten; the browser says so and
+   reads again. The session lasts up to an hour: the browser drops the vault key and every decrypted item when it
+   ends, when the person signs out there, or when the phone signs it out under Open on a computer (deleting the
+   session record, which the rules then use to refuse every read and write). Signing a browser out does **not**
+   change the vault key; that waits for flow 4.
 7. **Delete account:** delete the photos, the items and the server record (while the account still exists to
    authorise it), then the account, the device copy and the Keychain copy.
 8. **Photo sync:** upload new photos (sealed, each with a fresh key written to the phone's encrypted database first,
@@ -205,12 +211,15 @@ only to a confirmed email.
 - Photos: the per-account space limit (1 GB) is counted on the phone only for now; a modified app could upload more
   until a server-side check exists. Uploads cut off mid-way can also leave objects no item names, which only a server
   sweep would find. Both need a Cloud Function or a Storage quota before launch.
-- **View-only website** (reviewer, please look at these first; nothing here is deployed):
-  - The browser gets item keys, not the vault key. But an item keeps its key across edits, so a browser that kept
-    the keys past its session could open later versions of those items if it ever got the boxes again. The rules
-    stop it reading after the session, so this needs a server breach as well. Is that acceptable, or should a web
-    session get freshly wrapped per-session keys (one write per item per approval), or should items get a new key on
-    the first edit after a web session?
+- **Website** (reviewer, please look at these first; nothing here is deployed):
+  - The browser now gets the vault key itself, by product decision: the website is meant to work like another phone,
+    and keeping the account safe on a computer the person approved is left to them. A page that kept the key past
+    its session could open every item it ever got the boxes for. The rules refuse it every read and write once the
+    session ends, so that needs a server breach as well, and signing the browser out doesn't change the key until
+    removing a lost device (flow 4) is built. Is that acceptable for launch, or should signing a browser out re-key
+    the vault once flow 4 exists?
+  - A browser can write: create, edit and tombstone items, and add photos, for up to an hour. It can't remove an item
+    document, list or delete photos, or extend its own session. Are those the right limits?
   - The site's own code is the weak point of any end-to-end encrypted website: whoever can change the JavaScript the
     host serves can take the keys after the next approval. Which hosting, Content-Security-Policy and release
     checks (pinned builds, published hashes, Subresource Integrity) should come with it?
@@ -219,10 +228,10 @@ only to a confirmed email.
     phone's wording says to approve only a code on a site you opened yourself. Is that enough, or should the browser
     also show a short code to compare, or the QR carry the site's address for the phone to show?
   - Expiry is enforced twice: the rules refuse reads after `expires`, and the browser drops its keys at the same
-    time. A modified page could keep what it already decrypted in memory. Is a 15-minute, view-only session short
-    enough to accept that?
+    time. A modified page could keep what it already decrypted in memory, and the vault key with it. Is an
+    hour short enough, and should the phone offer a shorter session?
   - Anonymous sign-ins and unanswered links pile up. A Firestore TTL policy on `webLinks.created` and
     `webSessions.expires`, and deleting old anonymous users, would tidy them; App Check for the web (reCAPTCHA
     Enterprise) would slow down abuse. Should either be required before launch?
-  - The bundle carries every item key in one box, so the server learns roughly how many items there are, which it
-    already knows from the items themselves.
+  - Photos added in the browser aren't shrunk the way the phone shrinks them; they're held to the same 10 MiB and
+    quota limits. Storage rules make one Firestore lookup for the session and up to two for the quota per upload.

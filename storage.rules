@@ -38,13 +38,27 @@ service firebase.storage {
         && (request.resource.metadata == null || request.resource.metadata.size() == 0);
     }
 
+    // A browser the phone approved (firestore.rules, webSessions) while its
+    // session is open. It signs in anonymously, so its uid is the link id.
+    function webSessionOpen(uid) {
+      return request.auth != null
+        && firestore.get(/databases/(default)/documents/vaults/$(uid)/webSessions/$(request.auth.uid)).data.expires
+          > request.time;
+    }
+
     // Read covers fetching one photo and listing the folder (account deletion).
+    // A browser can fetch one photo and add new ones; only phones list or
+    // delete.
     // A photo never changes, so it's written once: no update, only delete.
     // resource == null keeps create to new objects even where a write over an
     // existing one is checked as create (the emulator does this).
     match /vaults/{uid}/photos/{photoId} {
       allow read, delete: if signedInAs(uid);
-      allow create: if signedInAs(uid) && resource == null && validPhoto(photoId) && underQuota(uid);
+      allow get: if webSessionOpen(uid);
+      allow create: if (signedInAs(uid) || webSessionOpen(uid))
+        && resource == null
+        && validPhoto(photoId)
+        && underQuota(uid);
     }
   }
 }

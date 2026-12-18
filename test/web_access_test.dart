@@ -14,6 +14,7 @@ import 'package:vaulty/screens/web_sessions_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/item_server.dart';
 import 'package:vaulty/services/item_sync.dart';
+import 'package:vaulty/services/photo_sync.dart';
 import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/services/web_access.dart';
 import 'package:vaulty/state/account_state.dart';
@@ -23,8 +24,8 @@ import 'package:vaulty/web/viewer_app.dart';
 import 'package:vaulty/web/viewer_controller.dart';
 import 'package:vaulty/web/viewer_server.dart';
 
-/// The view-only website: the QR code, the sealed hand-over, the read-only
-/// vault in the browser, and the phone's side of it.
+/// The website: the QR code, the sealed hand-over of the vault key, the vault
+/// used in the browser like on another phone, and the phone's side of it.
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
@@ -61,7 +62,7 @@ void main() {
     });
   });
 
-  group('Sealing item keys to a browser', () {
+  group('Sealing the vault key to a browser', () {
     Future<({SimpleKeyPair pair, Uint8List publicKey})> browser() async {
       final pair = await WebAccess.newKeyPair();
       return (pair: pair, publicKey: Uint8List.fromList((await pair.extractPublicKey()).bytes));
@@ -73,7 +74,7 @@ void main() {
         uid: 'u1',
         linkId: 'link1',
         expires: DateTime.utc(2030, 1, 1),
-        itemKeys: {'a': VaultCrypto.newKey(), 'b': VaultCrypto.newKey()},
+        vaultKey: VaultCrypto.newKey(),
       );
       final sealed = await WebAccess.seal(sent, browserKey: b.publicKey);
       final got = await WebAccess.open(
@@ -83,8 +84,7 @@ void main() {
         uid: 'u1',
         linkId: 'link1',
       );
-      expect(got.itemKeys.keys, ['a', 'b']);
-      expect(got.itemKeys['a'], sent.itemKeys['a']);
+      expect(got.vaultKey, sent.vaultKey);
       expect(got.expires, DateTime.utc(2030, 1, 1));
 
       final other = await browser();
@@ -95,6 +95,23 @@ void main() {
       await expectLater(openAs(b.pair, link: 'link2'), throwsA(isA<SealError>()), reason: 'another link');
       final tampered = Uint8List.fromList(sealed.box)..[30] ^= 1;
       await expectLater(openAs(b.pair, box: tampered), throwsA(isA<SealError>()), reason: 'a changed box');
+    });
+
+    test('a bundle from the view-only build (format 1) is refused', () {
+      final old = utf8.encode(
+        jsonEncode({'format': 1, 'uid': 'u1', 'link': 'link1', 'expires': 1, 'itemKeys': <String, String>{}}),
+      );
+      expect(WebBundle.decode(old), isNull);
+      final short = utf8.encode(
+        jsonEncode({
+          'format': 2,
+          'uid': 'u1',
+          'link': 'link1',
+          'expires': 1,
+          'vaultKey': base64Encode([1, 2, 3]),
+        }),
+      );
+      expect(WebBundle.decode(short), isNull, reason: 'a key that isn’t 32 bytes');
     });
 
     test('a device approval box can’t pass for a website box', () async {
@@ -116,15 +133,12 @@ void main() {
     late _World world;
     setUp(() => world = _World());
 
-    test('hands over the key of each live item, never the vault key', () async {
-      await world.addItem('a', 'Passport');
-      await world.addItem('b', 'Wi-Fi');
-      world.deleteItem('c');
-      world.stored['x'] = RemoteItem(id: 'x', version: 1, keyBox: Uint8List(73), box: Uint8List(60));
+    test('hands over the vault key, sealed to that browser, for an hour', () async {
       final browser = await world.newBrowserCode();
       final until = await WebApproval.approve('u1', browser.code);
 
-      expect(until.difference(world.now).inMinutes, inInclusiveRange(14, 15));
+      expect(until.difference(world.now).inMinutes, inInclusiveRange(59, 60));
+      expect(WebAccess.lifetime, lessThanOrEqualTo(WebAccess.maxLifetime));
       final link = world.links[browser.code.linkId]!;
       final bundle = await WebAccess.open(
         mine: browser.pair,
@@ -133,8 +147,8 @@ void main() {
         uid: 'u1',
         linkId: browser.code.linkId,
       );
-      expect(bundle.itemKeys.keys.toSet(), {'a', 'b'});
-      expect(bundle.itemKeys.values.any((k) => listEquals(k, world.vaultKey)), isFalse);
+      expect(bundle.vaultKey, world.vaultKey);
+      expect(link.box!.length, lessThanOrEqualTo(WebAccess.maxBox), reason: 'firestore.rules holds it to this');
       expect(world.records['u1']!.single.label, 'Browser on a Mac');
     });
 
@@ -185,19 +199,140 @@ void main() {
       await settle();
       final open = controller.state as ViewerOpen;
       expect(open.items.map((m) => m.title), ['Bike lock code', 'Passport']);
-      expect(open.hidden, 0);
+      expect(open.unreadable, 0);
     });
 
-    test('an item saved after the approval stays hidden until the next one', () async {
+    test('sees items a phone saves after the approval, and counts what it can’t open', () async {
       await world.addItem('a', 'Passport');
       final controller = await started();
       await WebApproval.approve('u1', (controller.state as ViewerShowingCode).code);
       await settle();
       await world.addItem('n', 'New thing');
+      world.deleteItem('a');
+      world.stored['x'] = RemoteItem(id: 'x', version: 1, keyBox: Uint8List(73), box: Uint8List(60));
       await controller.refresh();
       final open = controller.state as ViewerOpen;
-      expect(open.items.map((m) => m.title), ['Passport']);
-      expect(open.hidden, 1);
+      expect(open.items.map((m) => m.title), ['New thing']);
+      expect(open.unreadable, 1);
+    });
+
+    Future<ViewerController> opened() async {
+      final controller = await started();
+      await WebApproval.approve('u1', (controller.state as ViewerShowingCode).code);
+      await settle();
+      expect(controller.state, isA<ViewerOpen>());
+      return controller;
+    }
+
+    test('adds an item that a phone opens with its vault key', () async {
+      final controller = await opened();
+      final memory = controller.blank().copyWith(title: 'Library card', rawContent: 'No. 42', isSensitive: true);
+      await controller.save(memory);
+
+      expect((controller.state as ViewerOpen).items.single.title, 'Library card');
+      final r = world.stored[memory.id]!;
+      expect(r.version, 1);
+      final read = await world.open(r);
+      expect(read.memory.title, 'Library card');
+      expect(read.memory.rawContent, 'No. 42');
+      expect(read.memory.isSensitive, isTrue);
+      expect(read.conflict, isNull);
+    });
+
+    test('changes an item as the next version, under the same item key', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      final before = await world.open(world.stored['a']!);
+      final m = (controller.state as ViewerOpen).items.single;
+      await controller.save(m.copyWith(rawContent: 'New'));
+
+      final r = world.stored['a']!;
+      expect(r.version, 2);
+      final after = await world.open(r);
+      expect(after.memory.rawContent, 'New');
+      expect(after.itemKey, before.itemKey);
+      expect(world.lastPrevious, 1);
+    });
+
+    test('doesn’t overwrite a change a phone made meanwhile', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      final m = (controller.state as ViewerOpen).items.single;
+      await world.addItem('a', 'Passport', details: 'From the phone', version: 2);
+      await expectLater(
+        controller.save(m.copyWith(rawContent: 'From the browser')),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.message, 'message', contains('another device'))),
+      );
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'From the phone');
+      expect((controller.state as ViewerOpen).items.single.rawContent, 'From the phone', reason: 'it reads again');
+    });
+
+    test('deletes an item with a tombstone, so every phone removes it', () async {
+      await world.addItem('a', 'Passport');
+      final controller = await opened();
+      await controller.delete('a');
+      expect(world.stored['a']!.deleted, isTrue);
+      expect(world.stored['a']!.version, 2);
+      expect((controller.state as ViewerOpen).items, isEmpty);
+    });
+
+    test('uploads photos sealed, and only the item names their keys', () async {
+      final controller = await opened();
+      final jpeg = Uint8List.fromList(List.generate(3000, (i) => i % 251));
+      final memory = controller.blank().copyWith(title: 'Receipt');
+      await controller.save(
+        memory,
+        add: [NewPhoto(bytes: jpeg, mimeType: 'image/jpeg')],
+      );
+
+      final photo = (controller.state as ViewerOpen).photos[memory.id]!.single;
+      final sealed = world.photos[photo.id]!;
+      expect(sealed.length, jpeg.length + VaultCrypto.overhead);
+      expect(listEquals(sealed.sublist(25, 25 + jpeg.length), jpeg), isFalse, reason: 'not stored in the clear');
+      final read = await world.open(world.stored[memory.id]!);
+      expect(read.photos.single.id, photo.id);
+      final clear = await VaultCrypto.openPhoto(sealed, read.photos.single.key, uid: 'u1', photoId: photo.id);
+      expect(clear, jpeg);
+      expect(await controller.photo(memory.id, photo.id), jpeg);
+
+      await controller.save((controller.state as ViewerOpen).items.single, remove: {photo.id});
+      expect((await world.open(world.stored[memory.id]!)).photos, isEmpty);
+      expect((controller.state as ViewerOpen).photos[memory.id], isNull);
+    });
+
+    test('opens photos a phone uploaded', () async {
+      final controller = await opened();
+      final jpeg = Uint8List.fromList(List.filled(500, 9));
+      await world.addItem('a', 'Passport', photo: jpeg);
+      await controller.refresh();
+      final photo = (controller.state as ViewerOpen).photos['a']!.single;
+      expect(await controller.photo('a', photo.id), jpeg);
+    });
+
+    test('turns away a photo over 10 MB before uploading anything', () async {
+      final controller = await opened();
+      final big = Uint8List(PhotoSync.maxPhotoBytes + 1);
+      await expectLater(
+        controller.save(
+          controller.blank().copyWith(title: 'x'),
+          add: [NewPhoto(bytes: big, mimeType: 'image/png')],
+        ),
+        throwsA(isA<ViewerActionFailed>()),
+      );
+      expect(world.photos, isEmpty);
+      expect(world.stored, isEmpty);
+    });
+
+    test('once the phone signs it out, a save fails and the session ends', () async {
+      final controller = await opened();
+      final linkId = world.browser.me!;
+      world.records['u1']!.removeWhere((s) => s.linkId == linkId);
+      await expectLater(
+        controller.save(controller.blank().copyWith(title: 'Too late')),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.message, 'message', 'This session has ended.')),
+      );
+      expect(controller.state, isA<ViewerEnded>());
+      expect(world.stored, isEmpty);
     });
 
     test('signing out on the phone ends it at once, and nothing is left', () async {
@@ -219,7 +354,7 @@ void main() {
     test('ends on its own when the session runs out', () async {
       await world.addItem('a', 'Passport');
       final controller = await started();
-      // As if approved almost 15 minutes ago.
+      // As if approved almost an hour ago.
       WebApproval.clock = () => DateTime.now().subtract(WebAccess.lifetime - const Duration(seconds: 2));
       await WebApproval.approve('u1', (controller.state as ViewerShowingCode).code);
       await settle();
@@ -322,7 +457,7 @@ void main() {
       expect(opened, SiteLinks.links.values.toList());
     });
 
-    testWidgets('shows the vault read-only, hides sensitive details until asked, and searches', (tester) async {
+    testWidgets('shows the vault, hides sensitive details until asked, and searches', (tester) async {
       await tester.runAsync(() async {
         await world.addItem('a', 'Passport', details: 'Number P123');
         await world.addItem('b', 'Bike lock code', details: '4711', sensitive: true);
@@ -332,7 +467,6 @@ void main() {
 
       expect(find.text('Your vault'), findsOneWidget);
       expect(find.text('Passport'), findsOneWidget);
-      expect(find.byType(TextFormField), findsNothing, reason: 'nothing to edit');
 
       await tester.tap(find.text('Bike lock code'));
       await tester.pump();
@@ -345,6 +479,45 @@ void main() {
       await tester.pump();
       expect(find.text('Passport'), findsOneWidget);
       expect(find.text('Bike lock code'), findsNothing);
+    });
+
+    testWidgets('adds, edits and deletes an item from the page', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+
+      await tester.tap(find.text('Add an item'));
+      await tester.pumpAndSettle();
+      expect(find.text('New item'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Gym locker');
+      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 17');
+      await tester.enterText(find.widgetWithText(TextField, 'People'), 'Mom');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Gym locker'), findsOneWidget);
+      final added = world.stored.values.single;
+      final read = await tester.runAsync(() => world.open(added));
+      expect(read!.memory.rawContent, 'Locker 17');
+      expect(read.memory.tags.single.name, 'Mom');
+
+      await tester.tap(find.text('Gym locker'));
+      await tester.pump();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 18');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(world.stored[added.id]!.version, 2);
+      expect(find.text('Locker 18'), findsOneWidget, reason: 'the card stays open with the new notes');
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(world.stored[added.id]!.deleted, isTrue);
+      expect(find.text('Gym locker'), findsNothing);
     });
 
     testWidgets('signing out leaves a way to start again', (tester) async {
@@ -384,7 +557,7 @@ void main() {
 
       await tester.tap(find.text('Scan the code'));
       await tester.pumpAndSettle();
-      expect(find.text('Let browser on a mac view your vault?'), findsOneWidget);
+      expect(find.text('Let browser on a mac open your vault?'), findsOneWidget);
       await tester.tap(find.text('Approve'));
       await settle(tester);
       expect(world.records['u1'], hasLength(1));
@@ -433,7 +606,6 @@ class _Link {
 class _World implements WebSessionServer, ItemServer {
   _World() {
     WebApproval.server = this;
-    WebApproval.items = this;
     WebApproval.vaultKey = (uid) async => uid == 'u1' ? vaultKey : null;
     WebApproval.clock = DateTime.now;
   }
@@ -441,6 +613,10 @@ class _World implements WebSessionServer, ItemServer {
   final vaultKey = VaultCrypto.newKey();
   final DateTime now = DateTime.now();
   final stored = <String, RemoteItem>{};
+  final photos = <String, Uint8List>{};
+
+  /// The version the last write said it replaced.
+  int? lastPrevious;
   final links = <String, _Link>{};
   final records = <String, List<WebSession>>{};
   final _sessionEvents = StreamController<void>.broadcast();
@@ -452,8 +628,23 @@ class _World implements WebSessionServer, ItemServer {
 
   String nextId(String kind) => '${kind}Id${++_ids}';
 
-  Future<void> addItem(String id, String title, {String details = '', bool sensitive = false}) async {
+  /// An item as a phone saves it, with [photo] uploaded the way a phone does.
+  Future<void> addItem(
+    String id,
+    String title, {
+    String details = '',
+    bool sensitive = false,
+    int version = 1,
+    Uint8List? photo,
+  }) async {
     final key = VaultCrypto.newKey();
+    final refs = <PhotoRef>[];
+    if (photo != null) {
+      final photoId = nextId('photo');
+      final photoKey = VaultCrypto.newKey();
+      photos[photoId] = await VaultCrypto.sealPhoto(photo, photoKey, uid: 'u1', photoId: photoId);
+      refs.add(PhotoRef(id: photoId, mimeType: 'image/jpeg', key: photoKey, size: photos[photoId]!.length));
+    }
     final memory = Memory(
       id: id,
       title: title,
@@ -464,10 +655,34 @@ class _World implements WebSessionServer, ItemServer {
     );
     stored[id] = RemoteItem(
       id: id,
-      version: 1,
+      version: version,
       keyBox: await VaultCrypto.sealItemKey(key, vaultKey, uid: 'u1', itemId: id),
-      box: await VaultCrypto.sealItem(ItemSync.encode(memory), key, uid: 'u1', itemId: id, itemVersion: 1),
+      box: await VaultCrypto.sealItem(
+        ItemSync.encode(memory, photos: refs),
+        key,
+        uid: 'u1',
+        itemId: id,
+        itemVersion: version,
+      ),
     );
+  }
+
+  /// An item read as a phone reads it, with its vault key.
+  Future<({Memory memory, Uint8List itemKey, List<PhotoRef> photos, ConflictMark? conflict})> open(RemoteItem r) async {
+    final itemKey = await VaultCrypto.openItemKey(r.keyBox!, vaultKey, uid: 'u1', itemId: r.id);
+    final item = ItemSync.decodeItem(
+      await VaultCrypto.openItem(r.box!, itemKey, uid: 'u1', itemId: r.id, itemVersion: r.version),
+    )!;
+    return (memory: item.memory, itemKey: itemKey, photos: item.photos, conflict: item.conflict);
+  }
+
+  /// A write that follows firestore.rules: the version goes up by one.
+  void write(RemoteItem item, int? previousVersion) {
+    if (stored[item.id]?.version != previousVersion || item.version != (previousVersion ?? 0) + 1) {
+      throw ItemConflict(item.id);
+    }
+    lastPrevious = previousVersion;
+    stored[item.id] = item;
   }
 
   void deleteItem(String id) => stored[id] = RemoteItem.deleted(id: id, version: 2);
@@ -571,6 +786,25 @@ class _Browser implements ViewerServer {
   Future<List<RemoteItem>> items(String uid) async {
     if (me == null || !world.sessionOpen(uid, me!)) throw StateError('permission-denied');
     return world.stored.values.toList();
+  }
+
+  @override
+  Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) async {
+    if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
+    world.write(item, previousVersion);
+  }
+
+  @override
+  Future<void> putPhoto(String uid, String photoId, Uint8List sealed) async {
+    if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
+    if (world.photos.containsKey(photoId)) throw const ViewerSessionGone();
+    world.photos[photoId] = sealed;
+  }
+
+  @override
+  Future<Uint8List?> photo(String uid, String photoId, {required int maxBytes}) async {
+    if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
+    return world.photos[photoId];
   }
 
   @override

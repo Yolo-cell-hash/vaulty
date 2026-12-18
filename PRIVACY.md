@@ -26,7 +26,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 - On iOS, Google's text-recognition library sends anonymous diagnostics to Google. See [Text recognition (ML Kit)](#text-recognition-ml-kit).
 - On iOS, Vaulty asks Apple's App Store about once a day whether a newer version exists. See [Updates and ratings](#updates-and-ratings).
 - Calendars are only read if you import from them or show their events on the Radar, and only written if you turn on the Vaulty calendar. See [Calendars](#calendars).
-- The website sets no cookies and keeps your vault only in the open tab, for at most 15 minutes after you approve it on your phone. See [The website](#the-website).
+- The website sets no cookies and keeps your vault only in the open tab, for at most an hour after you approve it on your phone. See [The website](#the-website).
 - You can see, correct, export and delete your data, and complain to us or to a regulator. See [Your rights](#your-rights).
 
 ## What Vaulty stores, and where
@@ -89,7 +89,7 @@ We use these only to run your account: to sign you in, to show you which account
 
 ## The website
 
-The website has two parts: these information pages, and **Open your vault**, which shows your vault on a computer, read-only, after you approve it on your phone.
+The website has two parts: these information pages, and **Open your vault**, which opens your vault on a computer, like another phone, after you approve it on your phone.
 
 **Information pages** set no cookies, run no scripts and load nothing from other sites. The website doesn't use Google Analytics.
 
@@ -97,11 +97,11 @@ The website has two parts: these information pages, and **Open your vault**, whi
 
 - The page signs in to Firebase Authentication with a temporary anonymous account. It has a random ID and no name, email or password, and it is not linked to your Vaulty account.
 - It makes a one-time key pair in the browser and stores a record at our server with the public half and the time. The QR code shows that public key, the temporary ID and a label such as "Browser on Windows", which the browser reports about its own system.
-- When you scan and approve on your phone, your phone adds a record to your account with that label, when you approved it and when it ends, and leaves the item keys for your live items in the link record, sealed so that only that browser can open them. We can't open them.
-- The browser then reads your sealed items and opens them in the tab. It never gets your vault key, and it can't change or add anything.
-- The session ends after 15 minutes, when you sign out on the computer, or when you sign it out from your phone under **You → Account → Open on a computer**. The browser then drops every key and item. It keeps nothing in cookies or local storage. The Firebase library it uses may keep small technical records in the browser's storage, such as when it last ran; they hold nothing from your vault.
+- When you scan and approve on your phone, your phone adds a record to your account with that label, when you approved it and when it ends, and leaves your vault key in the link record, sealed so that only that browser can open it. We can't open it.
+- The browser then reads your sealed items and opens them in the tab. You can add, change and delete items and add photos there, as on a phone: the browser seals each change before it sends it, so our server still holds only sealed copies.
+- The session ends after an hour, when you sign out on the computer, or when you sign it out from your phone under **You → Account → Open on a computer**. The browser then drops every key and item. It keeps nothing in cookies or local storage. The Firebase library it uses may keep small technical records in the browser's storage, such as when it last ran; they hold nothing from your vault.
 
-From this, our server learns when your vault was opened on the web, the browser's label, and when the session ended. It can see which sealed items the browser read, but not what they say.
+From this, our server learns when your vault was opened on the web, the browser's label, and when the session ended. It can see which sealed items and photos the browser read or wrote, and their sizes, but not what they say.
 
 **Hosting.** The site is served by Firebase Hosting, a Google service. Like any web server, it receives your IP address and the details your browser sends with each request, so it can deliver the pages and keep the service secure.
 

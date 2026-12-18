@@ -6,15 +6,17 @@ import 'package:flutter/foundation.dart';
 
 import 'account_service.dart';
 import 'firebase_app.dart';
-import 'item_server.dart';
 import 'vault_keys.dart';
 
-/// The view-only website (KEYS.md, "View-only website"): a computer shows a QR
-/// code, a phone with the vault scans it, and the phone hands that one browser
-/// the keys of the items it may show, sealed so only that browser opens them.
+/// Vaulty on the web (KEYS.md, "The website"): a computer shows a QR code, a
+/// phone with the vault scans it, and the phone hands that one browser the
+/// vault key, sealed so only that browser opens it. From then on the browser
+/// works like another device: it reads, adds, edits and deletes items and
+/// photos, until the session ends or the phone signs it out.
 ///
-/// The browser never gets the vault key. Its read access is cut off by the
-/// server rules when the session ends or the phone removes it.
+/// The browser keeps the key in the tab's memory only. Its access to the
+/// server is cut off by the rules when the session ends or the phone removes
+/// it.
 
 /// What the QR code on the website says: which browser is asking (its
 /// anonymous sign-in, which is also the link's id), the public half of the
@@ -68,16 +70,19 @@ class WebLinkCode {
   static String _b64url(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 }
 
-/// What the browser opens: whose vault, until when, and each item's key.
+/// What the browser opens: whose vault, until when, and the vault key.
+///
+/// Format 1 carried item keys only, for a view-only website; a browser of
+/// this build refuses it.
 class WebBundle {
-  const WebBundle({required this.uid, required this.linkId, required this.expires, required this.itemKeys});
+  const WebBundle({required this.uid, required this.linkId, required this.expires, required this.vaultKey});
 
-  static const format = 1;
+  static const format = 2;
 
   final String uid;
   final String linkId;
   final DateTime expires;
-  final Map<String, Uint8List> itemKeys;
+  final Uint8List vaultKey;
 
   Uint8List encode() => utf8.encode(
     jsonEncode({
@@ -85,7 +90,7 @@ class WebBundle {
       'uid': uid,
       'link': linkId,
       'expires': expires.toUtc().millisecondsSinceEpoch,
-      'keys': {for (final e in itemKeys.entries) e.key: base64Encode(e.value)},
+      'vaultKey': base64Encode(vaultKey),
     }),
   );
 
@@ -93,17 +98,13 @@ class WebBundle {
     try {
       final root = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       if (root['format'] != format) return null;
-      final keys = <String, Uint8List>{};
-      for (final e in (root['keys'] as Map<String, dynamic>).entries) {
-        final key = base64Decode(e.value as String);
-        if (key.length != VaultCrypto.keyLength) return null;
-        keys[e.key] = key;
-      }
+      final key = base64Decode(root['vaultKey'] as String);
+      if (key.length != VaultCrypto.keyLength) return null;
       return WebBundle(
         uid: root['uid'] as String,
         linkId: root['link'] as String,
         expires: DateTime.fromMillisecondsSinceEpoch(root['expires'] as int, isUtc: true),
-        itemKeys: keys,
+        vaultKey: key,
       );
     } on Object {
       return null;
@@ -119,16 +120,17 @@ abstract final class WebAccess {
   static final _x25519 = X25519();
 
   /// How long a session lasts once approved. firestore.rules allows at most
-  /// [maxLifetime]; the browser ends it on its own at this time too.
-  static const lifetime = Duration(minutes: 15);
+  /// [maxLifetime]; the browser ends it on its own at this time too, and
+  /// closing the tab ends it sooner.
+  static const lifetime = Duration(minutes: 60);
   static const maxLifetime = Duration(minutes: 60);
 
   /// How long a QR code can be answered. The website shows a fresh one after.
   static const linkWindow = Duration(minutes: 5);
 
-  /// Largest sealed bundle; firestore.rules has the same limit. About 9,000
-  /// items' keys.
-  static const maxBox = 1000000;
+  /// Largest sealed bundle; firestore.rules has the same limit. Today's is
+  /// about 200 bytes.
+  static const maxBox = 1024;
 
   static String aad(String uid, String linkId) => 'vaulty/v1/web/$uid/$linkId';
 
@@ -136,7 +138,10 @@ abstract final class WebAccess {
 
   /// On the phone: [bundle] sealed to the browser whose public key the QR
   /// code showed, and the phone's public key the browser needs to open it.
-  static Future<({Uint8List approverKey, Uint8List box})> seal(WebBundle bundle, {required List<int> browserKey}) async {
+  static Future<({Uint8List approverKey, Uint8List box})> seal(
+    WebBundle bundle, {
+    required List<int> browserKey,
+  }) async {
     if (browserKey.length != 32) throw const SealError();
     final mine = await newKeyPair();
     final key = await _agree(mine, browserKey, bundle.linkId);
@@ -175,7 +180,7 @@ abstract final class WebAccess {
   }
 }
 
-/// A browser that can see the vault, as the phone lists it.
+/// A browser that has the vault open, as the phone lists it.
 @immutable
 class WebSession {
   const WebSession({required this.linkId, required this.label, required this.created, required this.expires});
@@ -188,13 +193,8 @@ class WebSession {
   bool isOpen(DateTime now) => now.isBefore(expires);
 }
 
-/// The website asked for a vault that has more items than one bundle carries.
-class WebBundleTooLarge implements Exception {
-  const WebBundleTooLarge();
-}
-
 /// The phone's side on the server: `vaults/{uid}/webSessions/{linkId}`, which
-/// is what lets a browser read, and `webLinks/{linkId}`, where the browser
+/// is what lets a browser in, and `webLinks/{linkId}`, where the browser
 /// waits for its sealed bundle. Rules: firestore.rules.
 abstract interface class WebSessionServer {
   /// Writes both at once. Fails when the code is older than
@@ -212,7 +212,7 @@ abstract interface class WebSessionServer {
   Stream<List<WebSession>> sessions(String uid);
 
   /// Cuts the browser off at once: without its session record the rules stop
-  /// every read.
+  /// every read and write.
   Future<void> revoke(String uid, String linkId);
 }
 
@@ -222,29 +222,16 @@ abstract final class WebApproval {
   static WebSessionServer server = const FirestoreWebSessionServer();
 
   @visibleForTesting
-  static ItemServer items = const FirestoreItemServer();
-
-  @visibleForTesting
   static Future<Uint8List?> Function(String uid) vaultKey = VaultKeyStore.deviceKey;
 
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
 
-  /// Seals the keys of every live item on the server to the browser in
-  /// [code] and lets it read for [WebAccess.lifetime]. Items not backed up
-  /// yet aren't included, so back up first. Returns when the session ends.
+  /// Seals the vault key to the browser in [code] and lets it in for
+  /// [WebAccess.lifetime]. Returns when the session ends.
   static Future<DateTime> approve(String uid, WebLinkCode code) async {
     final key = await vaultKey(uid);
     if (key == null) throw const AccountError('Unlock your vault on this phone first.');
-    final itemKeys = <String, Uint8List>{};
-    for (final item in await items.items(uid)) {
-      if (item.deleted) continue;
-      try {
-        itemKeys[item.id] = await VaultCrypto.openItemKey(item.keyBox!, key, uid: uid, itemId: item.id);
-      } on SealError {
-        // Not this vault key's: the website couldn't open it either.
-      }
-    }
     // Rounded down to the second, as Firestore keeps it.
     final now = clock().toUtc();
     final expires = DateTime.fromMillisecondsSinceEpoch(
@@ -252,10 +239,9 @@ abstract final class WebApproval {
       isUtc: true,
     );
     final sealed = await WebAccess.seal(
-      WebBundle(uid: uid, linkId: code.linkId, expires: expires, itemKeys: itemKeys),
+      WebBundle(uid: uid, linkId: code.linkId, expires: expires, vaultKey: key),
       browserKey: code.publicKey,
     );
-    if (sealed.box.length > WebAccess.maxBox) throw const WebBundleTooLarge();
     await server.grant(
       uid,
       code.linkId,
@@ -342,7 +328,8 @@ class FirestoreWebSessionServer implements WebSessionServer {
     } on FirebaseException catch (e) {
       throw AccountError(switch (e.code) {
         'unavailable' || 'deadline-exceeded' => 'Couldn’t reach Vaulty. Check your connection and try again.',
-        'permission-denied' || 'not-found' => 'That code has expired. Refresh the page on your computer and scan again.',
+        'permission-denied' ||
+        'not-found' => 'That code has expired. Refresh the page on your computer and scan again.',
         'unauthenticated' => 'Your sign-in has expired. Sign in again.',
         _ => 'Something went wrong. Try again in a moment.',
       });

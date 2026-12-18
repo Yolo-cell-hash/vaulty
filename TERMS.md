@@ -30,7 +30,7 @@ Vaulty tries to remind you before something is due, but reminders depend on your
 
 ## 5. The website
 
-The website shows your vault read-only after you approve it on your phone. Approve only browsers you're using yourself, check the label before you approve, and sign out on shared computers. Anyone who can see the screen can see what it shows.
+The website opens your vault after you approve it on your phone, and you can view, add, change and delete items there as on a phone. Approve only browsers you're using yourself, check the label before you approve, and sign out on shared computers. Anyone who can see the screen can see what it shows.
 
 ## 6. Using Vaulty fairly
 

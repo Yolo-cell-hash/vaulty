@@ -69,6 +69,8 @@ service cloud.firestore {
     // (1 + 24 + 32 + 16 bytes) and that version's content sealed under the
     // item key, or a tombstone with neither. The version goes up by exactly
     // one with each write, so a phone can't overwrite a copy it hasn't seen.
+    // A browser the phone approved writes them the same way, while its
+    // session is open; only a signed-in phone removes a document outright.
 
     function validItemId(itemId) {
       return itemId.size() <= 64 && itemId.matches('[A-Za-z0-9_-]+');
@@ -92,23 +94,23 @@ service cloud.firestore {
     match /vaults/{uid}/items/{itemId} {
       allow read: if signedInAs(uid) || webSessionOpen(uid);
       allow delete: if signedInAs(uid);
-      allow create: if signedInAs(uid)
+      allow create: if (signedInAs(uid) || webSessionOpen(uid))
         && validItemId(itemId)
         && exists(/databases/$(database)/documents/vaults/$(uid))
         && validItem(request.resource.data)
         && request.resource.data.version == 1;
-      allow update: if signedInAs(uid)
+      allow update: if (signedInAs(uid) || webSessionOpen(uid))
         && validItem(request.resource.data)
         && request.resource.data.version == resource.data.version + 1;
     }
 
-    // ----- View-only website (web_access.dart, KEYS.md) -----
+    // ----- Website (web_access.dart, KEYS.md) -----
     // A browser signs in anonymously; its uid is the link id. It posts its
     // X25519 public key to webLinks/{linkId} and shows it in a QR code. The
     // phone that scans it writes, in one batch, a session record under its own
-    // vault and its answer into the link: the item keys sealed to the browser.
-    // The session record is what lets the browser read items, until it
-    // expires or the phone deletes it.
+    // vault and its answer into the link: the vault key sealed to the browser.
+    // The session record is what lets the browser read and write items and
+    // photos, like another phone, until it expires or the phone deletes it.
 
     // A session record for the browser signed in now, not yet expired.
     function webSessionOpen(uid) {
@@ -123,7 +125,7 @@ service cloud.firestore {
       // The phone signs a browser out, or the browser signs itself out.
       allow delete: if signedInAs(uid) || (request.auth != null && request.auth.uid == linkId);
       // Only with the answer in the same batch, to a code that's still open,
-      // for at most an hour (the app asks for 15 minutes).
+      // for at most an hour (WebAccess.maxLifetime).
       allow create: if signedInAs(uid)
         && linkId != uid
         && request.resource.data.keys().hasOnly(['label', 'created', 'expires'])
@@ -160,7 +162,7 @@ service cloud.firestore {
         && request.resource.data.approverKey.size() == 32
         && request.resource.data.box is bytes
         && request.resource.data.box.size() >= 41
-        && request.resource.data.box.size() <= 1000000
+        && request.resource.data.box.size() <= 1024
         && request.resource.data.expires is timestamp
         && existsAfter(/databases/$(database)/documents/vaults/$(request.auth.uid)/webSessions/$(linkId));
       allow delete: if request.auth != null
