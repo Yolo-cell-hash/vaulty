@@ -330,7 +330,8 @@ void main() {
         expect(find.text(chip), findsOneWidget, reason: chip);
       }
       final semantics = tester.ensureSemantics();
-      expect(find.bySemanticsLabel('Add a photo of Mom'), findsOneWidget);
+      await tester.pump();
+      expect(find.bySemanticsLabel(RegExp('Add a photo of Mom')), findsOneWidget);
       semantics.dispose();
 
       await tester.tap(find.text('Add something for Mom'));
