@@ -302,21 +302,24 @@ void main() {
           reason: label,
         );
       }
-      final privacy = find.ancestor(of: find.text('Privacy'), matching: find.byType(TextButton));
-      bool focused() {
-        final node = FocusManager.instance.primaryFocus;
-        return node?.context != null &&
-            find.descendant(of: privacy, matching: find.byWidget(node!.context!.widget)).evaluate().isNotEmpty;
-      }
+      for (final entry in SiteLinks.links.entries) {
+        final link = find.ancestor(of: find.text(entry.key), matching: find.byType(TextButton));
+        bool focused() {
+          final node = FocusManager.instance.primaryFocus;
+          return node?.context != null &&
+              find.descendant(of: link, matching: find.byWidget(node!.context!.widget)).evaluate().isNotEmpty;
+        }
 
-      for (var i = 0; i < 20 && !focused(); i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        for (var i = 0; i < 20 && !focused(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(focused(), isTrue, reason: 'Tab never reached the ${entry.key} link');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
+        expect(opened.last, entry.value, reason: entry.key);
       }
-      expect(focused(), isTrue, reason: 'Tab never reached the Privacy link');
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
-      expect(opened, ['/privacy/']);
+      expect(opened, SiteLinks.links.values.toList());
     });
 
     testWidgets('shows the vault read-only, hides sensitive details until asked, and searches', (tester) async {
