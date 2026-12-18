@@ -74,6 +74,16 @@ class _WebEditorState extends State<WebEditor> {
   final _add = <NewPhoto>[];
   bool _saving = false;
 
+  /// The version this edit started from, so a save can't undo a newer one.
+  /// Read when the editor opens, not at save time.
+  int? _baseVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    _baseVersion = widget.isNew ? null : widget.controller.versionOf(widget.memory.id);
+  }
+
   List<WebPhoto> get _existing {
     final state = widget.controller.state;
     final all = state is ViewerOpen ? state.photos[widget.memory.id] ?? const <WebPhoto>[] : const <WebPhoto>[];
@@ -163,13 +173,14 @@ class _WebEditorState extends State<WebEditor> {
     );
     setState(() => _saving = true);
     try {
-      await widget.controller.save(memory, add: _add, remove: _remove);
+      await widget.controller.save(memory, add: _add, remove: _remove, baseVersion: _baseVersion);
       if (mounted) Navigator.of(context).pop(true);
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       toaster(context)(e.message, icon: G.close);
-      if (widget.controller.state is! ViewerOpen) Navigator.of(context).pop(false);
+      // Out of date or ended: close, so the page shows what's there now.
+      if (e.changedElsewhere || widget.controller.state is! ViewerOpen) Navigator.of(context).pop(false);
     }
   }
 

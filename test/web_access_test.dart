@@ -267,6 +267,23 @@ void main() {
       expect((controller.state as ViewerOpen).items.single.rawContent, 'From the phone', reason: 'it reads again');
     });
 
+    test('an edit started before the page read a newer version can’t undo it', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      final m = (controller.state as ViewerOpen).items.single;
+      final base = controller.versionOf('a');
+      expect(base, 1);
+      await world.addItem('a', 'Passport', details: 'From the phone', version: 2);
+      await controller.refresh();
+      // The page now holds version 2, but the edit was made from version 1.
+      await expectLater(
+        controller.save(m.copyWith(rawContent: 'From the browser'), baseVersion: base),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.changedElsewhere, 'changedElsewhere', isTrue)),
+      );
+      expect(world.stored['a']!.version, 2);
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'From the phone');
+    });
+
     test('deletes an item with a tombstone, so every phone removes it', () async {
       await world.addItem('a', 'Passport');
       final controller = await opened();
@@ -518,6 +535,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(world.stored[added.id]!.deleted, isTrue);
       expect(find.text('Gym locker'), findsNothing);
+    });
+
+    testWidgets('closes the editor when a phone changed the item first, so it can’t be saved over', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+
+      await tester.tap(find.text('Gym locker'));
+      await tester.pump();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 20', version: 2));
+      await tester.enterText(find.widgetWithText(TextField, 'Notes'), 'Locker 18');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit item'), findsNothing, reason: 'the out-of-date editor closed');
+      expect(world.stored['a']!.version, 2);
+      final read = await tester.runAsync(() => world.open(world.stored['a']!));
+      expect(read!.memory.rawContent, 'Locker 20');
+      expect(find.text('Locker 20'), findsOneWidget, reason: 'the page shows the phone’s version');
     });
 
     testWidgets('signing out leaves a way to start again', (tester) async {

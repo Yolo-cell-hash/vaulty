@@ -123,17 +123,23 @@ class FirestoreViewerServer implements ViewerServer {
   @override
   Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) => _guard(() async {
     final doc = _db.doc('vaults/$uid/items/${item.id}');
-    await _db.runTransaction((tx) async {
+    // On the web an exception thrown inside the transaction never reaches
+    // this caller (it surfaces as an uncaught JS error and the save hangs),
+    // so the transaction answers whether it wrote and the conflict is thrown
+    // here instead.
+    final wrote = await _db.runTransaction<bool>((tx) async {
       final now = await tx.get(doc);
       final version = now.data()?['version'];
-      if ((now.exists ? version : null) != previousVersion) throw ItemConflict(item.id);
+      if ((now.exists ? version : null) != previousVersion) return false;
       tx.set(doc, {
         'version': item.version,
         'updated': FieldValue.serverTimestamp(),
         'deleted': item.deleted,
         if (!item.deleted) ...{'key': Blob(item.keyBox!), 'box': Blob(item.box!)},
       });
+      return true;
     });
+    if (!wrote) throw ItemConflict(item.id);
   });
 
   Reference _photo(String uid, String photoId) => FirebaseStorage.instance.ref('vaults/$uid/photos/$photoId');
