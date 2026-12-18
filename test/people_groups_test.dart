@@ -451,8 +451,8 @@ void main() {
 
     testWidgets('no groups: no chips, and the home screen is as before', (tester) async {
       await pump(tester, home());
-      expect(find.byType(GroupChips), findsOneWidget);
       expect(find.text('Edit'), findsNothing);
+      expect(find.text('Family'), findsNothing);
       expect(find.text('Item review'), findsOneWidget);
       expect(find.text('Item cake'), findsOneWidget);
       await settle(tester);
