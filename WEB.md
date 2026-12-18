@@ -123,8 +123,9 @@ Code: [web_access.dart](lib/services/web_access.dart) (protocol and the phone's 
 7. **Policies**: fill in the `[TO FILL]` items and settle the `[TO DECIDE]` ones in PRIVACY.md, TERMS.md and
    DATA_DELETION.md, have a lawyer review them, then remove the Draft notes (the site's banner comes from `draft: true`
    in tool/build_site.dart). The open decisions: the minimum age (13+ in the stores, 18+ in the drafts, because the
-   DPDP Act needs a parent's verifiable consent under 18), whether India gets the same ask-first usage data as
-   Europe once the DPDP Rules take full effect on 13 May 2027, and how long website session records are kept.
+   DPDP Act needs a parent's verifiable consent under 18) and how long website session records are kept. Decided:
+   India gets the same ask-first usage data as Europe once the DPDP Rules take full effect on 13 May 2027, so
+   `lib/services/consent_region.dart` needs India added before that date.
 8. **Browser storage**: check in a browser what the Firebase JavaScript library keeps in IndexedDB on `/open/` (a
    heartbeat record, and an App Check token once that's on). The privacy policy says it may keep small technical
    records; if any of them isn't strictly necessary, it needs consent in the EU.

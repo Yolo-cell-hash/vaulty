@@ -124,7 +124,7 @@ Vaulty uses **Google Analytics for Firebase** to show us how the app is used, so
 
 - If your phone's region or time zone is in the European Union, Iceland, Liechtenstein, Norway, the United Kingdom or Switzerland, Vaulty asks first. Nothing is sent unless you say yes.
 - Elsewhere it is on when you start, and the welcome page says so.
-  [TO DECIDE: from 13 May 2027, India's DPDP Rules expect consent given by a clear action. Ask first in India too, as in Europe, or rely on a lawyer's view that this is covered.]
+- In India, Vaulty will ask first, as in Europe, once the consent rules under India's DPDP Act take effect (13 May 2027). Until then it works as it does elsewhere.
 - Anywhere, turn it on or off under **You → Share usage data**. Turning it off stops it at once, deletes what hasn't been sent yet and resets the ID your usage is counted under.
 
 We don't use it for advertising, and the advertising features of Google Analytics are turned off. Google processes the data for us and may store it outside your country. See [how Google uses data from apps that use its services](https://policies.google.com/technologies/partner-sites).
