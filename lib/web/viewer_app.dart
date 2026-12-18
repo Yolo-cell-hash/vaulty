@@ -407,25 +407,34 @@ class SiteLinks extends StatelessWidget {
     'Delete your data': '/delete-account/',
   };
 
+  /// Opens a page of the site in this tab. Swapped out in tests.
+  @visibleForTesting
+  static void Function(String path) open = (path) => launchUrl(Uri.parse(path), webOnlyWindowName: '_self');
+
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 18,
-    runSpacing: 6,
-    children: [
-      for (final MapEntry(key: label, value: path) in links.entries)
-        Semantics(
-          link: true,
-          child: GestureDetector(
-            onTap: () => launchUrl(Uri.parse(path), webOnlyWindowName: '_self'),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Text(
-                label,
-                style: context.type.caption.copyWith(color: context.vc.brand, decoration: TextDecoration.underline),
+  Widget build(BuildContext context) {
+    final style = context.type.caption.copyWith(color: context.vc.brand, decoration: TextDecoration.underline);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      children: [
+        // TextButtons, so each link takes keyboard focus and opens with Enter.
+        for (final MapEntry(key: label, value: path) in links.entries)
+          Semantics(
+            link: true,
+            child: TextButton(
+              onPressed: () => open(path),
+              style: TextButton.styleFrom(
+                foregroundColor: context.vc.brand,
+                textStyle: style,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
+              child: Text(label),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }

@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:markdown/markdown.dart' as md;
 
+import 'site_glyphs.dart';
+
 /// One page of the site.
 class SitePage {
   const SitePage({
@@ -93,6 +95,9 @@ const _assets = {
   'assets/fonts/InstrumentSans-600.ttf': 'assets/fonts/InstrumentSans-600.ttf',
   'assets/fonts/InstrumentSans-700.ttf': 'assets/fonts/InstrumentSans-700.ttf',
   'assets/fonts/OFL-InstrumentSans.txt': 'assets/fonts/OFL-InstrumentSans.txt',
+  'assets/fonts/DMMono-Medium.ttf': 'assets/fonts/DMMono-Medium.ttf',
+  'assets/fonts/OFL-DMMono.txt': 'assets/fonts/OFL-DMMono.txt',
+  'site/assets/vo.png': 'assets/vo.png',
   'web/icons/Icon-192.png': 'assets/icon-192.png',
   'web/favicon.png': 'assets/favicon.png',
 };
@@ -101,8 +106,11 @@ const _assets = {
 final placeholder = RegExp(r'\[(?:TO FILL|TO DECIDE)(?::[^\]]*)?\]');
 
 const _draftBanner =
-    '  <div class="draft">Draft: this page needs a lawyer\'s review before Vaulty launches. '
-    'Highlighted text is still to be filled in or decided.</div>';
+    '      <div class="draft">{{g:warning}}<span>Draft: this page needs a lawyer\'s review before Vaulty launches. '
+    'Highlighted text is still to be filled in or decided.</span></div>';
+
+/// Where pages place a glyph: {{g:lock}}.
+final _glyph = RegExp(r'\{\{g:([a-z]+)\}\}');
 
 /// What a build made: the pages, and the placeholders left in each.
 class SiteBuild {
@@ -122,13 +130,20 @@ SiteBuild renderSite(Directory root) {
   final todo = <String, List<String>>{};
   for (final page in pages) {
     final source = File('${root.path}/${page.source}').readAsStringSync();
-    final body = page.isMarkdown ? _markdown(source) : source;
+    final body = page.isMarkdown ? '<article>\n${_markdown(source)}</article>' : source;
     var html = layout
         .replaceAll('{{title}}', _escape(page.title))
         .replaceAll('{{description}}', _escape(page.description))
         .replaceAll('{{bodyClass}}', page.isMarkdown ? 'doc' : 'page')
         .replaceAll('{{banner}}', page.draft ? _draftBanner : '')
-        .replaceAll('{{content}}', body);
+        .replaceAll('{{content}}', body)
+        // The capsule's lens sits under the page you're on, as in the app's tab bar.
+        .replaceAll('<a class="tab" href="${page.url}">', '<a class="tab" href="${page.url}" aria-current="page">')
+        .replaceAll(
+          '<a class="tab hide-narrow" href="${page.url}">',
+          '<a class="tab hide-narrow" href="${page.url}" aria-current="page">',
+        )
+        .replaceAllMapped(_glyph, (m) => glyphSvg(m[1]!));
     todo[page.url] = [for (final m in placeholder.allMatches(html)) m[0]!];
     html = html.replaceAllMapped(placeholder, (m) => '<mark class="todo">${m[0]}</mark>');
     files[page.outFile] = html;

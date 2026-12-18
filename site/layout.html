@@ -6,32 +6,42 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="{{description}}">
+  <meta name="theme-color" content="#F1EEFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09080F" media="(prefers-color-scheme: dark)">
   <title>{{title}}</title>
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body class="{{bodyClass}}">
-  <header class="top">
-    <a class="brand" href="/"><img src="/assets/icon-192.png" alt="" width="32" height="32"> Vaulty</a>
-    <nav>
-      <a href="/about/">About</a>
-      <a href="/privacy/">Privacy</a>
-      <a class="pill" href="/open/">Open your vault</a>
-    </nav>
+  <header class="top wrap">
+    <div class="capsule">
+      <a class="wordmark" href="/" aria-label="Vaulty home">vaulty</a>
+      <nav class="tabs" aria-label="Site">
+        <a class="tab hide-narrow" href="/">Home</a>
+        <a class="tab" href="/about/">About</a>
+        <a class="tab hide-narrow" href="/privacy/">Privacy</a>
+        <a class="pill" href="/open/">Open your vault</a>
+      </nav>
+    </div>
   </header>
-{{banner}}
   <main>
+    <div class="wrap">
+{{banner}}
 {{content}}
+    </div>
   </main>
   <footer>
-    <nav>
-      <a href="/about/">About</a>
-      <a href="/privacy/">Privacy policy</a>
-      <a href="/terms/">Terms of use</a>
-      <a href="/delete-account/">Delete your data</a>
-      <a href="/open/">Open your vault</a>
-    </nav>
-    <p>Vaulty is made by [TO FILL: company or developer name]. Questions about your data: [TO FILL: contact email].</p>
+    <div class="wrap">
+      <a class="wordmark" href="/" aria-label="Vaulty home">vaulty</a>
+      <nav aria-label="Footer">
+        <a href="/about/">About</a>
+        <a href="/privacy/">Privacy policy</a>
+        <a href="/terms/">Terms of use</a>
+        <a href="/delete-account/">Delete your data</a>
+        <a href="/open/">Open your vault</a>
+      </nav>
+      <p>Vaulty is made by [TO FILL: company or developer name]. Questions about your data: [TO FILL: contact email].</p>
+    </div>
   </footer>
 </body>
 </html>

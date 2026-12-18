@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -287,6 +287,36 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
       expect(SiteLinks.links['Privacy'], '/privacy/');
+    });
+
+    testWidgets('the site links take keyboard focus and open with Enter', (tester) async {
+      final opened = <String>[];
+      final original = SiteLinks.open;
+      SiteLinks.open = opened.add;
+      addTearDown(() => SiteLinks.open = original);
+      await pump(tester);
+      for (final label in SiteLinks.links.keys) {
+        expect(
+          find.ancestor(of: find.text(label), matching: find.byType(TextButton)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      final privacy = find.ancestor(of: find.text('Privacy'), matching: find.byType(TextButton));
+      bool focused() {
+        final node = FocusManager.instance.primaryFocus;
+        return node?.context != null &&
+            find.descendant(of: privacy, matching: find.byWidget(node!.context!.widget)).evaluate().isNotEmpty;
+      }
+
+      for (var i = 0; i < 20 && !focused(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(focused(), isTrue, reason: 'Tab never reached the Privacy link');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(opened, ['/privacy/']);
     });
 
     testWidgets('shows the vault read-only, hides sensitive details until asked, and searches', (tester) async {

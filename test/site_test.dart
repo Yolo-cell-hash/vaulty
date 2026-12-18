@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/build_site.dart';
+import '../tool/site_glyphs.dart';
 
 /// The website's own pages (tool/build_site.dart): they build, link only to
 /// pages that exist, run no scripts, and the legal ones cover what India's DPDP
@@ -106,6 +107,29 @@ void main() {
     expect(delete, contains('You → Account → Delete account'));
   });
 
+  test('pages are drawn with the app\'s pieces: glyphs, the nav capsule and its lens', () {
+    for (final MapEntry(key: file, value: html) in site.files.entries) {
+      expect(html, isNot(contains('{{')), reason: '$file has a placeholder the build left in');
+      expect(html, contains('class="capsule"'), reason: file);
+    }
+    expect(page('/'), contains('<svg class="g" viewBox="0 0 24 24"'));
+    expect(page('/'), contains('class="phone"'));
+    expect(page('/'), contains('<a class="tab hide-narrow" href="/" aria-current="page">'));
+    expect(page('/about/'), contains('<a class="tab" href="/about/" aria-current="page">'));
+    expect(page('/privacy/'), contains('href="/privacy/" aria-current="page"'));
+    expect(page('/terms/'), isNot(contains('aria-current')));
+    expect(page('/privacy/'), contains('<article>'));
+  });
+
+  test('every website glyph draws', () {
+    for (final name in glyphNames) {
+      final svg = glyphSvg(name);
+      expect(svg, startsWith('<svg class="g"'), reason: name);
+      expect(svg, isNot(contains('NaN')), reason: name);
+    }
+    expect(() => glyphSvg('nope'), throwsArgumentError);
+  });
+
   test('writes pages and assets without touching the viewer build', () {
     final out = Directory.systemTemp.createTempSync('site');
     addTearDown(() => out.deleteSync(recursive: true));
@@ -121,6 +145,8 @@ void main() {
       'assets/fonts/InstrumentSans-700.ttf',
       'assets/icon-192.png',
       'assets/favicon.png',
+      'assets/vo.png',
+      'assets/fonts/DMMono-Medium.ttf',
     ]) {
       expect(File('${out.path}/$path').existsSync(), isTrue, reason: path);
     }

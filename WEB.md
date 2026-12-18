@@ -13,8 +13,12 @@ The website has two parts:
 
 The pages are built by [tool/build_site.dart](tool/build_site.dart) from the Markdown files, so the repo and the site
 say the same thing. They run no scripts, set no cookies and load nothing from other sites (their own Content Security
-Policy says so), and they share one stylesheet, [site/assets/site.css](site/assets/site.css), in the app's colours and
-type. **The policies are drafts:** each shows a banner saying it needs a lawyer's review, and every
+Policy says so). They're drawn like the app ([DESIGN.md](DESIGN.md)): one stylesheet,
+[site/assets/site.css](site/assets/site.css), copies the light and dark tokens from `lib/theme/app_theme.dart` and the
+glass, hero and backdrop recipes from `lib/widgets/glass.dart`, the header is a frosted capsule like the tab bar, and
+pages place Vaulty Glyphs as `{{g:name}}`, drawn as inline SVG from the same coordinates by
+[tool/site_glyphs.dart](tool/site_glyphs.dart). The landing page shows an example home screen built from those pieces.
+When you change a token or a glyph in the app, change it there too. **The policies are drafts:** each shows a banner saying it needs a lawyer's review, and every
 `[TO FILL: ...]` or `[TO DECIDE: ...]` is highlighted on the page. `dart run tool/build_site.dart` lists how many are
 left on each page. [test/site_test.dart](test/site_test.dart) checks the links, the banner and that the privacy
 policy keeps the sections a DPDP and GDPR notice needs.

@@ -21,7 +21,7 @@ You must be 18 or older, and able to make a binding agreement where you live. [T
 ## 3. Your vault, your keys
 
 - What you save in Vaulty is yours. You give us only the right to store and transmit it in encrypted form, so that Vaulty works.
-- Your vault is encrypted on your phone with keys we never have. That means **we can't recover it for you.** If you lose every phone that has your vault and your recovery key, nobody can open it, including us. Keep your recovery key somewhere safe, and make backups with **You → Backup**.
+- Your vault is encrypted on your phone with keys we never have. That means **we can't recover it for you.** If you lose every phone that has your vault, the copy of its key in your iCloud Keychain or Google account backup, and your recovery key, nobody can open it, including us. Keep your recovery key somewhere safe, and make backups with **You → Backup**.
 - Vaulty is a convenience, not a legal record. Keep the originals of important documents.
 
 ## 4. Reminders

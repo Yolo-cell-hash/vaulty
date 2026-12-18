@@ -186,7 +186,8 @@ When data goes from the EU, the UK or Switzerland to a country without an adequa
 |---|---|
 | Account details | Until you delete your account |
 | Encrypted items and photos | Until you delete them, or your account |
-| Records of deleted items and photos | 30 days, then cleared automatically |
+| Records that a photo was deleted | 30 days, then cleared automatically |
+| Records that an item was deleted (its ID and version number, nothing it said) | Until you delete your account. [TO DECIDE: 30 days, once automatic clean-up of these records is in place.] |
 | Device approval requests | Deleted once used |
 | Website sessions in your account | Until you delete your account. [TO DECIDE: a shorter period, once automatic clean-up is in place.] |
 | The website's temporary account and link record | [TO FILL: retention once automatic clean-up is in place.] |

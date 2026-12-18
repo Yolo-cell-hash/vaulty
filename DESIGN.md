@@ -118,6 +118,9 @@ next to its neighbours to check its weight.
 `SectionHeader` · `CountdownTag` · `CategoryLabel` · `Monogram` · `UnderlineTabs` (glass pill filters) · `VChip` ·
 `ListGroup` / `ListRow` · `EmptyState` · `Spinner` · `toaster` / `showToast` · `confirmDialog` · `Wordmark`
 
+The website's own pages follow this file too: `site/assets/site.css` copies the tokens and glass recipes, and
+`tool/site_glyphs.dart` draws the glyphs it uses as SVG (see WEB.md). Keep them in step when a token or glyph changes.
+
 Glass pieces live in `lib/widgets/glass.dart`: `GlassBackdrop`, `FrostedGlass`, `glassDecoration`, `glassCircle`,
 `heroDecoration`, `lensDecoration`, `EyeToggle` and `MaskedValue`.
 
