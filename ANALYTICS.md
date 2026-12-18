@@ -41,6 +41,10 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `person_or_tag_renamed`, `person_or_tag_removed` | | |
 | `person_added` | `has_photo` | How often people are added from the People row, and with a photo |
 | `person_photo_changed` | `has_photo` (false when the photo was removed) | |
+| `group_added` | `suggested` (one of Family, Work, Friends) | Whether people use groups, and the starting ones |
+| `group_renamed`, `group_removed` | | |
+| `person_groups_changed` | `groups` (how many the person is in now) | |
+| `group_filter_picked` | `is_all` | Whether the group chips get used. Group names are never sent |
 | `calendar_access_answered` | `granted` | |
 | `calendar_sync_changed`, `calendar_radar_changed` | `turned_on` | Calendar linked or not |
 | `calendar_imported` | `picked` | |
