@@ -149,6 +149,10 @@ final class UsageEvent {
 
   UsageEvent.personRemoved() : this._('person_or_tag_removed');
 
+  UsageEvent.personAdded({required bool withPhoto}) : this._('person_added', {'has_photo': withPhoto});
+
+  UsageEvent.personPhotoChanged({required bool removed}) : this._('person_photo_changed', {'has_photo': !removed});
+
   UsageEvent.calendarAccess({required bool granted}) : this._('calendar_access_answered', {'granted': granted});
 
   UsageEvent.calendarImported({required int picked}) : this._('calendar_imported', {'picked': picked});

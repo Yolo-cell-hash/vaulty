@@ -4,18 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
 import '../services/analytics.dart';
+import '../services/attachment_store.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
+import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glyphs.dart';
-import '../widgets/read_only.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/nav_bar.dart';
+import '../widgets/person_widgets.dart';
+import '../widgets/read_only.dart';
 import '../widgets/tag_widgets.dart';
+import 'capture/draft.dart';
 import 'capture/quick_capture_screen.dart';
+import 'memory_editor_screen.dart';
 
 /// Everything about one person ("Mom") or tag ("#car").
 class TagScreen extends ConsumerStatefulWidget {
@@ -56,12 +61,21 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     }
   }
 
+  /// A person's name and photo, in one sheet. A rename onto someone else's
+  /// name merges the two, and the page follows the one that stays.
+  Future<void> _editPerson(Tag person) async {
+    final saved = await showEditPersonSheet(context, person);
+    if (saved != null && saved.id != _tagId && mounted) setState(() => _tagId = saved.id);
+  }
+
   Future<void> _delete(Tag tag) async {
     if (blockedWhileReadOnly(context)) return;
     final ok = await confirmDialog(
       context,
       title: 'Remove ${tag.label}?',
-      message: 'Your memories stay. They just won’t be linked to ${tag.label} anymore.',
+      message: tag.isPerson
+          ? 'Your memories stay. They just won’t be linked to ${tag.label} anymore, and their photo goes.'
+          : 'Your memories stay. They just won’t be linked to ${tag.label} anymore.',
       confirm: 'Remove',
       destructive: true,
     );
@@ -69,6 +83,20 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     final nav = Navigator.of(context);
     await ref.read(vaultProvider.notifier).deleteTag(tag.id);
     nav.pop();
+  }
+
+  void _add(Tag tag) {
+    if (blockedWhileReadOnly(context)) return;
+    if (tag.isPerson) {
+      showVSheet<void>(context, (_) => AddForPersonSheet(person: tag), isScrollControlled: true);
+      return;
+    }
+    Analytics.track(UsageEvent.captureStarted(CaptureSource.personPage));
+    presentFlow<void>(
+      context,
+      AppScreen.quickCapture,
+      (_) => QuickCaptureScreen(initialText: ' #${tag.name}', cursorAtStart: true, source: CaptureSource.personPage),
+    );
   }
 
   @override
@@ -81,8 +109,16 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     if (tag == null) {
       return const Scaffold(body: Center(child: Spinner()));
     }
+    final hasPhoto = tag.isPerson && ref.watch(personPhotoProvider(tag.id)) != null;
     final dated = items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
     final bank = items.where((m) => !m.hasExpiry).toList();
+    // Photos on their memories, newest first. Secret items keep theirs to
+    // their own page, behind the unlock.
+    final photos = [
+      for (final m in [...items]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
+        if (!m.isSensitive)
+          for (final a in m.attachments) (memory: m, photo: a),
+    ];
 
     return Scaffold(
       appBar: vAppBar(
@@ -90,7 +126,11 @@ class _TagScreenState extends ConsumerState<TagScreen> {
         leading: VIconButton(G.chevronLeft, label: 'Back', onTap: () => Navigator.pop(context)),
         largeTitle: tag.label,
         actions: [
-          VIconButton(G.pen, label: 'Rename', onTap: () => _rename(tag)),
+          VIconButton(
+            G.pen,
+            label: tag.isPerson ? 'Edit ${tag.name}' : 'Rename',
+            onTap: () => tag.isPerson ? _editPerson(tag) : _rename(tag),
+          ),
           VIconButton(G.trash, label: 'Remove', color: c.danger, onTap: () => _delete(tag)),
           const SizedBox(width: 8),
         ],
@@ -105,7 +145,28 @@ class _TagScreenState extends ConsumerState<TagScreen> {
                 child: Row(
                   children: [
                     if (tag.isPerson)
-                      Monogram(tag: tag, size: 72, ring: true)
+                      Pressable(
+                        onTap: () => _editPerson(tag),
+                        semanticLabel: hasPhoto ? 'Change ${tag.name}’s photo' : 'Add a photo of ${tag.name}',
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            PersonAvatar(person: tag, size: 72, ring: true),
+                            if (!hasPhoto)
+                              Positioned(
+                                right: -2,
+                                bottom: -2,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(color: c.brandDeep, shape: BoxShape.circle),
+                                  alignment: Alignment.center,
+                                  child: VIcon(G.plus, size: 14, color: Colors.white, stroke: 2),
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
                     else
                       Container(
                         width: 72,
@@ -137,17 +198,22 @@ class _TagScreenState extends ConsumerState<TagScreen> {
                   ],
                 ),
               ),
+              if (tag.isPerson) _QuickAdd(person: tag),
               if (items.isEmpty)
                 EmptyState(
                   title: 'Nothing here yet',
                   subtitle: tag.isPerson
-                      ? 'Sizes, birthdays, the gift they loved. Keep it all here.'
+                      ? 'Their birthday, sizes, the gift they loved. Add them right here.'
                       : 'Add ${tag.label} to anything to group it here.',
                   mood: MascotMood.wink,
                   size: 100,
                 ),
               if (dated.isNotEmpty) ...[const SectionHeader(title: 'Coming up'), MemoryList(items: dated)],
               if (bank.isNotEmpty) ...[const SectionHeader(title: 'Good to know'), MemoryGrid(items: bank)],
+              if (photos.isNotEmpty) ...[
+                const SectionHeader(title: 'Photos'),
+                _PhotoStrip(photos: photos),
+              ],
             ],
           ),
           Positioned(
@@ -157,21 +223,186 @@ class _TagScreenState extends ConsumerState<TagScreen> {
             child: VButton(
               label: tag.isPerson ? 'Add something for ${tag.name}' : 'Add to ${tag.label}',
               icon: G.plus,
-              onPressed: () {
-                Analytics.track(UsageEvent.captureStarted(CaptureSource.personPage));
-                presentFlow<void>(
-                  context,
-                  AppScreen.quickCapture,
-                  (_) => QuickCaptureScreen(
-                    initialText: tag.isPerson ? "${tag.name}'s " : ' #${tag.name}',
-                    cursorAtStart: !tag.isPerson,
-                    source: CaptureSource.personPage,
-                  ),
-                );
-              },
+              onPressed: () => _add(tag),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One-tap shortcuts under a person's name: the kinds of things people keep
+/// about someone, each opening the editor already filled in for them.
+class _QuickAdd extends StatelessWidget {
+  const _QuickAdd({required this.person});
+
+  final Tag person;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 64,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(Space.page, 18, Space.page, 6),
+        children: [
+          for (final kind in PersonAddKind.values) ...[
+            VChip(label: kind.chip, icon: kind.glyph, onTap: () => startPersonAdd(context, person, kind)),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Photos from a person's memories, three across; each opens its memory.
+class _PhotoStrip extends StatelessWidget {
+  const _PhotoStrip({required this.photos});
+
+  final List<({Memory memory, Attachment photo})> photos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.page),
+      child: GridView.count(
+        crossAxisCount: 3,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          for (final p in photos)
+            Pressable(
+              onTap: () => openMemory(context, p.memory),
+              semanticLabel: 'Photo on ${p.memory.title}',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: EncryptedImage(attachment: p.photo),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What can be added from a person's page.
+enum PersonAddKind {
+  birthday('Birthday', 'Their birthday, with a reminder every year', 'Birthday', G.cake),
+  date('A date', 'An anniversary, a renewal, an appointment', 'Date', G.calendar),
+  fact('A fact', 'A favourite colour, a flower, a gift idea', 'Fact', G.sparkle),
+  size('A size', 'Clothes, shoes, a ring', 'Size', G.ruler),
+  photo('A photo', 'From your camera or library', 'Photo', G.image),
+  typed('Just say it', 'Type it the way you’d say it', 'Type it', G.pen);
+
+  const PersonAddKind(this.title, this.subtitle, this.chip, this.glyph);
+
+  final String title;
+  final String subtitle;
+  final String chip;
+  final G glyph;
+}
+
+/// The new memory a person's page starts for [kind], tagged with [person].
+/// Photo and "just say it" start elsewhere, so they have none.
+@visibleForTesting
+Memory? personDraft(Tag person, PersonAddKind kind) {
+  final base = switch (kind) {
+    PersonAddKind.birthday => blankMemory(
+      title: '${person.name}’s birthday',
+      category: MemoryCategory.other,
+      keys: const ['Gift ideas'],
+      recurrence: Recurrence.yearly,
+    ),
+    PersonAddKind.date => blankMemory(category: MemoryCategory.other),
+    PersonAddKind.fact => blankMemory(keys: const ['Detail']),
+    PersonAddKind.size => blankMemory(category: MemoryCategory.measurement, keys: const ['Size', 'Brand']),
+    PersonAddKind.photo || PersonAddKind.typed => null,
+  };
+  return base?.copyWith(tags: [person]);
+}
+
+/// Starts adding [kind] for [person], right from their page.
+Future<void> startPersonAdd(BuildContext context, Tag person, PersonAddKind kind) async {
+  if (blockedWhileReadOnly(context)) return;
+  Analytics.track(UsageEvent.captureStarted(CaptureSource.personPage));
+  if (kind == PersonAddKind.typed) {
+    presentFlow<void>(
+      context,
+      AppScreen.quickCapture,
+      (_) => QuickCaptureScreen(initialText: "${person.name}'s ", source: CaptureSource.personPage),
+    );
+    return;
+  }
+  if (kind == PersonAddKind.photo) {
+    final photo = await pickPhoto(context, title: 'A photo for ${person.name}');
+    if (photo == null || !context.mounted) {
+      if (photo != null) await AttachmentStore.remove(photo);
+      return;
+    }
+    final draft = blankMemory(
+      title: person.name,
+      category: MemoryCategory.other,
+    ).copyWith(tags: [person], attachments: [photo]);
+    presentFlow<void>(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(initial: draft, isNew: true, source: CaptureSource.personPage),
+    );
+    return;
+  }
+  presentFlow<void>(
+    context,
+    AppScreen.editor,
+    (_) => MemoryEditorScreen(
+      initial: personDraft(person, kind)!,
+      isNew: true,
+      source: CaptureSource.personPage,
+      pickDateFirst: kind == PersonAddKind.birthday || kind == PersonAddKind.date,
+    ),
+  );
+}
+
+/// "Add something for Mom": a birthday, a date, a fact, a size or a photo,
+/// already for them, without leaving their page.
+class AddForPersonSheet extends StatelessWidget {
+  const AddForPersonSheet({super.key, required this.person});
+
+  final Tag person;
+
+  @override
+  Widget build(BuildContext context) {
+    final nav = Navigator.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Add for ${person.name}', style: context.type.headline),
+            const SizedBox(height: 4),
+            Text('Pick what it is. It’s saved with ${person.name} already.', style: context.type.bodySoft),
+            const SizedBox(height: 20),
+            ListGroup(
+              children: [
+                for (final kind in PersonAddKind.values)
+                  ListRow(
+                    title: kind.title,
+                    subtitle: kind.subtitle,
+                    glyph: kind.glyph,
+                    onTap: () {
+                      // Close this sheet, then start from the page underneath.
+                      nav.pop();
+                      startPersonAdd(nav.context, person, kind);
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -256,7 +487,7 @@ class ManageTagsScreen extends ConsumerWidget {
     ListRow row(Tag t) => ListRow(
       title: t.isPerson ? t.name : '#${t.name}',
       subtitle: '${t.uses} ${t.uses == 1 ? 'memory' : 'memories'}',
-      leading: t.isPerson ? Monogram(tag: t, size: 28) : VIcon(G.hash, size: 20, color: c.inkSoft),
+      leading: t.isPerson ? PersonAvatar(person: t, size: 28) : VIcon(G.hash, size: 20, color: c.inkSoft),
       onTap: () => openTag(context, t),
     );
 
@@ -280,10 +511,14 @@ class ManageTagsScreen extends ConsumerWidget {
               mood: MascotMood.wink,
               size: 100,
             ),
-          if (people.isNotEmpty) ...[
-            ListGroup(header: 'People', children: people.map(row).toList()),
-            const SizedBox(height: 24),
-          ],
+          ListGroup(
+            header: 'People',
+            children: [
+              ListRow(title: 'Add a person', glyph: G.plus, onTap: () => showAddPersonSheet(context)),
+              ...people.map(row),
+            ],
+          ),
+          const SizedBox(height: 24),
           if (tags.isNotEmpty) ListGroup(header: 'Tags', children: tags.map(row).toList()),
         ],
       ),

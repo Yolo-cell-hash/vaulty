@@ -69,7 +69,8 @@ The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key",
 item shape as the `.vault` backup, plus each uploaded photo's id, type, key (base64) and sealed size. Phones from
 before photo sync ignore `photos`. A conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was
 made>}` inside the box, so the server can't tell a copy from any other new item; phones that don't know the field
-ignore it.
+ignore it. A person's profile (the item that holds their photo, added from the People row) has `"isProfile": true`
+inside `memory`, also sealed, so on the server it looks like any other item and its photo like any other photo.
 Writes go through a transaction that checks the version it read, so two phones can't silently overwrite each other.
 
 **Live sync:** each signed-in phone keeps a Firestore listener on its own `items` collection while the app is open,
@@ -82,7 +83,8 @@ the server changed an item since then, and the two versions differ in more than 
 overwritten: the server's version keeps the item id, and this phone's version becomes a new item (new id, new item
 key, the same tags, no photos) marked as a conflict copy. The person keeps one, or both, on the item's page; each
 choice is an ordinary edit or delete, so every phone settles on the same result. An edit still beats a delete.
-Photos merge on their own: both sides' additions and removals are kept, whichever version keeps the item.
+Photos merge on their own: both sides' additions and removals are kept, whichever version keeps the item. A person's
+profile never gets a conflict copy, because it's never listed: the server's version stands, with the merged photos.
 
 **Photos** in Cloud Storage at `vaults/{uid}/photos/{photoId}`, one object each: the photo sealed under its own key,
 content type `application/octet-stream`, no other metadata. The photo id is a random UUID v4 the phone gave the photo

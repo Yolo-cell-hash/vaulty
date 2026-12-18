@@ -299,6 +299,10 @@ class ItemSync {
         // photos both sides settled on); this phone's becomes a conflict copy,
         // so neither edit is lost.
         if (!await takeTheirs(m, r, theirs, merged)) continue;
+        // A person's profile is only a name and a photo, and it's never
+        // listed, so a copy would have nowhere to show. The server's copy
+        // stands, with the photos both sides settled on.
+        if (m.isProfile || theirs.memory.isProfile) continue;
         // The copy's id comes from this edit and the server version it met,
         // so a pass that stopped after uploading the copy makes the same one
         // again. Once the server has it, it comes back like any new item.
@@ -413,6 +417,7 @@ class ItemSync {
     reminderMinutes: m.reminderMinutes,
     remind: m.remind,
     isArchived: m.isArchived,
+    isProfile: m.isProfile,
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
     metadata: [for (final e in m.metadata) MetaEntry(id: _newId(), key: e.key, value: e.value)],

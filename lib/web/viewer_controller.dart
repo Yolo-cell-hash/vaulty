@@ -236,7 +236,8 @@ class ViewerController extends ChangeNotifier {
           photos: opened.photos,
           conflict: opened.conflict,
         );
-        if (opened.memory.isArchived) continue;
+        // A person's profile (their photo) is the phone's, not a memory to list.
+        if (opened.memory.isArchived || opened.memory.isProfile) continue;
         items.add(opened.memory);
         if (opened.photos.isNotEmpty) {
           photos[r.id] = [for (final p in opened.photos) WebPhoto(id: p.id, mimeType: p.mimeType)];

@@ -73,7 +73,10 @@ void main() {
     final db = await factory.openDatabase(path, options: current());
     expect(await db.getVersion(), VaultDatabase.schemaVersion);
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
-    expect(cols, containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at']));
+    expect(
+      cols,
+      containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at', 'is_profile']),
+    );
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r['name']);
     expect(tables, containsAll(['tags', 'memory_tags', 'sync_items', 'sync_conflicts', 'sync_photos']));
 
@@ -84,6 +87,7 @@ void main() {
     expect(loaded.remind, isTrue);
     expect(loaded.reminderOffsets, isNull);
     expect(loaded.metadata.single.value, '9812');
+    expect(loaded.isProfile, isFalse);
     await db.close();
   });
 

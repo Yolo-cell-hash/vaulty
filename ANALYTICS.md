@@ -39,6 +39,8 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `vault_searched` | `found` (a range, never the words) | How often search comes up empty |
 | `search_example_used` | | |
 | `person_or_tag_renamed`, `person_or_tag_removed` | | |
+| `person_added` | `has_photo` | How often people are added from the People row, and with a photo |
+| `person_photo_changed` | `has_photo` (false when the photo was removed) | |
 | `calendar_access_answered` | `granted` | |
 | `calendar_sync_changed`, `calendar_radar_changed` | `turned_on` | Calendar linked or not |
 | `calendar_imported` | `picked` | |

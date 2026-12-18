@@ -187,6 +187,8 @@ class VaultBackup {
     'reminderOffsets': m.reminderOffsets,
     'reminderMinutes': m.reminderMinutes,
     'isArchived': m.isArchived,
+    // Only written for a person's profile, so other items read as before.
+    if (m.isProfile) 'isProfile': true,
     'createdAt': m.createdAt.toUtc().toIso8601String(),
     'updatedAt': m.updatedAt.toUtc().toIso8601String(),
     'metadata': [
@@ -244,6 +246,7 @@ class VaultBackup {
       reminderOffsets: (j['reminderOffsets'] as List<dynamic>?)?.map((e) => e as int).toList(),
       reminderMinutes: j['reminderMinutes'] as int?,
       isArchived: j['isArchived'] as bool? ?? false,
+      isProfile: j['isProfile'] as bool? ?? false,
       createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
       updatedAt: DateTime.parse(j['updatedAt'] as String).toLocal(),
       metadata: [

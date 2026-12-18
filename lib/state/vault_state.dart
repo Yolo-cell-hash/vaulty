@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
@@ -20,12 +21,16 @@ import 'sync_state.dart';
 
 const repository = MemoryRepository();
 
+String _newTagId() => const Uuid().v4();
+
 final vaultProvider = AsyncNotifierProvider<VaultNotifier, List<Memory>>(VaultNotifier.new);
 
 class VaultNotifier extends AsyncNotifier<List<Memory>> {
   @override
   Future<List<Memory>> build() async {
-    final items = await repository.loadAll();
+    final all = await repository.loadAll();
+    _profiles = all.where((m) => m.isProfile).toList();
+    final items = _listed(all);
     // Repeating dates roll forward, so refresh the OS queue on every launch,
     // and again whenever the reminder defaults change.
     ref.listen(settingsProvider.select((s) => s.reminders), (_, _) => reschedule());
@@ -115,8 +120,18 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Re-plans every reminder (e.g. after the default time changes).
   void reschedule() => _schedule(_items);
 
+  /// What the vault lists: everything but people's profiles, which only
+  /// [profilesProvider] shows. Sync and backups see them ([snapshot]).
+  static List<Memory> _listed(List<Memory> all) => all.where((m) => !m.isProfile).toList();
+
+  /// People's profiles, as of the last load. [profilesProvider] reads them.
+  List<Memory> get profiles => _profiles;
+  List<Memory> _profiles = const [];
+
   Future<void> _reload() async {
-    final items = await repository.loadAll();
+    final all = await repository.loadAll();
+    _profiles = all.where((m) => m.isProfile).toList();
+    final items = _listed(all);
     _schedule(items);
     // archivedProvider watches this provider, so it reloads on its own;
     // invalidating it from here would be a dependency loop (debug builds
@@ -303,19 +318,101 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   /// Renames or re-emojis a person/tag; renaming onto an existing name merges.
-  Future<String> updateTag(Tag tag) async {
+  /// When both people in a merge had a profile, the one with a photo (the
+  /// newer if both have one) stays and the other goes.
+  Future<String> updateTag(Tag tag) => _serial(() async {
     _writable();
     final survivor = await repository.updateTag(tag);
+    if (survivor != tag.id) await _dropExtraProfiles(survivor);
     Analytics.track(UsageEvent.personRenamed());
     await _reload();
     return survivor;
-  }
+  });
 
-  Future<void> deleteTag(String tagId) async {
+  /// Removes a person or tag from every memory. A person's profile and its
+  /// photo go with them, here and, through sync, on the other phones.
+  Future<void> deleteTag(String tagId) => _serial(() async {
     _writable();
+    for (final p in profilesOf(await repository.loadAll(), tagId)) {
+      await _deleteProfile(p);
+    }
     await repository.deleteTag(tagId);
     Analytics.track(UsageEvent.personRemoved());
     await _reload();
+  });
+
+  /// Adds someone from the People row, with a photo if one was picked. A
+  /// profile item holds them (and the photo) so they're in the vault, and on
+  /// the other phones, before any memory mentions them. Someone already there
+  /// by that name just gets the photo. Returns the person.
+  Future<Tag> addPerson(String name, {Attachment? photo}) => _serial(() async {
+    _writable();
+    final clean = name.trim();
+    final known = await repository.loadTags();
+    final draft = Tag(id: _newTagId(), name: clean, kind: TagKind.person);
+    final person = known.where((t) => t.sameAs(draft)).firstOrNull ?? draft;
+    await _writeProfile(person, photo: photo, keepPhoto: photo == null);
+    Analytics.track(UsageEvent.personAdded(withPhoto: photo != null));
+    await _reload();
+    return person;
+  });
+
+  /// Sets or (with null) removes a person's photo.
+  Future<void> setPersonPhoto(Tag person, Attachment? photo) => _serial(() async {
+    _writable();
+    await _writeProfile(person, photo: photo, keepPhoto: false);
+    Analytics.track(UsageEvent.personPhotoChanged(removed: photo == null));
+    await _reload();
+  });
+
+  /// Saves [person]'s one profile: the one [profileFor] picks, or a new one.
+  /// Any other profile of theirs (two phones may each have made one) goes.
+  /// [keepPhoto] leaves the photo as it is when [photo] is null.
+  Future<void> _writeProfile(Tag person, {Attachment? photo, required bool keepPhoto}) async {
+    final all = profilesOf(await repository.loadAll(), person.id);
+    final current = profileFor(all);
+    final now = DateTime.now();
+    final attachments = photo != null
+        ? [photo]
+        : (keepPhoto ? current?.attachments ?? const <Attachment>[] : const <Attachment>[]);
+    final profile = current == null
+        ? Memory(
+            id: _newTagId(),
+            title: person.name,
+            isProfile: true,
+            createdAt: now,
+            updatedAt: now,
+            tags: [person],
+            attachments: attachments,
+          )
+        : current.copyWith(attachments: attachments, updatedAt: _editTime(current.updatedAt));
+    await repository.save(profile);
+    if (current != null) {
+      final kept = attachments.map((a) => a.id).toSet();
+      for (final a in current.attachments.where((a) => !kept.contains(a.id))) {
+        await AttachmentStore.remove(a);
+      }
+    }
+    for (final extra in all.where((p) => p.id != profile.id)) {
+      await _deleteProfile(extra);
+    }
+  }
+
+  Future<void> _dropExtraProfiles(String personId) async {
+    final all = profilesOf(await repository.loadAll(), personId);
+    final keep = profileFor(all);
+    for (final extra in all.where((p) => p.id != keep?.id)) {
+      await _deleteProfile(extra);
+    }
+  }
+
+  /// A profile goes at once, with no undo window: removing a person asked
+  /// first, and a replaced profile is never shown. Sync passes the delete on.
+  Future<void> _deleteProfile(Memory profile) async {
+    await repository.delete(profile.id);
+    for (final a in profile.attachments) {
+      await AttachmentStore.remove(a);
+    }
   }
 
   /// Everything in the vault, archived items included, for backups.
@@ -369,6 +466,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     await AttachmentStore.wipe();
     await VaultDatabase.destroy();
     if (!signedOut) Analytics.track(UsageEvent.vaultErased());
+    _profiles = const [];
     state = const AsyncData([]);
   }
 }
@@ -404,6 +502,49 @@ final tagsProvider = FutureProvider<List<Tag>>((ref) async {
 final peopleProvider = Provider<List<Tag>>(
   (ref) => (ref.watch(tagsProvider).value ?? const <Tag>[]).where((t) => t.isPerson).toList(),
 );
+
+/// Each person's profile (their photo) by person id. Only people with one.
+final profilesProvider = Provider<Map<String, Memory>>((ref) {
+  ref.watch(vaultProvider);
+  final byPerson = <String, List<Memory>>{};
+  for (final m in ref.read(vaultProvider.notifier).profiles) {
+    for (final t in m.people) {
+      (byPerson[t.id] ??= []).add(m);
+    }
+  }
+  return {for (final e in byPerson.entries) e.key: profileFor(e.value)!};
+});
+
+/// A person's photo, once it's on this phone (a photo still on its way from
+/// another phone shows too, as a placeholder).
+final personPhotoProvider = Provider.family<Attachment?, String>(
+  (ref, personId) => ref.watch(profilesProvider.select((p) => p[personId]?.attachments.firstOrNull)),
+);
+
+/// People for the People row: anyone a memory mentions, and anyone added
+/// there who has a profile but nothing else yet.
+final peopleRowProvider = Provider<List<Tag>>((ref) {
+  final profiles = ref.watch(profilesProvider);
+  return ref.watch(peopleProvider).where((p) => p.uses > 0 || profiles.containsKey(p.id)).toList();
+});
+
+/// The live profiles that are tagged with person [personId].
+List<Memory> profilesOf(List<Memory> all, String personId) => [
+  for (final m in all)
+    if (m.isProfile && m.tags.any((t) => t.id == personId)) m,
+];
+
+/// The profile that counts when a person has more than one (two phones each
+/// made one before they synced): one with a photo first, then the newest.
+Memory? profileFor(List<Memory> profiles) {
+  if (profiles.isEmpty) return null;
+  final sorted = [...profiles]
+    ..sort((a, b) {
+      final photo = (b.attachments.isNotEmpty ? 1 : 0) - (a.attachments.isNotEmpty ? 1 : 0);
+      return photo != 0 ? photo : b.updatedAt.compareTo(a.updatedAt);
+    });
+  return sorted.first;
+}
 
 final archivedProvider = FutureProvider<List<Memory>>((ref) async {
   ref.watch(vaultProvider);

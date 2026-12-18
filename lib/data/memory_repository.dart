@@ -106,8 +106,8 @@ class MemoryRepository {
     await txn.rawInsert(
       '''
         INSERT INTO memories (id, title, raw_content, category, is_sensitive, expiry_date, recurrence,
-          reminder_offsets, reminder_minutes, remind, is_archived, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          reminder_offsets, reminder_minutes, remind, is_archived, is_profile, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title = excluded.title,
           raw_content = excluded.raw_content,
@@ -119,6 +119,7 @@ class MemoryRepository {
           reminder_minutes = excluded.reminder_minutes,
           remind = excluded.remind,
           is_archived = excluded.is_archived,
+          is_profile = excluded.is_profile,
           deleted_at = NULL,
           updated_at = excluded.updated_at''',
       [
@@ -133,6 +134,7 @@ class MemoryRepository {
         m.reminderMinutes,
         m.remind ? 1 : 0,
         m.isArchived ? 1 : 0,
+        m.isProfile ? 1 : 0,
         _stamp(m.createdAt),
         _stamp(m.updatedAt),
       ],
@@ -222,13 +224,14 @@ class MemoryRepository {
 
   // ----------------------------------------------------------------- tags --
 
-  /// All people and tags with how many live memories use each.
+  /// All people and tags with how many live memories use each. A person's
+  /// profile isn't a memory, so it isn't counted.
   Future<List<Tag>> loadTags() async {
     final db = await _db;
     final rows = await db.rawQuery('''
       SELECT t.id, t.name, t.kind, t.emoji,
         (SELECT COUNT(*) FROM memory_tags mt JOIN memories m ON m.id = mt.memory_id
-          WHERE mt.tag_id = t.id AND m.is_archived = 0 AND m.deleted_at IS NULL) AS uses
+          WHERE mt.tag_id = t.id AND m.is_archived = 0 AND m.deleted_at IS NULL AND m.is_profile = 0) AS uses
       FROM tags t ORDER BY uses DESC, t.name COLLATE NOCASE''');
     return rows.map(_tagFromRow).toList();
   }
@@ -329,7 +332,7 @@ class MemoryRepository {
           '''
           SELECT f.memory_id AS id FROM memories_fts f
           JOIN memories m ON m.id = f.memory_id
-          WHERE memories_fts MATCH ? AND m.is_archived = 0 AND m.deleted_at IS NULL
+          WHERE memories_fts MATCH ? AND m.is_archived = 0 AND m.deleted_at IS NULL AND m.is_profile = 0
           ORDER BY bm25(memories_fts, 0.0, 10.0, 1.0, 4.0)
           LIMIT 50''',
           [match],
@@ -356,7 +359,7 @@ class MemoryRepository {
         .join(' AND ');
     final args = [for (final t in terms) ...List.filled(4, '%$t%')];
     final rows = await db.rawQuery(
-      'SELECT m.id FROM memories m WHERE m.is_archived = 0 AND m.deleted_at IS NULL AND $like '
+      'SELECT m.id FROM memories m WHERE m.is_archived = 0 AND m.deleted_at IS NULL AND m.is_profile = 0 AND $like '
       'ORDER BY m.updated_at DESC LIMIT 50',
       args,
     );
@@ -461,6 +464,7 @@ class MemoryRepository {
     reminderMinutes: r['reminder_minutes'] as int?,
     remind: (r['remind'] as int? ?? 1) == 1,
     isArchived: (r['is_archived'] as int) == 1,
+    isProfile: (r['is_profile'] as int? ?? 0) == 1,
     createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
     updatedAt: DateTime.parse(r['updated_at'] as String).toLocal(),
     metadata: meta,

@@ -93,6 +93,8 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.searchExampleUsed(),
   UsageEvent.personRenamed(),
   UsageEvent.personRemoved(),
+  UsageEvent.personAdded(withPhoto: true),
+  UsageEvent.personPhotoChanged(removed: true),
   UsageEvent.calendarAccess(granted: false),
   UsageEvent.calendarImported(picked: 12),
   UsageEvent.calendarSync(on: true),

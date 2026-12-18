@@ -124,6 +124,11 @@ The website's own pages follow this file too: `site/assets/site.css` copies the 
 Glass pieces live in `lib/widgets/glass.dart`: `GlassBackdrop`, `FrostedGlass`, `glassDecoration`, `glassCircle`,
 `heroDecoration`, `lensDecoration`, `EyeToggle` and `MaskedValue`.
 
+People live in `lib/widgets/person_widgets.dart`: `PersonAvatar` (their photo in a circle, or the `Monogram` when
+they have none; use it wherever a person shows), `NewPersonBubble` (the glass **+** that starts the People row, like a
+highlights row) and `PersonSheet` (name and photo, to add or edit someone). A person's page offers the kinds of thing
+to add as chips under their name, and the same list behind its bottom button.
+
 Memory UI lives in `lib/widgets/memory_cards.dart`: `HeroCard`, `DateBlock`, `MemoryRow`, `MemoryList`,
 `FactCard` and `MemoryGrid`.
 
