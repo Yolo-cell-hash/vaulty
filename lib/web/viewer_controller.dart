@@ -302,8 +302,9 @@ class ViewerController extends ChangeNotifier {
     if (bundle == null) throw const ViewerActionFailed('This session has ended.');
     final uid = bundle.uid;
     final held = _held[memory.id];
-    if (baseVersion != null && held?.version != baseVersion)
+    if (baseVersion != null && held?.version != baseVersion) {
       throw const ViewerActionFailed(_changedElsewhere, changedElsewhere: true);
+    }
     final refs = [
       for (final p in held?.photos ?? const <PhotoRef>[])
         if (!remove.contains(p.id)) p,
