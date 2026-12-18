@@ -518,7 +518,7 @@ final profilesProvider = Provider<Map<String, Memory>>((ref) {
 /// A person's photo, once it's on this phone (a photo still on its way from
 /// another phone shows too, as a placeholder).
 final personPhotoProvider = Provider.family<Attachment?, String>(
-  (ref, personId) => ref.watch(profilesProvider.select((p) => p[personId]?.attachments.firstOrNull)),
+  (ref, personId) => ref.watch(profilesProvider.select((p) => avatarOf(p[personId]))),
 );
 
 /// People for the People row: anyone a memory mentions, and anyone added
@@ -541,9 +541,21 @@ Memory? profileFor(List<Memory> profiles) {
   final sorted = [...profiles]
     ..sort((a, b) {
       final photo = (b.attachments.isNotEmpty ? 1 : 0) - (a.attachments.isNotEmpty ? 1 : 0);
-      return photo != 0 ? photo : b.updatedAt.compareTo(a.updatedAt);
+      if (photo != 0) return photo;
+      final newer = b.updatedAt.compareTo(a.updatedAt);
+      // Same second on two phones: the id settles it, the same everywhere.
+      return newer != 0 ? newer : a.id.compareTo(b.id);
     });
   return sorted.first;
+}
+
+/// The photo a profile shows. Normally its only one; if two phones each set
+/// one at once, the merge keeps both, in an order that can differ by phone,
+/// so the choice goes by id to show the same photo everywhere.
+Attachment? avatarOf(Memory? profile) {
+  final photos = profile?.attachments ?? const <Attachment>[];
+  if (photos.length < 2) return photos.firstOrNull;
+  return ([...photos]..sort((a, b) => a.id.compareTo(b.id))).first;
 }
 
 final archivedProvider = FutureProvider<List<Memory>>((ref) async {

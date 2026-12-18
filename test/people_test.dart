@@ -17,6 +17,7 @@ import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/encrypted_image.dart';
 import 'package:vaulty/widgets/person_widgets.dart';
 import 'package:vaulty/widgets/tag_widgets.dart';
 
@@ -214,6 +215,23 @@ void main() {
       expect(ItemSync.decode(ItemSync.encode(profile()))!.isProfile, isTrue);
     });
 
+    test('every phone picks the same profile and the same photo, whatever order it holds them in', () {
+      Attachment photo(String id) => Attachment(id: id, filePath: '$id.vault', mimeType: 'image/jpeg');
+      final one = profile(id: 'b').copyWith(attachments: [photo('x')]);
+      final two = profile(id: 'a').copyWith(attachments: [photo('y')]);
+      expect(profileFor([one, two])!.id, 'a');
+      expect(profileFor([two, one])!.id, 'a');
+      // A photo beats none, and a newer one beats an older one.
+      expect(profileFor([profile(id: 'a', updated: at(5)), one])!.id, 'b');
+      expect(profileFor([two, one.copyWith(updatedAt: at(5))])!.id, 'b');
+
+      final merged = profile().copyWith(attachments: [photo('q'), photo('p')]);
+      expect(avatarOf(merged)!.id, 'p');
+      expect(avatarOf(merged.copyWith(attachments: [photo('p'), photo('q')]))!.id, 'p');
+      expect(avatarOf(profile()), isNull);
+      expect(avatarOf(null), isNull);
+    });
+
     test('a profile changed on two phones settles on one, with no conflict copy', () async {
       final server = FakeItemServer();
       final key = VaultCrypto.newKey();
@@ -239,7 +257,12 @@ void main() {
   group('screens', () {
     const mom = Tag(id: 't-mom', name: 'Mom', kind: TagKind.person, uses: 1);
 
-    Future<_People> pump(WidgetTester tester, Widget child, {List<Memory> items = const []}) async {
+    Future<_People> pump(
+      WidgetTester tester,
+      Widget child, {
+      List<Memory> items = const [],
+      bool hideValues = false,
+    }) async {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -247,7 +270,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            settingsProvider.overrideWith(() => _Settings(const AppSettings(onboarded: true))),
+            settingsProvider.overrideWith(() => _Settings(AppSettings(onboarded: true, hideValues: hideValues))),
             vaultProvider.overrideWith(() => vault),
             tagsProvider.overrideWith((ref) async => const [mom]),
             archivedProvider.overrideWith((ref) async => const []),
@@ -340,6 +363,19 @@ void main() {
       for (final row in ['Birthday', 'A date', 'A fact', 'A size', 'A photo', 'Just say it']) {
         expect(find.text(row), findsWidgets, reason: row);
       }
+    });
+
+    testWidgets('with the home screen\'s eye closed, a person\'s photos are covered tiles', (tester) async {
+      final withPhoto = memory('a', tags: const [mom]).copyWith(
+        attachments: const [Attachment(id: 'ph', filePath: '', mimeType: 'image/jpeg')],
+      );
+      await pump(tester, const TagScreen(tagId: 't-mom'), items: [withPhoto], hideValues: true);
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      expect(find.text('Photos'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Hidden photo on Item a')), findsOneWidget);
+      expect(find.byType(EncryptedImage), findsNothing);
+      semantics.dispose();
     });
 
     test('what each kind starts with', () {

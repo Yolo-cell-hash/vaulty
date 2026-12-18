@@ -22,8 +22,8 @@ class VaultDatabase {
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
   /// v6 conflict copies · v7 photo sync ledger · v8 photos by file name ·
-  /// v9 the account the vault belongs to.
-  static const schemaVersion = 9;
+  /// v9 the account the vault belongs to · v10 people's profiles.
+  static const schemaVersion = 10;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.

@@ -184,20 +184,23 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   @override
   void dispose() {
     _name.dispose();
-    // Closed without saving: the photos picked here belong to no one.
-    if (!_saved) {
-      for (final a in _picked) {
-        AttachmentStore.remove(a);
-      }
-    }
+    // Closed without saving: the photos picked here belong to no one. A save
+    // still running when the sheet goes tidies up after itself instead.
+    if (!_saved && !_saving) _dropUnused();
     super.dispose();
   }
 
   Future<void> _choosePhoto() async {
+    if (_saving) return;
     final picked = widget.pickPhotoForTest != null
         ? await widget.pickPhotoForTest!()
         : await pickPhoto(context, title: _photo == null ? 'Add a photo' : 'Change photo');
-    if (picked == null || !mounted) return;
+    if (picked == null) return;
+    if (!mounted) {
+      // The sheet closed while the photo was being stored.
+      await AttachmentStore.remove(picked);
+      return;
+    }
     HapticFeedback.selectionClick();
     _picked.add(picked);
     setState(() {
@@ -207,6 +210,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   }
 
   void _removePhoto() {
+    if (_saving) return;
     HapticFeedback.selectionClick();
     setState(() {
       _photo = null;
@@ -217,6 +221,10 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty || _saving) return;
+    // What this save stores, fixed before the first await: the photo can't
+    // change underneath it, and cleanup keeps exactly this one.
+    final photo = _photo;
+    final photoChanged = _photoChanged;
     setState(() => _saving = true);
     final vault = ref.read(vaultProvider.notifier);
     final nav = Navigator.of(context);
@@ -224,11 +232,12 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     try {
       final original = widget.person;
       if (original == null) {
-        final person = await vault.addPerson(name, photo: _photo);
+        final person = await vault.addPerson(name, photo: photo);
         _saved = true;
-        _dropUnused(keep: _photo);
+        _dropUnused(keep: photo);
         HapticFeedback.mediumImpact();
-        nav.pop(person);
+        // Closed while saving: the page underneath stays where it is.
+        if (mounted) nav.pop(person);
         toast('Added $name', icon: G.people);
         return;
       }
@@ -236,16 +245,21 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       if (name != original.name) {
         id = await vault.updateTag(Tag(id: original.id, name: name, kind: TagKind.person));
       }
-      if (_photoChanged) {
-        await vault.setPersonPhoto(Tag(id: id, name: name, kind: TagKind.person), _photo);
+      if (photoChanged) {
+        await vault.setPersonPhoto(Tag(id: id, name: name, kind: TagKind.person), photo);
       }
       _saved = true;
-      _dropUnused(keep: _photoChanged ? _photo : null);
+      _dropUnused(keep: photoChanged ? photo : null);
       HapticFeedback.mediumImpact();
-      nav.pop(Tag(id: id, name: name, kind: TagKind.person));
+      if (mounted) nav.pop(Tag(id: id, name: name, kind: TagKind.person));
       if (id != original.id) toast('Merged into $name', icon: G.people);
     } on ReadOnlyVault {
-      if (mounted) setState(() => _saving = false);
+      _saving = false;
+      if (mounted) {
+        setState(() {});
+      } else {
+        _dropUnused();
+      }
       toast('The vault is read-only until you sign in', icon: G.lock);
     }
   }
@@ -297,7 +311,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
               Row(
                 children: [
                   Pressable(
-                    onTap: _choosePhoto,
+                    onTap: _saving ? null : _choosePhoto,
                     semanticLabel: _photo == null ? 'Add a photo' : 'Change photo',
                     child: Stack(
                       clipBehavior: Clip.none,
@@ -337,14 +351,14 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                           icon: G.image,
                           kind: ButtonStyleKind.outline,
                           height: 44,
-                          onPressed: _choosePhoto,
+                          onPressed: _saving ? null : _choosePhoto,
                         ),
                         if (_photo != null)
                           VButton(
                             label: 'Remove photo',
                             kind: ButtonStyleKind.ghost,
                             height: 40,
-                            onPressed: _removePhoto,
+                            onPressed: _saving ? null : _removePhoto,
                           ),
                       ],
                     ),

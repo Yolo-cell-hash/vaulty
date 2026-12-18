@@ -11,6 +11,7 @@ import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
+import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
 import '../widgets/memory_cards.dart';
@@ -257,13 +258,17 @@ class _QuickAdd extends StatelessWidget {
 }
 
 /// Photos from a person's memories, three across; each opens its memory.
-class _PhotoStrip extends StatelessWidget {
+/// With the home screen's eye closed they're covered tiles, as on a memory's
+/// own page, never the photo itself.
+class _PhotoStrip extends ConsumerWidget {
   const _PhotoStrip({required this.photos});
 
   final List<({Memory memory, Attachment photo})> photos;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.vc;
+    final hidden = valuesHidden(ref);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.page),
       child: GridView.count(
@@ -276,11 +281,17 @@ class _PhotoStrip extends StatelessWidget {
           for (final p in photos)
             Pressable(
               onTap: () => openMemory(context, p.memory),
-              semanticLabel: 'Photo on ${p.memory.title}',
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: EncryptedImage(attachment: p.photo),
-              ),
+              semanticLabel: hidden ? 'Hidden photo on ${p.memory.title}' : 'Photo on ${p.memory.title}',
+              child: hidden
+                  ? Container(
+                      decoration: glassDecoration(context, radius: 16, shadow: false),
+                      alignment: Alignment.center,
+                      child: VIcon(G.eyeOff, size: 22, color: c.inkFaint),
+                    )
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: EncryptedImage(attachment: p.photo),
+                    ),
             ),
         ],
       ),

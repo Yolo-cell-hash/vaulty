@@ -95,8 +95,13 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
             hasScrollBody: false,
             child: EmptyState(title: 'The vault won’t open', subtitle: '${vault.error}', mood: MascotMood.wow),
           )
-        else if (items.isEmpty)
-          const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault())
+        else if (items.isEmpty) ...[
+          // Even before the first memory, someone can be added from here, and
+          // people already added stay in view.
+          const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
+          SliverToBoxAdapter(child: PeopleStrip(people: people)),
+          const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault()),
+        ]
         else ...[
           if (backupDue)
             SliverToBoxAdapter(
