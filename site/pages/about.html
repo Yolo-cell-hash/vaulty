@@ -1,54 +1,57 @@
-<section class="page-head">
-  <img class="mascot" src="/assets/vo.png" alt="" width="132" height="131">
-  <p class="eyebrow"><span class="dot"></span>Who we are</p>
-  <h1>About <span class="accent">Vaulty</span></h1>
-  <p class="lead">Vaulty is your private external brain and expiry engine: a place for the small facts you need now and
-    then, and the dates you can't afford to miss.</p>
-</section>
-
-<section class="card">
-  <h2>Who makes it</h2>
-  <p>Vaulty is made by [TO FILL: company or developer name], [TO FILL: registered address, or city and country]. You
-    can reach us at [TO FILL: contact email].</p>
-  <p>[TO FILL: a few lines about who is behind Vaulty and why it exists]</p>
-</section>
-
-<h2>What we believe</h2>
-<div class="beliefs">
-  <div class="card">
-    <h3>Your vault is yours</h3>
-    <p>It's encrypted on your phone before it leaves, with keys we never hold. We can't read it, sell it or hand it
-      over.</p>
-  </div>
-  <div class="card">
-    <h3>No ads, no tracking</h3>
-    <p>No advertising, no cross-app tracking and no selling of data. Usage data is optional and never includes what
-      you saved.</p>
-  </div>
-  <div class="card">
-    <h3>You can leave</h3>
-    <p>Export an encrypted backup whenever you like, and delete your account from the app in a few taps.</p>
-  </div>
-</div>
-
-<section class="hero-card web-card">
+<section class="intro">
   <div>
-    <p class="eyebrow">Privacy</p>
-    <h2>How it keeps your vault private</h2>
-    <p>Everything you save is sealed on your phone first. Here is what that means, step by step.</p>
-    <div class="actions">
-      <a class="button acid" href="/privacy/">Read the privacy policy</a>
+    <h1>Your memory is busy. This one <span class="ac">isn't.</span></h1>
+    <p class="lead">Vaulty is a place for the small facts you need now and then, and the dates you can't afford to
+      miss.</p>
+  </div>
+  <div class="mascot"><img src="/assets/vo.png" alt="Vo, Vaulty's mascot" width="260" height="259"></div>
+</section>
+
+<section class="section">
+  <h2 class="h2">What we believe</h2>
+  <div class="beliefs">
+    <div>
+      {{g:key}}
+      <h3>Your vault is yours</h3>
+      <p>It's encrypted on your phone before it leaves, with keys we never hold. We can't read it, sell it or hand it
+        over.</p>
+    </div>
+    <div>
+      {{g:shield}}
+      <h3>No ads, no tracking</h3>
+      <p>No advertising, no cross-app tracking and no selling of data. Usage data is optional and never includes what
+        you saved.</p>
+    </div>
+    <div>
+      {{g:leave}}
+      <h3>You can leave</h3>
+      <p>Export an encrypted backup whenever you like, and delete your account from the app in a few taps.</p>
     </div>
   </div>
-  <ul class="checks">
-    <li>{{g:check}}<span>On the phone, your vault is an encrypted database, with its key in the iPhone Keychain or Android Keystore.</span></li>
-    <li>{{g:check}}<span>Each item and photo is sealed on the phone with its own key before it goes to your account. Our servers, in
-      Google Cloud in India, hold only those sealed copies.</span></li>
-    <li>{{g:check}}<span>The key that opens them is locked with your recovery key, which only you have.</span></li>
-    <li>{{g:check}}<span>The website gets a short-lived copy of the vault key only after you approve it from your phone, keeps it
-      in that tab alone, and forgets it when the session ends.</span></li>
-  </ul>
 </section>
 
-<p class="soft">The <a href="/privacy/">privacy policy</a> lists everything we keep and why, and the
-  <a href="/terms/">terms of use</a> set out the rules for using Vaulty.</p>
+<section class="section">
+  <div class="private hero">
+    <h2 class="h2">How your vault stays private</h2>
+    <ol>
+      <li>{{g:phone}}<strong>Sealed on your phone</strong><span>Each item and photo is locked with its own key before it
+        goes anywhere.</span></li>
+      <li>{{g:vault}}<strong>Stored as a sealed copy</strong><span>Our servers, in Google Cloud in India, hold only what
+        they can't open.</span></li>
+      <li>{{g:key}}<strong>Opened by your key</strong><span>The key is locked with your recovery key, which only you
+        have.</span></li>
+      <li>{{g:monitor}}<strong>Lent to a browser</strong><span>Only after you approve it from your phone. The tab forgets
+        the key when the session ends.</span></li>
+    </ol>
+    <a class="btn a full" href="/privacy/">Read the privacy policy</a>
+  </div>
+</section>
+
+<section class="section who">
+  <h2 class="h2">Who makes it</h2>
+  <div class="lead">
+    <p>[TO FILL: a few lines about who is behind Vaulty and why it exists]</p>
+    <p>Vaulty is made by [TO FILL: company or developer name], [TO FILL: registered address, or city and country]. Write
+      to us at [TO FILL: contact email]. The <a href="/terms/">terms of use</a> set out the rules for using Vaulty.</p>
+  </div>
+</section>

@@ -1,103 +1,156 @@
 <section class="welcome">
-  <div>
-    <p class="eyebrow"><span class="dot"></span>Welcome to Vaulty</p>
-    <h1>The little things you keep forgetting, <span class="accent">kept.</span></h1>
-    <p class="lead">Vaulty is a private notebook for facts and dates: shoe sizes, Wi-Fi codes, passport numbers, renewals
-      and birthdays. It reminds you before something runs out, and it locks everything on your phone with a key only
-      you hold.</p>
+  <div class="say">
+    <h1>The little things you keep forgetting, <span class="ac">kept.</span></h1>
+    <p class="lead">A private notebook for shoe sizes, Wi-Fi codes, passport numbers and renewals. It reminds you before
+      something runs out, and only you hold the key.</p>
     <div class="actions">
-      <a class="button" href="/open/">{{g:scan}} Open your vault on this computer</a>
-      <a class="button outline" href="/about/">How Vaulty works</a>
+      <span class="btn big full" role="link" aria-disabled="true">{{g:phone}} Get it for iPhone</span>
+      <span class="btn o big full" role="link" aria-disabled="true">{{g:phone}} Get it for Android</span>
     </div>
     <p class="stores">[TO FILL: App Store and Google Play links, once Vaulty is listed]</p>
   </div>
 
-  <div>
-    <div class="phone" role="img" aria-label="An example of Vaulty's home screen, with a passport renewal up next and three more dates">
-      <p class="eyebrow">Friday</p>
-      <p class="hello">Good morning, <span class="accent">Sam.</span></p>
-      <div class="hero-card">
-        <div class="up-next">
-          <span class="eyebrow">Up next</span>
-          <span class="eyebrow cat">{{g:document}} Document</span>
+  <div class="show">
+    <div class="stage">
+      <div class="phone" role="img" aria-label="Vaulty on a phone: a passport with 12 days left, then Netflix, car insurance and Mum's birthday">
+        <p class="hello">Good morning, <span class="ac">Sam.</span></p>
+        <div class="hero">
+          <div class="upnext">{{g:document}} Up next</div>
+          <div class="nextrow">
+            <div>
+              <div class="t">Passport</div>
+              <div class="m">Expires 30 Dec</div>
+            </div>
+            <div class="n">
+              <div class="num">12</div>
+              <div class="u">days left</div>
+            </div>
+          </div>
         </div>
-        <div class="next-body">
-          <div class="what">
-            <div class="next-title">Passport renewal</div>
-            <div class="next-meta">Expires 30 Dec  ·  10-year book</div>
+        <p class="ct">Coming up</p>
+        <div class="rows glass">
+          <div>
+            <span class="day"><b class="num danger">21</b><span>Dec</span></span>
+            <span class="what"><b>Netflix</b><span>Monthly</span></span>
+            <span class="tag danger">3 days</span>
           </div>
           <div>
-            <div class="numeral">12</div>
-            <div class="unit">days left</div>
+            <span class="day"><b class="num warn">2</b><span>Jan</span></span>
+            <span class="what"><b>Car insurance</b><span>Policy ••••</span></span>
+            <span class="tag warn">15 days</span>
+          </div>
+          <div>
+            <span class="day"><b class="num">14</b><span>Jan</span></span>
+            <span class="what"><b>Mum's birthday</b><span>Turns 60</span></span>
+            <span class="tag quiet">27 days</span>
           </div>
         </div>
       </div>
-      <p class="section-title">Coming up</p>
-      <div class="card list">
-        <div class="row">
-          <div class="date danger"><b>21</b><span>DEC</span></div>
-          <div class="what"><div class="title">Netflix</div><div class="meta">Subscription</div></div>
-          <span class="tag danger">{{g:repeat}} In 3 days</span>
-        </div>
-        <div class="row">
-          <div class="date warn"><b>02</b><span>JAN</span></div>
-          <div class="what"><div class="title">Car insurance</div><div class="meta">Policy <span class="mono">••••</span></div></div>
-          <span class="tag warn">{{g:clock}} In 15 days</span>
-        </div>
-        <div class="row">
-          <div class="date"><b>14</b><span>JAN</span></div>
-          <div class="what"><div class="title">Mum's birthday</div><div class="meta">Turns 60</div></div>
-          <span class="tag">{{g:cake}} In 27 days</span>
-        </div>
+      <div class="chip c1 glass hide-narrow" aria-hidden="true">
+        <span class="k"><span class="brand">{{g:sparkle}}</span> Home Wi-Fi</span>
+        <span class="mono">sunflower-42</span>
+      </div>
+      <div class="chip c2 glass hide-narrow" aria-hidden="true">
+        <span class="k"><span class="teal">{{g:ruler}}</span> Mum's shoe size</span>
+        <span class="mono">UK 6</span>
+      </div>
+      <div class="chip c3 glass hide-narrow" aria-hidden="true">
+        <span class="k"><span class="rose">{{g:lock}}</span> Bike lock</span>
+        <span class="mono">••••</span>
       </div>
     </div>
     <p class="example">An example vault. Yours stays on your phone.</p>
   </div>
 </section>
 
-<section class="features">
-  <div class="card">
-    {{g:vault}}
-    <h3>Say it once</h3>
-    <p>Type it the way you'd say it, like "Car insurance expires Nov 12, policy 9812", or scan the document. Vaulty
-      picks out the title, the date and the details, and reads the scan on your phone.</p>
-  </div>
-  <div class="card">
-    {{g:radar}}
-    <h3>Warned in time</h3>
-    <p>Passports, policies and subscriptions count down on the Radar, and a reminder arrives before each one lapses.
-      Birthdays and renewals repeat by themselves.</p>
-  </div>
-  <div class="card">
-    {{g:lock}}
-    <h3>Private by design</h3>
-    <p>Your vault is encrypted on your phone before it goes to your account, with a key we never have. We can't read
-      it, and there are no ads.</p>
-  </div>
-</section>
-
-<section class="hero-card web-card">
+<section class="section split">
   <div>
-    <p class="eyebrow">On a computer</p>
-    <h2>Your vault on a bigger screen</h2>
-    <p>Look things up, add and edit on a computer without typing a password there. The site shows a code, you approve
-      it from your phone, and your vault opens here like on another phone, for up to an hour.</p>
-    <p>Nothing is saved in this browser, and closing the tab forgets everything it showed.</p>
-    <div class="actions">
-      <a class="button acid" href="/open/">{{g:scan}} Open your vault</a>
+    <h2 class="h2">Say it once, the way you'd text a friend</h2>
+    <p class="lead">Vaulty picks out the title, the date and the details. Or scan the document, and the
+      text is read on your phone.</p>
+  </div>
+  <div class="said">
+    <p class="bubble">Car insurance expires 2 Jan, policy 9812</p>
+    <div class="parsed glass">
+      <p class="t">Car insurance</p>
+      <dl>
+        <div><dt>Expires</dt><dd>2 Jan 2027 <span class="tag warn">In 15 days</span></dd></div>
+        <div><dt>Policy</dt><dd><span class="mono">9812</span></dd></div>
+        <div><dt>Reminders</dt><dd>1 month, 1 week, 1 day before</dd></div>
+      </dl>
     </div>
   </div>
-  <ol class="steps">
-    <li><span>Open your vault on this computer. <b>A code appears.</b></span></li>
-    <li><span>On your phone, go to <b>You → Account → Open on a computer</b>, and scan it.</span></li>
-    <li><span>Check the label and approve. Sign out here, or from your phone, whenever you like.</span></li>
-  </ol>
 </section>
 
-<section class="data-note">
-  <h2>What we keep, in short</h2>
-  <p>Your account (an ID, your email address, and your name if Apple or Google shares it), the encrypted copy of your
-    vault that only your phones can open, and, if you allow it, usage data about which screens get used, never what
-    you saved. The <a href="/privacy/">privacy policy</a> has the full list, and you can
-    <a href="/delete-account/">delete your account and data</a> any time.</p>
+<section class="section split">
+  <div class="radar glass" role="img" aria-label="Three countdowns: Netflix in 3 days, car insurance in 15 days, Mum's birthday in 27 days">
+    <div><span class="num danger">3</span><span class="what"><b>Netflix</b><span>days to go, renews monthly</span></span></div>
+    <div><span class="num warn">15</span><span class="what"><b>Car insurance</b><span>days left, expires 2 Jan</span></span></div>
+    <div><span class="num">27</span><span class="what"><b>Mum's birthday</b><span>days to go, turns 60</span></span></div>
+  </div>
+  <div>
+    <h2 class="h2">Warned before it runs out</h2>
+    <p class="lead">Passports, policies and subscriptions count down on the Radar, and a reminder arrives before each one
+      lapses. Birthdays and renewals repeat by themselves.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="web hero">
+    <div>
+      <h2 class="h2">Need it on a computer? Bring your phone.</h2>
+      <p class="sub">Look things up, copy them and add more with a real keyboard. There's no password to type, and
+        nothing stays in the browser.</p>
+      <ol class="steps">
+        <li><span class="num">1</span><span>Open your vault here, and a code appears</span></li>
+        <li><span class="num">2</span><span>Scan it in the app, under You → Account → Open on a computer</span></li>
+        <li><span class="num">3</span><span>Approve, and it's open for up to an hour</span></li>
+      </ol>
+      <a class="btn a big full" href="/open/">{{g:scan}} Open your vault</a>
+    </div>
+    <div class="browser">
+      <div class="frame" role="img" aria-label="Vaulty in a browser: a searchable list of saved values, each with a copy button">
+        <div class="bar">
+          <span class="find glass">{{g:search}} Search</span>
+          <span class="add">{{g:plus}} Add</span>
+        </div>
+        <div class="vhead"><b>Your <span class="ac">vault</span></b><span>Open for 42 min</span></div>
+        <div class="vlist glass">
+          <div><span class="brand">{{g:sparkle}}</span><span class="n">Wi-Fi</span><span class="mono">sunflower-42</span>{{g:copy}}</div>
+          <div><span class="teal">{{g:ruler}}</span><span class="n">Mum's shoe size</span><span class="mono">UK 6</span>{{g:copy}}</div>
+          <div><span class="ochre">{{g:document}}</span><span class="n">Passport</span><span class="mono">••••</span>{{g:eye}}</div>
+          <div><span class="ochre">{{g:document}}</span><span class="n">Car insurance</span><span class="mono">9812</span>{{g:copy}}</div>
+          <div><span class="brand">{{g:sparkle}}</span><span class="n">Lounge paint</span><span class="mono">Sage</span>{{g:copy}}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section split">
+  <div>
+    <h2 class="h2">What we can see, and what we can't</h2>
+    <p class="lead">Your vault is encrypted on your phone before it goes to your account, with a key we never have.
+      There are no ads.</p>
+    <div class="links">
+      <a href="/privacy/">Read the privacy policy</a>
+      <a href="/delete-account/">Delete your account and data</a>
+    </div>
+  </div>
+  <div class="facts">
+    <div>{{g:lock}}<div><h3>Your vault: we can't read it</h3><p>Our servers hold a sealed copy that only your phones can open.</p></div></div>
+    <div>{{g:person}}<div><h3>Your account: we keep it</h3><p>An ID, your email address, and your name if Apple or Google shares it.</p></div></div>
+    <div>{{g:eye}}<div><h3>Usage data: only if you allow it</h3><p>Which screens get used, never what you saved.</p></div></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="getit glass">
+    <img src="/assets/vo.png" alt="" width="116" height="115">
+    <h2 class="h2">Stop searching your camera roll for it</h2>
+    <div class="actions">
+      <span class="btn big full" role="link" aria-disabled="true">{{g:phone}} Get it for iPhone</span>
+      <span class="btn o big full" role="link" aria-disabled="true">{{g:phone}} Get it for Android</span>
+    </div>
+  </div>
 </section>

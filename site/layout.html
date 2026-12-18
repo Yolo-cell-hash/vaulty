@@ -7,31 +7,29 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="{{description}}">
   <meta name="theme-color" content="#F1EEFF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#09080F" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#0E0C17" media="(prefers-color-scheme: dark)">
   <title>{{title}}</title>
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body class="{{bodyClass}}">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top wrap">
-    <div class="capsule">
+    <div class="cap capsule glass">
       <a class="wordmark" href="/" aria-label="Vaulty home">vaulty</a>
-      <nav class="tabs" aria-label="Site">
-        <a class="tab hide-narrow" href="/">Home</a>
-        <a class="tab" href="/about/">About</a>
-        <a class="tab hide-narrow" href="/privacy/">Privacy</a>
-        <a class="pill" href="/open/">Open your vault</a>
+      <nav aria-label="Site">
+        <a class="lk hide-narrow" href="/">Home</a>
+        <a class="lk hide-narrow" href="/about/">About</a>
+        <a class="lk hide-narrow" href="/privacy/">Privacy</a>
+        <a class="btn" href="/open/">Open your vault</a>
       </nav>
     </div>
   </header>
-  <main>
-    <div class="wrap">
-{{banner}}
+  <main id="main" class="wrap">
 {{content}}
-    </div>
   </main>
-  <footer>
-    <div class="wrap">
+  <footer class="wrap">
+    <div class="line">
       <a class="wordmark" href="/" aria-label="Vaulty home">vaulty</a>
       <nav aria-label="Footer">
         <a href="/about/">About</a>
@@ -40,8 +38,8 @@
         <a href="/delete-account/">Delete your data</a>
         <a href="/open/">Open your vault</a>
       </nav>
-      <p>Vaulty is made by [TO FILL: company or developer name]. Questions about your data: [TO FILL: contact email].</p>
     </div>
+    <p>Made by [TO FILL: company or developer name]. Questions about your data: [TO FILL: contact email].</p>
   </footer>
 </body>
 </html>

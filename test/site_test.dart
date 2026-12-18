@@ -110,15 +110,47 @@ void main() {
   test('pages are drawn with the app\'s pieces: glyphs, the nav capsule and its lens', () {
     for (final MapEntry(key: file, value: html) in site.files.entries) {
       expect(html, isNot(contains('{{')), reason: '$file has a placeholder the build left in');
-      expect(html, contains('class="capsule"'), reason: file);
+      expect(html, contains('class="cap capsule glass"'), reason: file);
     }
     expect(page('/'), contains('<svg class="g" viewBox="0 0 24 24"'));
     expect(page('/'), contains('class="phone"'));
-    expect(page('/'), contains('<a class="tab hide-narrow" href="/" aria-current="page">'));
-    expect(page('/about/'), contains('<a class="tab" href="/about/" aria-current="page">'));
+    expect(page('/'), contains('<a class="lk hide-narrow" href="/" aria-current="page">'));
+    expect(page('/about/'), contains('<a class="lk hide-narrow" href="/about/" aria-current="page">'));
     expect(page('/privacy/'), contains('href="/privacy/" aria-current="page"'));
     expect(page('/terms/'), isNot(contains('aria-current')));
     expect(page('/privacy/'), contains('<article>'));
+  });
+
+  test('policy pages open with their title, a list of their sections and the other policies', () {
+    final privacy = page('/privacy/');
+    expect(privacy, contains('<h1>Vaulty Privacy <span class="ac">Policy</span></h1>'));
+    expect(privacy, contains('<p class="updated">Last updated:'));
+    expect(privacy, contains('<nav class="toc" aria-label="On this page">'));
+    expect(privacy, contains('<a href="#who-we-are">Who we are</a>'));
+    expect(privacy, contains('<a class="quiet" href="/terms/">Terms of use</a>'));
+    expect(privacy, isNot(contains('<a class="quiet" href="/privacy/">')));
+    // The title moves out of the text, so a page has one h1.
+    expect(RegExp('<h1').allMatches(privacy).length, 1);
+    // Every section in the list exists on the page.
+    final toc = RegExp(r'<nav class="toc".*?</nav>', dotAll: true).firstMatch(privacy)![0]!;
+    for (final m in RegExp(r'href="#([^"]+)"').allMatches(toc)) {
+      expect(privacy, contains('id="${m[1]}"'), reason: m[1]);
+    }
+  });
+
+  test('the deletion page offers a shortcut to the section for each case', () {
+    final delete = page('/delete-account/');
+    for (final id in ['delete-your-account-in-the-app', 'ask-us-to-delete-it', 'delete-only-some-data']) {
+      expect(delete, contains('<a class="glass" href="#$id">'), reason: id);
+      expect(delete, contains('<h2 id="$id">'), reason: id);
+    }
+    expect(page('/privacy/'), isNot(contains('class="choices"')));
+  });
+
+  test('store buttons go nowhere until Vaulty is listed', () {
+    final home = page('/');
+    expect(home, contains('role="link" aria-disabled="true"'));
+    expect(home, contains('<mark class="todo">[TO FILL: App Store and Google Play links, once Vaulty is listed]</mark>'));
   });
 
   test('every website glyph draws', () {
