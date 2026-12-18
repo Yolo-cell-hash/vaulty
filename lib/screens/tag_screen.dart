@@ -233,7 +233,8 @@ class _TagScreenState extends ConsumerState<TagScreen> {
 }
 
 /// One-tap shortcuts under a person's name: the kinds of things people keep
-/// about someone, each opening the editor already filled in for them.
+/// about someone, each opening the editor already filled in for them. All
+/// of them show at once, so nothing hides off the edge.
 class _QuickAdd extends StatelessWidget {
   const _QuickAdd({required this.person});
 
@@ -241,16 +242,14 @@ class _QuickAdd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 64,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(Space.page, 18, Space.page, 6),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.page, 18, Space.page, 0),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          for (final kind in PersonAddKind.values) ...[
+          for (final kind in PersonAddKind.values)
             VChip(label: kind.chip, icon: kind.glyph, onTap: () => startPersonAdd(context, person, kind)),
-            const SizedBox(width: 8),
-          ],
         ],
       ),
     );

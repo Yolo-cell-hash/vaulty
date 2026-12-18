@@ -180,7 +180,7 @@ void main() {
       final backup = await VaultBackup.export(
         memories: await vault.snapshot(),
         passphrase: 'correct horse battery',
-        iterations: 1000,
+        iterations: 10000,
       );
       // Lost from this phone, then restored from the file.
       await vault.deleteTag((await people()).single.id);
