@@ -121,7 +121,7 @@ steps only you can do.
 
 1. **Privacy policy and store labels**: [PRIVACY.md](PRIVACY.md) and [STORE_PRIVACY.md](STORE_PRIVACY.md) now cover
    required accounts: an account ID, email and name, plus the encrypted vault we can't read. Still to do: an account
-   deletion web page (`[ACCOUNT-DELETION-URL]`), which Play requires, the iOS privacy manifest entries, and a demo
+   deletion web page (the website's `/delete-account/`, made from DATA_DELETION.md), which Play requires, the iOS privacy manifest entries, and a demo
    account for App Review.
 2. **Usage data and sign-in on iPhone**: starting Firebase for an account also starts the Analytics SDK with
    collection off. Check whether it registers the install with Google before a usage-data yes, and disclose it.

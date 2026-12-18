@@ -4,7 +4,17 @@ _Last updated: 18 December 2026_
 
 Vaulty is a private notebook for facts and dates: sizes, codes, renewals, birthdays. You sign in with an account, which keeps an encrypted copy of your vault so you don't lose it with your phone. Your vault is encrypted on your phone before it leaves, with a key we never have, so we can't read it. Vaulty can send us usage data, such as which screens get opened, and you decide whether it does.
 
-> **Before publishing:** replace `privacy@YOUR-DOMAIN`, `[Developer name]` and `[ACCOUNT-DELETION-URL]` below. Host this page at a public URL; both stores ask for one.
+This policy covers the Vaulty apps for iPhone and Android and the Vaulty website, including the page that opens your vault on a computer.
+
+## Who we are
+
+Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: registered address]. We decide why and how your personal data is used, which makes us the **data fiduciary** under India's DPDP Act and the **controller** under the GDPR.
+
+- Questions, requests and complaints about your data: [TO FILL: contact email]. See [Contact and complaints](#contact-and-complaints).
+- Grievance officer for India: [TO FILL: name and contact].
+- Representative in the EU: [TO FILL: name and address of an EU representative, or TO DECIDE whether one is needed (GDPR Article 27)].
+
+> **Draft.** This policy is written to cover India's Digital Personal Data Protection Act 2023 and the EU and UK GDPR, and it needs a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows this file at /privacy/, and both app stores ask for that address.
 
 ## The short version
 
@@ -16,6 +26,8 @@ Vaulty is a private notebook for facts and dates: sizes, codes, renewals, birthd
 - On iOS, Google's text-recognition library sends anonymous diagnostics to Google. See [Text recognition (ML Kit)](#text-recognition-ml-kit).
 - On iOS, Vaulty asks Apple's App Store about once a day whether a newer version exists. See [Updates and ratings](#updates-and-ratings).
 - Calendars are only read if you import from them or show their events on the Radar, and only written if you turn on the Vaulty calendar. See [Calendars](#calendars).
+- The website sets no cookies and keeps your vault only in the open tab, for at most 15 minutes after you approve it on your phone. See [The website](#the-website).
+- You can see, correct, export and delete your data, and complain to us or to a regulator. See [Your rights](#your-rights).
 
 ## What Vaulty stores, and where
 
@@ -73,7 +85,25 @@ We use these only to run your account: to sign you in, to show you which account
 
 **Signing out** sends any last changes to your account, then erases the vault from that phone: items, photos and reminders. If something hasn't reached your account yet, Vaulty warns you first. Sign in again and it comes back. A phone that holds one account's vault never hands it to another account: signing in with a different account asks to erase the phone first.
 
-**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. Your items on the phone stay. You can also ask us to delete it at [ACCOUNT-DELETION-URL] or by email (see [Contact](#contact)).
+**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. Your items on the phone stay. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
+
+## The website
+
+The website has two parts: these information pages, and **Open your vault**, which shows your vault on a computer, read-only, after you approve it on your phone.
+
+**Information pages** set no cookies, run no scripts and load nothing from other sites. The website doesn't use Google Analytics.
+
+**Open your vault**
+
+- The page signs in to Firebase Authentication with a temporary anonymous account. It has a random ID and no name, email or password, and it is not linked to your Vaulty account.
+- It makes a one-time key pair in the browser and stores a record at our server with the public half and the time. The QR code shows that public key, the temporary ID and a label such as "Browser on Windows", which the browser reports about its own system.
+- When you scan and approve on your phone, your phone adds a record to your account with that label, when you approved it and when it ends, and leaves the item keys for your live items in the link record, sealed so that only that browser can open them. We can't open them.
+- The browser then reads your sealed items and opens them in the tab. It never gets your vault key, and it can't change or add anything.
+- The session ends after 15 minutes, when you sign out on the computer, or when you sign it out from your phone under **You → Account → Open on a computer**. The browser then drops every key and item. It keeps nothing in cookies or local storage. The Firebase library it uses may keep small technical records in the browser's storage, such as when it last ran; they hold nothing from your vault.
+
+From this, our server learns when your vault was opened on the web, the browser's label, and when the session ended. It can see which sealed items the browser read, but not what they say.
+
+**Hosting.** The site is served by Firebase Hosting, a Google service. Like any web server, it receives your IP address and the details your browser sends with each request, so it can deliver the pages and keep the service secure.
 
 ## Usage data
 
@@ -94,6 +124,7 @@ Vaulty uses **Google Analytics for Firebase** to show us how the app is used, so
 
 - If your phone's region or time zone is in the European Union, Iceland, Liechtenstein, Norway, the United Kingdom or Switzerland, Vaulty asks first. Nothing is sent unless you say yes.
 - Elsewhere it is on when you start, and the welcome page says so.
+- In India, Vaulty will ask first, as in Europe, once the consent rules under India's DPDP Act take effect (13 May 2027). Until then it works as it does elsewhere.
 - Anywhere, turn it on or off under **You → Share usage data**. Turning it off stops it at once, deletes what hasn't been sent yet and resets the ID your usage is counted under.
 
 We don't use it for advertising, and the advertising features of Google Analytics are turned off. Google processes the data for us and may store it outside your country. See [how Google uses data from apps that use its services](https://policies.google.com/technologies/partner-sites).
@@ -127,15 +158,75 @@ Google says this data is used "for diagnostics and usage analytics", is encrypte
 - **Android:** Vaulty removes the part of the library that would send this, so it stays on your phone.
 - **iOS:** that part can't be removed, so ML Kit may send this diagnostic data to Google when you use scanning. It contains nothing from your vault.
 
-## What we don't do
+## Why we use your data
 
-- We do not sell or rent data. We share it only with Google, which runs Google Analytics, Firebase Authentication, Firestore and Cloud Storage for us.
+| What | Why | Legal basis (GDPR) | Under the DPDP Act |
+|---|---|---|---|
+| Account: ID, email, name if shared, sign-in provider | To create your account, sign you in, keep your encrypted vault and answer you | Performing our contract with you (Art. 6(1)(b)) | Your consent, given when you create the account |
+| Encrypted vault, photos, device approvals, website sessions | To store and sync your vault between your phones and the website | Contract (Art. 6(1)(b)) | Your consent, given when you create the account |
+| Usage data | To learn which parts of Vaulty get used and improve them | Your consent (Art. 6(1)(a)), asked first in Europe | Your consent, which you can withdraw any time |
+| App Check and request logs | To keep the service secure and stop abuse | Our legitimate interest in a secure service (Art. 6(1)(f)) | Part of the service you consent to when you create the account |
+| What the law requires us to keep or disclose | To meet legal obligations | Legal obligation (Art. 6(1)(c)) | Compliance with law (Section 7) |
+
+You can withdraw consent at any time, as easily as you gave it: turn off **You → Share usage data**, or delete your account. Withdrawing doesn't affect what was done before. If you don't give the account details, you can't use Vaulty, because the app needs an account.
+
+We don't make decisions about you by automated means that have legal or similarly significant effects.
+
+## Where your data is stored
+
+- Your encrypted vault and photos: Firestore and Cloud Storage for Firebase in Google Cloud's Mumbai region (asia-south1), India.
+- Your account: Firebase Authentication, which Google runs on its global infrastructure, including in the United States.
+- Usage data: Google Analytics, which Google may process outside your country.
+
+When data goes from the EU, the UK or Switzerland to a country without an adequacy decision, Google's data processing terms for Firebase apply, including the European Commission's standard contractual clauses. [TO FILL: confirm against the current Firebase and Google Analytics data processing terms.]
+
+## How long we keep it
+
+| What | How long |
+|---|---|
+| Account details | Until you delete your account |
+| Encrypted items and photos | Until you delete them, or your account |
+| Records that a photo was deleted | 30 days, then cleared automatically |
+| Records that an item was deleted (its ID and version number, nothing it said) | Until you delete your account. [TO DECIDE: 30 days, once automatic clean-up of these records is in place.] |
+| Device approval requests | Deleted once used |
+| Website sessions in your account | Until you delete your account. [TO DECIDE: a shorter period, once automatic clean-up is in place.] |
+| The website's temporary account and link record | [TO FILL: retention once automatic clean-up is in place.] |
+| Usage data | Event details 2 months, data about the random ID 14 months after it was last seen (Google Analytics settings) |
+
+When you delete your account, everything our server holds for it is deleted straight away, and a daily job clears anything a cut-off deletion left behind. Google may take a limited time to remove deleted data from its own systems and backups.
+
+## Security, and if something goes wrong
+
+Your vault is encrypted on your phone with keys we never have, data is encrypted in transit, and access to our Firebase project is limited to the people who run Vaulty. If a breach affects your personal data, we'll tell you without delay what happened, what it may mean for you and what you can do, and report it to the authorities the law requires, including India's Data Protection Board and, where the GDPR applies, the relevant supervisory authority within 72 hours.
+
+## Your rights
+
+Wherever you live, you can ask us to:
+
+- **See your data**: a summary of what we hold about you and how we use it, and who we've shared it with.
+- **Correct it**: fix or complete details that are wrong. You can change most of them in the app.
+- **Delete it**: see [Delete your data](/delete-account/).
+- **Export it**: your vault, from the app, with **You → Backup**. We can't read the copy on our servers, so we can't export it for you; we can send you your account details.
+- **Withdraw consent**: for usage data, under **You → Share usage data**.
+- **Object or restrict** how we use your data, where the GDPR gives you that right.
+- **Nominate someone** to act for you if you die or can't act yourself (DPDP Act, Section 14).
+
+Write to [TO FILL: contact email] from the email address on your account. We may ask you to confirm it's you. We reply within one month, and tell you if we need longer.
+
+**Complaints.** Tell us first, and we'll try to put it right. In India, if you're not satisfied with our answer, you can complain to the Data Protection Board of India. In the EU, the UK or Switzerland, you can complain to your local data protection authority at any time.
+
+## Who we share it with
+
+- We do not sell or rent data. We share it only with Google, which runs Firebase Authentication, Firestore, Cloud Storage, Cloud Functions, App Check, Firebase Hosting and Google Analytics for us, under its data processing terms. Apple and Google also handle your sign-in if you choose them.
+- We disclose data to authorities only when the law requires it, and the encrypted vault stays unreadable to us and to them.
 - We do not use advertising, cross-app tracking or crash-reporting services.
 - We do not combine data with other apps or websites, or try to find out who you are.
 
 ## Children
 
-Vaulty is not directed at children under 13.
+Vaulty is for adults. You must be 18 or older to use it. We don't knowingly hold data about anyone younger; if you think we do, write to us and we'll delete it.
+
+[TO DECIDE: the store listings say 13+. India's DPDP Act needs a parent's verifiable consent for anyone under 18, which Vaulty can't collect, so this draft says 18+. Match the store ratings to whichever you choose.]
 
 ## Deleting your data
 
@@ -144,14 +235,20 @@ Vaulty is not directed at children under 13.
 - Delete your account and its encrypted copy: **You → Account → Delete account** (see [Accounts](#accounts)).
 - Uninstalling the app deletes the vault on that phone. On iOS the system can keep the orphaned key in the Keychain; Vaulty wipes it the next time it is installed, and without the deleted database it unlocks nothing.
 
-We can't read the encrypted copy of your vault, so we can't export it for you; Vaulty on your phone can, with **You → Backup**. Deleting your account deletes it from our servers. To ask instead, use [ACCOUNT-DELETION-URL] or write to us.
+We can't read the encrypted copy of your vault, so we can't export it for you; Vaulty on your phone can, with **You → Backup**. Deleting your account deletes it from our servers. To ask instead, follow [Delete your data](/delete-account/).
 
 Usage data can't be traced to you by name. To stop it and reset the ID it's counted under, turn off **You → Share usage data**. Google Analytics deletes the details of what was done after 2 months, and what it keeps about the ID 14 months after it was last seen. Totals that aren't tied to any ID, such as how many people opened a screen, are kept longer.
 
 ## Changes
 
-If this policy changes, we'll update the date above and describe the change in the release notes. Vaulty will never collect what's in your vault in a form anyone but you can read.
+If this policy changes, we'll update the date above and describe the change in the release notes, and tell you in the app before a change that affects how your data is used. Where a change needs your consent, we'll ask for it. Vaulty will never collect what's in your vault in a form anyone but you can read.
 
-## Contact
+## Contact and complaints
 
-[Developer name]: privacy@YOUR-DOMAIN
+[TO FILL: legal name], [TO FILL: registered address]
+
+- Email: [TO FILL: contact email]
+- Grievance officer (India): [TO FILL: name, email]
+- EU representative: [TO FILL, if needed]
+
+You can ask for this policy in any of the languages in the Eighth Schedule of India's Constitution. [TO DECIDE: how you'll provide translations on request.]

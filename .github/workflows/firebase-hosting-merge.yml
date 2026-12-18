@@ -1,7 +1,8 @@
 name: Deploy website
 
-# Builds the view-only website (lib/web/main_web.dart) and deploys it to
-# Firebase Hosting on each push to main. See WEB.md for the one-time setup.
+# Builds the website and deploys it to Firebase Hosting on each push to main:
+# the landing, About and policy pages (tool/build_site.dart) at the root, and
+# the view-only vault (lib/web/main_web.dart) under /open/. See WEB.md for the one-time setup.
 # It signs in to Google without a key (Workload Identity Federation): Google
 # trusts GitHub's token only for this repository's main branch, and lets it
 # act as the github-web-deploy service account, which can deploy Hosting only.
@@ -41,13 +42,17 @@ jobs:
 
       # CanvasKit is served from the site itself, not Google's CDN, so the page
       # loads no code from anywhere else.
-      - name: Build
+      - name: Build the vault viewer
         run: >-
           flutter build web --release -t lib/web/main_web.dart --no-web-resources-cdn
+          --base-href /open/ --output ${{ github.workspace }}/build/site/open
           --dart-define=ACCOUNTS=true
           --dart-define=FIREBASE_WEB_API_KEY=${{ vars.FIREBASE_WEB_API_KEY }}
           --dart-define=FIREBASE_WEB_APP_ID=${{ vars.FIREBASE_WEB_APP_ID }}
           --dart-define=RECAPTCHA_SITE_KEY=${{ vars.RECAPTCHA_SITE_KEY }}
+
+      - name: Build the pages
+        run: dart run tool/build_site.dart --out build/site
 
       - name: Sign in to Google
         uses: google-github-actions/auth@v3

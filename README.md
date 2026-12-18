@@ -102,7 +102,7 @@ lib/
   state/         Riverpod providers
   screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
                  calendar import, account, recovery key, device approval, open on a computer
-  web/           the view-only website (its own entry point, main_web.dart; see WEB.md)
+  web/           the view-only vault on the website, at /open/ (its own entry point, main_web.dart; see WEB.md)
   widgets/       mascot (drawn in code), cards, shared UI kit, sheets (sign-in, usage data, reminders,
                  renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
@@ -114,7 +114,10 @@ firebase.json    Hosting for the website, the Cloud Functions, and the Firebase 
 functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
-web/             the website's page and icons
+web/             the view-only vault's page and icons
+site/            the website's own pages: landing, About, and the layout the policies are shown in (WEB.md)
+tool/build_site.dart  builds those pages, and the privacy policy, terms and data deletion page from PRIVACY.md,
+                 TERMS.md and DATA_DELETION.md
 ```
 
 ## Design

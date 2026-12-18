@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/memory.dart';
 import '../theme/app_theme.dart';
@@ -141,6 +142,8 @@ class _CodeView extends StatelessWidget {
             'The code changes every few minutes. Only scan a code on a site you opened yourself.',
             style: context.type.caption,
           ),
+          const SizedBox(height: 20),
+          const SiteLinks(),
         ],
       ),
     );
@@ -389,6 +392,49 @@ class _ItemCardState extends State<_ItemCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Links back to the website's own pages (tool/build_site.dart), in this tab.
+class SiteLinks extends StatelessWidget {
+  const SiteLinks({super.key});
+
+  static const links = {
+    'Home': '/',
+    'Privacy': '/privacy/',
+    'Terms': '/terms/',
+    'Delete your data': '/delete-account/',
+  };
+
+  /// Opens a page of the site in this tab. Swapped out in tests.
+  @visibleForTesting
+  static void Function(String path) open = (path) => launchUrl(Uri.parse(path), webOnlyWindowName: '_self');
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.type.caption.copyWith(color: context.vc.brand, decoration: TextDecoration.underline);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      children: [
+        // TextButtons, so each link takes keyboard focus and opens with Enter.
+        for (final MapEntry(key: label, value: path) in links.entries)
+          Semantics(
+            link: true,
+            child: TextButton(
+              onPressed: () => open(path),
+              style: TextButton.styleFrom(
+                foregroundColor: context.vc.brand,
+                textStyle: style,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(label),
+            ),
+          ),
+      ],
     );
   }
 }
