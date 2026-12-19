@@ -755,7 +755,7 @@ class _VaultViewState extends State<VaultView> {
         : WebTag(dueText(days), fg: m.urgency!.color(c), bg: m.urgency!.soft(c).withValues(alpha: .8));
 
     Widget valueCell() {
-      if (value == null) return Text('—', style: webText(context, 14.5, color: c.inkFaint));
+      if (value == null) return Text('Not set', style: webText(context, 14.5, color: c.inkFaint));
       return Row(
         children: [
           Flexible(

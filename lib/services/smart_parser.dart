@@ -714,7 +714,7 @@ class SmartParser {
       _expiryKw.hasMatch(text);
 
   static final _trailingJunk = RegExp(
-    r"(?:[\s,;:=\-–—#(]+|\s+(?:is|are|was|on|at|of|for|no\.?|number|num|=|-))+$",
+    r"(?:[\s,;:=\-\u2013\u2014#(]+|\s+(?:is|are|was|on|at|of|for|no\.?|number|num|=|-))+$",
     caseSensitive: false,
   );
 
@@ -725,7 +725,7 @@ class SmartParser {
       prev = t;
       t = t.replaceAll(_trailingJunk, '').trim();
     } while (t != prev);
-    t = t.replaceAll(RegExp(r'^[\s,;:\-–—]+'), '');
+    t = t.replaceAll(RegExp(r'^[\s,;:\-\u2013\u2014]+'), '');
     return t.length > 48 ? '${t.substring(0, 47).trim()}…' : t;
   }
 

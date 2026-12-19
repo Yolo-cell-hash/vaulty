@@ -126,7 +126,7 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
                 else if (_problem == null)
                   const Spinner()
                 else
-                  Text('—', style: context.type.mono(40)),
+                  Text('No code', style: context.type.mono(28)),
                 const SizedBox(height: 12),
                 Text(
                   _problem ??
