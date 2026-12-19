@@ -13,6 +13,10 @@ analyzer:
   exclude:
     # npm packages for the Cloud Functions and rules tests; firebase-tools ships Dart templates.
     - "**/node_modules/**"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
 
 linter:
   # The lint rules applied to this project can be customized in the

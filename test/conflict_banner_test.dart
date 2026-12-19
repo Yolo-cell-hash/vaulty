@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
@@ -111,6 +112,19 @@ void main() {
     expect(find.textContaining('kept as a conflict copy'), findsOneWidget);
     await tester.tap(find.text('See the other version'));
     expect(opened, ['wifi-copy']);
+  });
+
+  testWidgets('a screen reader hears the message once and reaches every button (#43)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pump(tester, copy, items: [original, copy], marks: {copy.id: mark});
+    final message = tester.getSemantics(find.text('Conflict copy'));
+    expect(message.label, contains('Two phones changed'));
+    for (final label in ['Keep this version', 'Keep the other version', 'Keep both', 'See the other version']) {
+      final button = tester.getSemantics(find.text(label));
+      expect(button.label, label);
+      expect(button.getSemanticsData().hasAction(SemanticsAction.tap), isTrue, reason: label);
+    }
+    semantics.dispose();
   });
 
   test('withContentOf keeps the target\'s id, photos and creation time', () {

@@ -228,6 +228,23 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty || _saving) return;
+    final original = widget.person;
+    if (original != null && name.toLowerCase() != original.name.toLowerCase()) {
+      // A rename onto someone already here merges the two: ask first.
+      final other = ref
+          .read(peopleProvider)
+          .where((t) => t.id != original.id && t.name.toLowerCase() == name.toLowerCase())
+          .firstOrNull;
+      if (other != null) {
+        final ok = await confirmDialog(
+          context,
+          title: 'Merge ${original.name} into ${other.name}?',
+          message: '${other.name} is already here, so their memories and groups come together under ${other.name}.',
+          confirm: 'Merge',
+        );
+        if (!ok || !mounted) return;
+      }
+    }
     // What this save stores, fixed before the first await: the photo can't
     // change underneath it, and cleanup keeps exactly this one.
     final photo = _photo;
@@ -240,7 +257,6 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     final nav = Navigator.of(context);
     final toast = toaster(context);
     try {
-      final original = widget.person;
       if (original == null) {
         final groups = await resolveGroupPicks(vault, picks);
         final person = await vault.addPerson(name, photo: photo, groups: groups);
@@ -389,6 +405,8 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _save(),
                 textCapitalization: TextCapitalization.words,
+                autocorrect: false,
+                enableSuggestions: false,
                 style: context.type.body,
                 decoration: InputDecoration(
                   hintText: 'Name, like Mom or Joe',

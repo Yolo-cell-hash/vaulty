@@ -53,6 +53,43 @@ void main() {
     expect(p.category, MemoryCategory.subscription);
   });
 
+  group('parser fixes (#38)', () {
+    test('a price with no currency sign goes in the details, not the title', () {
+      final p = parser.parseText('Netflix 15.49 per month renews on the 5th');
+      expect(p.title, 'Netflix');
+      expect(field(p, 'Price'), '15.49/mo');
+      expect(p.category, MemoryCategory.subscription);
+    });
+
+    test('a locker code is a secret fact, not a subscription', () {
+      final p = parser.parseText('Gym locker code 4271');
+      expect(p.title, 'Gym Locker Code');
+      expect(field(p, 'Code'), '4271');
+      expect(p.category, MemoryCategory.staticFact);
+      expect(p.recurrence, Recurrence.none);
+      expect(p.isSensitive, isTrue);
+    });
+
+    test('a gym membership that renews is still a subscription', () {
+      final p = parser.parseText('Gym membership renews 1 March 2027');
+      expect(p.category, MemoryCategory.subscription);
+    });
+
+    test('a birthday previews as the occasion its card shows', () {
+      final p = parser.parseText('Dad birthday 12 August');
+      expect(p.kindLabel, 'Occasion');
+      final saved = Memory(
+        id: 'b',
+        title: p.title,
+        rawContent: p.rawText,
+        category: p.category,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      expect(saved.kindLabel, p.kindLabel);
+    });
+  });
+
   test('passport with dd/mm/yyyy', () {
     final p = parser.parseText('Passport exp 15/03/2031 no K1234567');
     expect(p.title, 'Passport');

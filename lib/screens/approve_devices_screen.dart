@@ -41,7 +41,7 @@ class _ApproveDevicesScreenState extends ConsumerState<ApproveDevicesScreen> {
     if (approve) {
       final ok = await confirmDialog(
         context,
-        title: 'Approve ${request.device.toLowerCase()}?',
+        title: 'Approve ${lowerFirst(request.device)}?',
         message:
             'It will be able to open your vault. Only approve if you’re setting it up now and it shows the '
             'same code.',

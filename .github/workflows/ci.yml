@@ -1,9 +1,11 @@
 name: CI
 
-# Checks every push and pull request: analysis, unit and widget tests,
-# and a debug build of the Android and iOS apps. Uses no secrets.
+# Checks pushes to main and every pull request: analysis, unit and widget
+# tests, and a debug build of the Android and iOS apps. Uses no secrets.
+# A push to a PR's branch is checked once, by its pull_request run.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

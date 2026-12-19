@@ -147,6 +147,14 @@ Future<bool> _showWheel(BuildContext context, {required String title, required W
 
 // ---------------------------------------------------------- iOS prompts --
 
+/// [s] with only its first letter lowercased, to sit mid-sentence: "An
+/// Android phone" reads "an Android phone", and "Browser on a Mac" reads
+/// "browser on a Mac".
+String lowerFirst(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
+
+/// "1 memory", "2 memories": a count with the word that fits it.
+String countOf(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
 /// iOS: one line of text in an alert, the way Photos renames an album.
 /// Android screens use their own sheets for this.
 Future<String?> showTextAlert(
@@ -232,6 +240,9 @@ class _TextAlertState extends State<_TextAlert> {
             autofocus: true,
             placeholder: widget.placeholder,
             textCapitalization: widget.capitalization,
+            // Names: keyboards "correct" them ("Noor" to "Ron").
+            autocorrect: widget.capitalization != TextCapitalization.words,
+            enableSuggestions: widget.capitalization != TextCapitalization.words,
             maxLength: widget.maxLength,
             clearButtonMode: OverlayVisibilityMode.editing,
             textInputAction: TextInputAction.done,

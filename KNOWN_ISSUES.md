@@ -15,18 +15,6 @@ medium, low.
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#44](https://github.com/Yolo-cell-hash/vaulty/issues/44) | Website: blank page on first visit, no loading indicator (Brave, iOS Safari) | functional | medium | Open | Round 2, web |
 | [#46](https://github.com/Yolo-cell-hash/vaulty/issues/46) | Website: screen readers see nothing until "Enable accessibility" is pressed | UI, a11y | medium | Open | Round 2, web |
-| [#55](https://github.com/Yolo-cell-hash/vaulty/issues/55) | Signing out keeps this phone's name and preferences, so the next account sees them | functional | low | Open | Round 6, iOS |
-| [#28](https://github.com/Yolo-cell-hash/vaulty/issues/28) | Approve dialogs lowercase the device or browser name | UI | low | Open | Rounds 1–2 |
-| [#29](https://github.com/Yolo-cell-hash/vaulty/issues/29) | Name fields let the keyboard autocorrect people's names | UI | low | Open | Round 1 |
-| [#30](https://github.com/Yolo-cell-hash/vaulty/issues/30) | CI runs twice on every pull request | CI | low | Open | Round 1 |
-| [#38](https://github.com/Yolo-cell-hash/vaulty/issues/38) | Parser mistakes: price in the title, locker code as a subscription, "Occasion" vs "Other" | functional | low | Open | Rounds 1–2 |
-| [#39](https://github.com/Yolo-cell-hash/vaulty/issues/39) | Memory bank "All" count leaves out dated items | UI | low | Open | Rounds 1–2 |
-| [#40](https://github.com/Yolo-cell-hash/vaulty/issues/40) | Two different masks for hidden text ("...." vs "• • • •") | UI | low | Open | Round 2, with #34 |
-| [#41](https://github.com/Yolo-cell-hash/vaulty/issues/41) | Onboarding's sample notification shows the old serif "v" icon | UI | low | Open | Round 2, with #34 |
-| [#43](https://github.com/Yolo-cell-hash/vaulty/issues/43) | Accessibility: buttons merged into their row's label; "1 memories"; countdown read as "35, 238 days to go" | UI, a11y | low | Open | Rounds 2–3, Android |
-| [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website loads Google Sign-In and Analytics scripts it doesn't need; CSP has no script-src | config | low | Open | Round 2, web |
-| [#47](https://github.com/Yolo-cell-hash/vaulty/issues/47) | Website: US date format; live site needs a redeploy after #34 | UI | low | Open | Round 2, web |
-| [#48](https://github.com/Yolo-cell-hash/vaulty/issues/48) | Theme defaults to Light instead of following the system | UI | low | Open | Round 2, iOS |
 
 Fixed:
 
@@ -37,6 +25,21 @@ Fixed:
 - [#27](https://github.com/Yolo-cell-hash/vaulty/issues/27) Signing out without a keychain copy didn't warn that the recovery key is needed (medium): the sign-out dialog now says so.
 - [#42](https://github.com/Yolo-cell-hash/vaulty/issues/42) Privacy copy said nothing leaves the phone while the vault syncs (medium): accounts are required now, and the copy says the vault is encrypted on the phone before it syncs.
 - The lock screen let taps through to the vault underneath and showed it to screen readers (found in review of #34, fixed there).
+- Low, fixed together: [#28](https://github.com/Yolo-cell-hash/vaulty/issues/28) lowercased device names,
+  [#29](https://github.com/Yolo-cell-hash/vaulty/issues/29) autocorrected names,
+  [#30](https://github.com/Yolo-cell-hash/vaulty/issues/30) CI running twice,
+  [#38](https://github.com/Yolo-cell-hash/vaulty/issues/38) parser mistakes,
+  [#39](https://github.com/Yolo-cell-hash/vaulty/issues/39) the "All" count,
+  [#40](https://github.com/Yolo-cell-hash/vaulty/issues/40) two masks,
+  [#41](https://github.com/Yolo-cell-hash/vaulty/issues/41) the old icon in onboarding,
+  [#43](https://github.com/Yolo-cell-hash/vaulty/issues/43) screen reader grouping and plurals,
+  [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) the website's unused scripts and CSP,
+  [#47](https://github.com/Yolo-cell-hash/vaulty/issues/47) the website's date format,
+  [#48](https://github.com/Yolo-cell-hash/vaulty/issues/48) the theme default,
+  [#55](https://github.com/Yolo-cell-hash/vaulty/issues/55) the last account's name after sign-out,
+  [#61](https://github.com/Yolo-cell-hash/vaulty/issues/61) "Encrypted on this phone" on items from elsewhere,
+  [#67](https://github.com/Yolo-cell-hash/vaulty/issues/67) the greeting ignoring the group filter and
+  [#68](https://github.com/Yolo-cell-hash/vaulty/issues/68) the Photo shortcut's title and the silent merge on rename.
 
 ## Not tested yet
 

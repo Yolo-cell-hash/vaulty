@@ -134,6 +134,43 @@ void main() {
       expect(settings.name, 'Sam');
     });
 
+    group('the name and preferences after sign-out (#55)', () {
+      Future<void> signInAs(String uid) async {
+        await existingVault(uid);
+        auth.next = Account(uid: uid, method: SignInMethod.google, email: '$uid@example.com');
+        await container.read(accountProvider.notifier).signIn(SignInMethod.google);
+      }
+
+      setUp(() async {
+        await container
+            .read(settingsProvider.notifier)
+            .change((s) => s.copyWith(goals: ['Docs'], reminderMinutes: 7 * 60, hideValues: true, lockEnabled: true));
+        expect(await container.read(accountProvider.notifier).signOut(), isTrue);
+        expect(container.read(settingsProvider).owner, 'u1', reason: 'signing out records whose they are');
+      });
+
+      test('another account on this phone starts fresh; the phone’s own settings stay', () async {
+        await signInAs('u2');
+        final s = container.read(settingsProvider);
+        expect(s.name, isEmpty);
+        expect(s.displayName, 'friend');
+        expect(s.goals, isEmpty);
+        expect(s.reminderMinutes, 9 * 60);
+        expect(s.hideValues, isFalse);
+        expect(s.lockEnabled, isTrue, reason: 'app lock is the phone’s');
+        expect(s.owner, 'u2');
+        expect((await AppSettings.load()).name, isEmpty, reason: 'saved, not just in memory');
+      });
+
+      test('the same account signing back in keeps them', () async {
+        await signInAs('u1');
+        final s = container.read(settingsProvider);
+        expect(s.name, 'Sam');
+        expect(s.goals, ['Docs']);
+        expect(s.reminderMinutes, 7 * 60);
+      });
+    });
+
     test('asks before erasing changes that haven’t synced, and No keeps everything', () async {
       sync.unsyncedCount = 2;
       int? asked;

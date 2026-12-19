@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -693,11 +694,23 @@ void main() {
 
       await tester.tap(find.text('Scan the code'));
       await tester.pumpAndSettle();
-      expect(find.text('Let browser on a mac open your vault?'), findsOneWidget);
+      // Only the first letter is lowered: "a Mac", not "a mac" (#28).
+      expect(find.text('Let browser on a Mac open your vault?'), findsOneWidget);
       await tester.tap(find.text('Approve'));
       await settle(tester);
       expect(world.records['u1'], hasLength(1));
       expect(find.text('Browser on a Mac'), findsOneWidget);
+      // A screen reader hears the browser and its time together, and reaches
+      // Sign out as its own button (#43).
+      final semantics = tester.ensureSemantics();
+      final row = tester.getSemantics(find.text('Browser on a Mac'));
+      expect(row.label, startsWith('Browser on a Mac'));
+      expect(row.label, contains('Until'));
+      expect(row.label, isNot(contains('Sign out')));
+      final button = tester.getSemantics(find.text('Sign out'));
+      expect(button.label, 'Sign out');
+      expect(button.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      semantics.dispose();
 
       await tester.tap(find.text('Sign out'));
       await settle(tester);

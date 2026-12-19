@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glyphs.dart';
+import '../../widgets/mascot.dart';
 
 /// Slim progress rule with a step counter.
 class StepProgress extends StatelessWidget {
@@ -202,6 +203,41 @@ class BeforeAfter extends StatelessWidget {
   }
 }
 
+/// The app icon as it looks on the home screen: Vo peeking up on lilac
+/// (`flutter_launcher_icons` in pubspec.yaml), drawn with the same painter.
+class AppIconTile extends StatelessWidget {
+  const AppIconTile({super.key, this.size = 38});
+
+  final double size;
+
+  /// The icon's backdrop (`adaptive_icon_background`).
+  static const backdrop = Color(0xFFE9E2FF);
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 10 / 38),
+      child: SizedBox.square(
+        dimension: size,
+        child: ColoredBox(
+          color: backdrop,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned(
+                left: -size * .15,
+                right: -size * .15,
+                top: size * .2,
+                child: Mascot(size: size * 1.3, animate: false),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Mock notification to preview reminders.
 class NotificationPreview extends StatelessWidget {
   const NotificationPreview({super.key});
@@ -214,22 +250,7 @@ class NotificationPreview extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(color: c.ink, borderRadius: BorderRadius.circular(10)),
-            alignment: Alignment.center,
-            child: Text(
-              'v',
-              style: TextStyle(
-                fontFamily: 'InstrumentSerif',
-                fontStyle: FontStyle.italic,
-                fontSize: 24,
-                height: 1,
-                color: c.acid,
-              ),
-            ),
-          ),
+          const AppIconTile(size: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

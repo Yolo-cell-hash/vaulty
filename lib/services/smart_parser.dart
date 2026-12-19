@@ -31,6 +31,10 @@ class ParsedCapture {
   final Recurrence recurrence;
 
   bool get isEmpty => title.isEmpty && fields.isEmpty && expiry == null;
+
+  /// The kind the saved card will show: "Occasion" for a birthday or an
+  /// anniversary (as [Memory.kindLabel] decides), else the category.
+  String get kindLabel => SmartParser._yearlyOccasionKw.hasMatch(rawText) ? 'Occasion' : category.label;
 }
 
 class _Span {
@@ -125,8 +129,14 @@ class SmartParser {
     return _oneOffKw.hasMatch(text) ? Recurrence.none : Recurrence.monthly;
   }
 
+  /// A code that opens something: a locker, a door, a gate, a safe.
+  static final _lockCodeRe = RegExp(
+    r'\b((?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b\s*(?:is\b|:|=|-)?\s*([0-9][0-9A-Za-z#*-]{2,11})',
+    caseSensitive: false,
+  );
+
   static final _sensitiveKw = RegExp(
-    r'\b(password|passcode|pin|cvv|ssn|social\s+security|passport|aadhaar|pan|bank|account|acct|iban|routing|ifsc|seed|recovery|secret|wi-?fi|card\s+(?:no|number|#))\b',
+    r'\b(password|passcode|pin|cvv|ssn|social\s+security|passport|aadhaar|pan|bank|account|acct|iban|routing|ifsc|seed|recovery|secret|wi-?fi|card\s+(?:no|number|#)|(?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b',
     caseSensitive: false,
   );
 
@@ -579,6 +589,12 @@ class SmartParser {
       add(_Field(vStart, m.end, label, _trimValue(m[2]!), cut: vStart));
     }
 
+    // Lock codes: "gym locker code 4271", "gate code is 1234#".
+    for (final m in _lockCodeRe.allMatches(text)) {
+      final vStart = m.start + m[0]!.lastIndexOf(m[2]!);
+      add(_Field(vStart, m.end, 'Code', m[2]!, cut: vStart));
+    }
+
     // Colon / equals pairs: "Paint: Chantilly Lace OC-65"
     for (final m in RegExp(
       r"(?:^|(?<=[,;\n]))\s*([A-Za-z][A-Za-z0-9 #'’./()&-]{0,30}?)\s*[:=]\s*([^,;\n]+)",
@@ -672,6 +688,16 @@ class SmartParser {
       add(_Field(m.start, m.end, 'Price', value, cut: m.start));
     }
 
+    // Prices with no currency sign, only before a cadence: "15.49 per month".
+    for (final m in RegExp(
+      r'\b(\d+(?:[.,]\d{1,2})?)\s*(?:/\s*|per\s+|a\s+)(mo|month|yr|year|wk|week)\b',
+      caseSensitive: false,
+    ).allMatches(text)) {
+      final unit = m[2]!.toLowerCase();
+      final cadence = unit.startsWith('m') ? 'mo' : (unit.startsWith('w') ? 'wk' : 'yr');
+      add(_Field(m.start, m.end, 'Price', '${m[1]}/$cadence', cut: m.start));
+    }
+
     // Phone numbers
     for (final m in RegExp(r'(?<![\w#])\+?\d[\d -]{8,14}\d\b').allMatches(text)) {
       add(_Field(m.start, m.end, 'Phone', m[0]!.trim(), cut: m.start));
@@ -697,6 +723,8 @@ class SmartParser {
 
   /// The category [text] suggests, given whether it comes with a date.
   static MemoryCategory categoryFor(String text, {required bool hasDate}) {
+    // "Gym locker code 4271" names a gym, but a code with no date is a fact.
+    if (!hasDate && _lockCodeRe.hasMatch(text)) return MemoryCategory.staticFact;
     if (_subscriptionKw.hasMatch(text)) return MemoryCategory.subscription;
     if (hasDate && (_docKw.hasMatch(text) || _expiryKw.hasMatch(text))) return MemoryCategory.expiryDoc;
     if (_measureKw.hasMatch(text)) return MemoryCategory.measurement;

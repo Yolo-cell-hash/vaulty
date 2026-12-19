@@ -214,7 +214,9 @@ class FrostedGlass extends StatelessWidget {
 const kHeroAlert = Color(0xFFFFB4B8);
 const kHeroSoon = Color(0xFFFFD38A);
 
-const kMask = '••••';
+/// What every hidden value shows, on the phone and the website: the same
+/// four spaced dots everywhere, whatever the value's length.
+const kMask = '• • • •';
 
 /// Closed eye while values are hidden, open eye while they show. The same
 /// control everywhere something can be hidden (home header, a memory's
@@ -309,7 +311,7 @@ class MaskedValue extends StatelessWidget {
     final mask = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(kMask, style: style.copyWith(letterSpacing: 2)),
+        Text(kMask, style: style),
         const SizedBox(width: 8),
         VIcon(G.eyeOff, size: (style.fontSize ?? 15) * .9, color: context.vc.inkFaint),
       ],

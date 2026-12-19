@@ -190,6 +190,8 @@ class _TagPickerSheetState extends ConsumerState<_TagPickerSheet> {
               controller: _query,
               autofocus: all.isEmpty,
               textCapitalization: person ? TextCapitalization.words : TextCapitalization.none,
+              autocorrect: !person,
+              enableSuggestions: !person,
               onChanged: (_) => setState(() {}),
               onSubmitted: _create,
               style: context.type.body,

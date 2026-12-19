@@ -45,7 +45,9 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
   int _filter = 0;
 
   List<_Filter> _filters(List<Tag> tags) => [
-    _Filter('All', (m) => !m.hasExpiry),
+    // Dated items are under Coming up and on the Radar, so the first tab
+    // holds the rest, and says so: "All" read as a count of everything (#39).
+    _Filter('No date', (m) => !m.hasExpiry),
     _Filter('Docs', (m) => m.category == MemoryCategory.expiryDoc),
     _Filter('Subs', (m) => m.category == MemoryCategory.subscription),
     _Filter('Facts', (m) => m.category == MemoryCategory.staticFact),
@@ -91,7 +93,14 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     return PageScrollView(
       slivers: [
         SliverToBoxAdapter(
-          child: _Header(items: items, radar: radar, onSearch: widget.onOpenSearch, onMe: widget.onOpenMe),
+          child: _Header(
+            items: items,
+            // The greeting counts what the picked group's chips show.
+            radar: groupRadar,
+            groupName: group?.name,
+            onSearch: widget.onOpenSearch,
+            onMe: widget.onOpenMe,
+          ),
         ),
         if (vault.isLoading && !vault.hasValue)
           const SliverFillRemaining(child: Center(child: Spinner()))
@@ -194,11 +203,25 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
   }
 }
 
+/// The line under the greeting. With a group picked, it counts that group's
+/// dates only and says so.
+@visibleForTesting
+String homeSummary({required bool empty, required int week, required int month, String? group}) {
+  if (empty) return 'Your vault is ready when you are.';
+  final forGroup = group == null ? '' : ' for $group';
+  if (week > 0) return '$week ${week == 1 ? 'thing needs' : 'things need'} you this week$forGroup.';
+  if (month > 0) return 'Quiet week. $month coming up$forGroup this month.';
+  return group == null ? 'All clear. Nothing due this month.' : 'Nothing due for $group this month.';
+}
+
 class _Header extends ConsumerWidget {
-  const _Header({required this.items, required this.radar, required this.onSearch, required this.onMe});
+  const _Header({required this.items, required this.radar, this.groupName, required this.onSearch, required this.onMe});
 
   final List<Memory> items;
   final List<Memory> radar;
+
+  /// The group picked on the chips, if any; [radar] is already narrowed to it.
+  final String? groupName;
   final VoidCallback onSearch;
   final VoidCallback onMe;
 
@@ -217,13 +240,7 @@ class _Header extends ConsumerWidget {
         : hour < 18
         ? 'Good afternoon'
         : 'Good evening';
-    final summary = items.isEmpty
-        ? 'Your vault is ready when you are.'
-        : week > 0
-        ? '$week ${week == 1 ? 'thing needs' : 'things need'} you this week.'
-        : month > 0
-        ? 'Quiet week. $month coming up this month.'
-        : 'All clear. Nothing due this month.';
+    final summary = homeSummary(empty: items.isEmpty, week: week, month: month, group: groupName);
 
     return SafeArea(
       bottom: false,

@@ -64,7 +64,7 @@ class _WebSessionsScreenState extends ConsumerState<WebSessionsScreen> {
     }
     final ok = await confirmDialog(
       context,
-      title: 'Let ${code.label.toLowerCase()} open your vault?',
+      title: 'Let ${lowerFirst(code.label)} open your vault?',
       message:
           'For ${WebAccess.lifetime.inMinutes} minutes it can view, add, change and delete items, like another '
           'phone. Only approve a code on a site you opened yourself just now.',
@@ -156,27 +156,35 @@ class _WebSessionsScreenState extends ConsumerState<WebSessionsScreen> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: VCard(
                       padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(s.label, style: context.type.item),
-                                const SizedBox(height: 2),
-                                Text('Until ${_time(s.expires)}', style: context.type.caption),
-                              ],
+                      // The browser and its time read as one line, and Sign out
+                      // is its own button (#43).
+                      child: Semantics(
+                        container: true,
+                        explicitChildNodes: true,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: MergeSemantics(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(s.label, style: context.type.item),
+                                    const SizedBox(height: 2),
+                                    Text('Until ${_time(s.expires)}', style: context.type.caption),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          VButton(
-                            label: 'Sign out',
-                            kind: ButtonStyleKind.outline,
-                            expand: false,
-                            height: 40,
-                            busy: _removing.contains(s.linkId),
-                            onPressed: _removing.contains(s.linkId) ? null : () => _signOut(uid!, s),
-                          ),
-                        ],
+                            VButton(
+                              label: 'Sign out',
+                              kind: ButtonStyleKind.outline,
+                              expand: false,
+                              height: 40,
+                              busy: _removing.contains(s.linkId),
+                              onPressed: _removing.contains(s.linkId) ? null : () => _signOut(uid!, s),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

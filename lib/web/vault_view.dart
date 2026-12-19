@@ -1285,7 +1285,7 @@ class _Details extends StatelessWidget {
                   VIcon(m.isOccasion ? G.cake : m.category.glyph, size: 16, color: kOnHeroSoft),
                   const SizedBox(width: 7),
                   Text(
-                    m.isOccasion ? 'Occasion' : m.category.label,
+                    m.kindLabel,
                     style: webText(context, 13, weight: FontWeight.w600, color: kOnHeroSoft),
                   ),
                 ],

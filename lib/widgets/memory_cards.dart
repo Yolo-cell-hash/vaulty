@@ -31,7 +31,7 @@ String memorySemantics(Memory m, {bool hideAll = false}) {
   final next = m.nextDate;
   return [
     m.title.isEmpty ? 'Untitled' : m.title,
-    m.isOccasion ? 'Occasion' : m.category.label,
+    m.kindLabel,
     if (next != null) '${_capitalised(m.spokenCountdown)}, ${DateFormat('d MMMM yyyy').format(next)}',
     if (m.isSensitive || (hideAll && head != null)) 'Hidden details' else if (head != null) '${head.key} ${head.value}',
     if (m.people.isNotEmpty) 'for ${m.people.map((p) => p.name).join(', ')}',
@@ -76,7 +76,7 @@ class HeroCard extends ConsumerWidget {
                 const Spacer(),
                 VIcon(memory.category.glyph, size: 16, color: fgSoft),
                 const SizedBox(width: 6),
-                Text(memory.category.label.toUpperCase(), style: context.type.eyebrow.copyWith(color: fgSoft)),
+                Text(memory.kindLabel.toUpperCase(), style: context.type.eyebrow.copyWith(color: fgSoft)),
               ],
             ),
             const SizedBox(height: 18),
@@ -102,13 +102,18 @@ class HeroCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 16),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${days.abs()}', style: context.type.numeral(days.abs() > 999 ? 52 : 76, numeralColor)),
-                    const SizedBox(height: 4),
-                    Text(memory.countdownUnit, style: context.type.caption.copyWith(color: fgSoft)),
-                  ],
+                // Read as one phrase ("238 days to go"), not the number on its own.
+                Semantics(
+                  label: memory.spokenCountdown,
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${days.abs()}', style: context.type.numeral(days.abs() > 999 ? 52 : 76, numeralColor)),
+                      const SizedBox(height: 4),
+                      Text(memory.countdownUnit, style: context.type.caption.copyWith(color: fgSoft)),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -165,8 +170,8 @@ class MemoryRow extends ConsumerWidget {
           if (memory.people.isNotEmpty) memory.people.map((p) => p.name).join(', '),
           if (next == null && head != null) '${head.key} ${maskedValue(memory, head.value, hideAll: hideAll)}',
           if (next != null && memory.milestone != null) memory.milestone!,
-          if (next != null && memory.milestone == null) memory.category.label,
-          if (next == null && head == null) memory.category.label,
+          if (next != null && memory.milestone == null) memory.kindLabel,
+          if (next == null && head == null) memory.kindLabel,
         ].join('  ·  ');
     return Pressable(
       onTap: () => openMemory(context, memory),

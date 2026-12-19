@@ -140,22 +140,38 @@ class _Card extends StatelessWidget {
     final c = context.vc;
     final card = VCard(
       color: c.warnSoft,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              VIcon(G.warning, size: 17, color: c.warn),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(title, style: context.type.item.copyWith(fontWeight: FontWeight.w600)),
+      // The words read as one message and each button is its own target,
+      // so a screen reader reaches the buttons (#43).
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      VIcon(G.warning, size: 17, color: c.warn),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(title, style: context.type.item.copyWith(fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(body, style: context.type.bodySoft),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(body, style: context.type.bodySoft),
-          for (final a in actions) ...[const SizedBox(height: 10), a],
-        ],
+            ),
+            for (final a in actions) ...[const SizedBox(height: 10), a],
+          ],
+        ),
       ),
     );
     return Padding(padding: const EdgeInsets.only(top: 24), child: card);

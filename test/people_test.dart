@@ -262,6 +262,7 @@ void main() {
       Widget child, {
       List<Memory> items = const [],
       bool hideValues = false,
+      List<Tag> tags = const [mom],
     }) async {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
@@ -272,7 +273,7 @@ void main() {
           overrides: [
             settingsProvider.overrideWith(() => _Settings(AppSettings(onboarded: true, hideValues: hideValues))),
             vaultProvider.overrideWith(() => vault),
-            tagsProvider.overrideWith((ref) async => const [mom]),
+            tagsProvider.overrideWith((ref) async => tags),
             archivedProvider.overrideWith((ref) async => const []),
           ],
           child: MaterialApp(
@@ -304,6 +305,44 @@ void main() {
       expect(vault.added, ['Khushboo']);
       expect(find.byType(PersonSheet), findsNothing);
       expect(find.text('Added Khushboo'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('renaming someone to a name already here asks before merging (#68)', (tester) async {
+      const raj = Tag(id: 't-raj', name: 'Raj', kind: TagKind.person, uses: 1);
+      final vault = await pump(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showModalBottomSheet<Tag>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => const PersonSheet(person: raj),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+        tags: const [mom, raj],
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Mom');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Merge Raj into Mom?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(vault.renamed, isEmpty, reason: 'nothing merged without a yes');
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Merge'));
+      await tester.pumpAndSettle();
+      expect(vault.renamed, ['Mom']);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
@@ -392,6 +431,7 @@ void main() {
       expect(personDraft(mom, PersonAddKind.fact)!.category, MemoryCategory.staticFact);
       expect(personDraft(mom, PersonAddKind.date)!.people.single.id, 't-mom');
       expect(personDraft(mom, PersonAddKind.photo), isNull);
+      expect(photoTitle(mom), 'Photo of Mom', reason: 'not just "Mom" (#68)');
       expect(personDraft(mom, PersonAddKind.typed), isNull);
     });
   });
@@ -412,6 +452,7 @@ class _People extends VaultNotifier {
   final List<Memory> _seed;
   final added = <String>[];
   final photos = <String>[];
+  final renamed = <String>[];
 
   @override
   Future<List<Memory>> build() async => _seed;
@@ -422,4 +463,13 @@ class _People extends VaultNotifier {
     if (photo != null) photos.add(photo.id);
     return Tag(id: 'new', name: name.trim(), kind: TagKind.person);
   }
+
+  @override
+  Future<String> updateTag(Tag tag) async {
+    renamed.add(tag.name);
+    return tag.name == 'Mom' ? 't-mom' : tag.id;
+  }
+
+  @override
+  Future<void> setPersonGroups(Tag person, Set<String> groups) async {}
 }

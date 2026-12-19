@@ -81,6 +81,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
       await auth.signOut();
       rethrow;
     }
+    await _settingsFor(account.uid);
     ref.read(readOnlyProvider.notifier).set(false);
     state = AsyncData(account);
     Analytics.track(UsageEvent.signedIn(method));
@@ -119,11 +120,25 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     await auth.signOut();
     if (uid != null) await VaultSetup.signedOut(uid);
     await _eraseLocal();
-    // Back to onboarding, at sign-in. The phone's own settings stay.
-    await ref.read(settingsProvider.notifier).change((s) => s.copyWith(onboarded: false, signedOut: true));
+    // Back to onboarding, at sign-in. The name and preferences stay for this
+    // account signing back in; another account starts fresh (#55).
+    await ref
+        .read(settingsProvider.notifier)
+        .change((s) => s.copyWith(onboarded: false, signedOut: true, owner: s.owner.isEmpty ? uid : null));
     state = const AsyncData(null);
     Analytics.track(UsageEvent.signedOut());
     return true;
+  }
+
+  /// The name and preferences on this phone are the last account's. Another
+  /// account doesn't see them: it starts from fresh ones. The same account
+  /// signing back in keeps them.
+  Future<void> _settingsFor(String uid) async {
+    final settings = ref.read(settingsProvider);
+    if (settings.owner == uid) return;
+    await ref
+        .read(settingsProvider.notifier)
+        .change((s) => s.owner.isEmpty ? s.copyWith(owner: uid) : s.forAnotherAccount(uid));
   }
 
   /// Every item, photo and reminder on this phone, and the sync records with
