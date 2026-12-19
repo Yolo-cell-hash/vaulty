@@ -11,6 +11,7 @@ medium, low.
 |----|-------|--------|----------|--------|----------|
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
+| [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
 
 Fixed:
 
@@ -34,7 +35,6 @@ Fixed:
   [#40](https://github.com/Yolo-cell-hash/vaulty/issues/40) two masks,
   [#41](https://github.com/Yolo-cell-hash/vaulty/issues/41) the old icon in onboarding,
   [#43](https://github.com/Yolo-cell-hash/vaulty/issues/43) screen reader grouping and plurals,
-  [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) the website's unused scripts and CSP,
   [#47](https://github.com/Yolo-cell-hash/vaulty/issues/47) the website's date format,
   [#48](https://github.com/Yolo-cell-hash/vaulty/issues/48) the theme default,
   [#55](https://github.com/Yolo-cell-hash/vaulty/issues/55) the last account's name after sign-out,

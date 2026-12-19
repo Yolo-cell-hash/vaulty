@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The website handles a decrypted vault, so it loads only the scripts it
-/// needs and says so in its Content-Security-Policy (#45).
+/// needs (#45).
 void main() {
   String csp() {
     final hosting = (jsonDecode(File('firebase.json').readAsStringSync()) as Map)['hosting'] as Map;
@@ -16,14 +16,13 @@ void main() {
     fail('no Content-Security-Policy header');
   }
 
-  test('the policy limits where scripts come from', () {
-    final scripts = csp().split(';').map((d) => d.trim()).firstWhere((d) => d.startsWith('script-src '));
-    expect(scripts, contains("'self'"));
-    expect(scripts, isNot(contains("'unsafe-inline'")));
-    expect(scripts, isNot(contains("'unsafe-eval' ")));
-    expect(scripts, isNot(contains('*')));
-    expect(scripts, isNot(contains('accounts.google.com')), reason: 'the site has no Google sign-in');
-    expect(scripts, isNot(contains('googletagmanager')), reason: 'nor Analytics');
+  test('the policy has no script-src yet (#45 stays open)', () {
+    // FlutterFire writes its loader into the page as inline scripts, one per
+    // Firebase product, with contents that change each release. A script-src
+    // without 'unsafe-inline' stops Firebase from starting, which broke the
+    // vault page in testing. A policy needs nonces or a loader without them.
+    expect(csp(), isNot(contains('script-src')));
+    expect(csp(), contains("object-src 'none'"));
   });
 
   test('Firebase is told not to load Analytics on the site', () {
@@ -37,7 +36,7 @@ void main() {
     );
   });
 
-  test('the site has no inline script for the policy to refuse', () {
+  test('the site\'s own pages have no inline script', () {
     final inline = RegExp(r'<script(?![^>]*\bsrc=)[^>]*>', caseSensitive: false);
     expect(inline.hasMatch(File('web/index.html').readAsStringSync()), isFalse);
     for (final f in Directory('site').listSync(recursive: true).whereType<File>()) {
