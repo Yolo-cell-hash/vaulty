@@ -239,7 +239,11 @@ class MemoryRepository {
   /// Renames / re-emojis a tag. Renaming onto an existing name merges the two.
   /// Returns the id of the surviving tag. Every memory that had the tag is
   /// marked as changed, so sync carries the new name to the other phones.
-  Future<String> updateTag(Tag tag, {DateTime? at}) async {
+  ///
+  /// With [confirmed], the person already said yes to what this does: merge
+  /// into [mergeInto], or (with null) no merge at all. If the names changed
+  /// since (sync, say), nothing is written and [MergeTargetChanged] is thrown.
+  Future<String> updateTag(Tag tag, {DateTime? at, bool confirmed = false, String? mergeInto}) async {
     final db = await _db;
     return db.transaction((txn) async {
       final clash = await txn.query(
@@ -247,6 +251,9 @@ class MemoryRepository {
         where: 'kind = ? AND name = ? COLLATE NOCASE AND id != ?',
         whereArgs: [tag.kind.dbValue, tag.name.trim(), tag.id],
       );
+      if (confirmed && (clash.isEmpty ? null : clash.first['id'] as String) != mergeInto) {
+        throw const MergeTargetChanged();
+      }
       final affected = await _memoriesWithTag(txn, tag.id);
       var survivor = tag.id;
       if (clash.isNotEmpty) {
@@ -546,3 +553,17 @@ class MemoryRepository {
     return u == null ? null : DateTime(u.year, u.month, u.day);
   }
 }
+
+/// A rename the person confirmed would now merge with someone else, or no
+/// longer merge, because the names changed in the meantime.
+class MergeTargetChanged implements Exception {
+  const MergeTargetChanged();
+
+  @override
+  String toString() => 'Someone was renamed meanwhile. Try again.';
+}
+
+/// Names as SQLite's NOCASE compares them: only A to Z fold, so "Éric" and
+/// "éric" are different people, as the database treats them.
+String nocaseKey(String name) =>
+    name.trim().replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());

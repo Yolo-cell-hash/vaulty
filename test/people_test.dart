@@ -343,6 +343,7 @@ void main() {
       await tester.tap(find.text('Merge'));
       await tester.pumpAndSettle();
       expect(vault.renamed, ['Mom']);
+      expect(vault.mergedInto, ['t-mom'], reason: 'into the person asked about, by id');
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
@@ -453,6 +454,7 @@ class _People extends VaultNotifier {
   final added = <String>[];
   final photos = <String>[];
   final renamed = <String>[];
+  final mergedInto = <String?>[];
 
   @override
   Future<List<Memory>> build() async => _seed;
@@ -465,8 +467,9 @@ class _People extends VaultNotifier {
   }
 
   @override
-  Future<String> updateTag(Tag tag) async {
+  Future<String> updateTag(Tag tag, {bool confirmed = false, String? mergeInto}) async {
     renamed.add(tag.name);
+    mergedInto.add(mergeInto);
     return tag.name == 'Mom' ? 't-mom' : tag.id;
   }
 

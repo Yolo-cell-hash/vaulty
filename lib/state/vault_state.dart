@@ -324,9 +324,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   /// Renames or re-emojis a person/tag; renaming onto an existing name merges.
   /// When both people in a merge had a profile, the one with a photo (the
   /// newer if both have one) stays and the other goes.
-  Future<String> updateTag(Tag tag) => _serial(() async {
+  /// [confirmed] and [mergeInto]: see [MemoryRepository.updateTag].
+  Future<String> updateTag(Tag tag, {bool confirmed = false, String? mergeInto}) => _serial(() async {
     _writable();
-    final survivor = await repository.updateTag(tag);
+    final survivor = await repository.updateTag(tag, confirmed: confirmed, mergeInto: mergeInto);
     if (survivor != tag.id) await _dropExtraProfiles(survivor);
     Analytics.track(UsageEvent.personRenamed());
     await _reload();

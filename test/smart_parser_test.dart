@@ -122,6 +122,18 @@ void main() {
       expect(p.isSensitive, isTrue);
     });
 
+    test('a code too long to be a lock code is never cut short', () {
+      final p = parser.parseText('Gate code: 1234567890123');
+      expect(p.fields.where((f) => f.$1 == 'Code'), isEmpty);
+      expect(p.fields.map((f) => f.$2), contains('1234567890123'));
+    });
+
+    test('a price with thousands keeps every digit', () {
+      final p = parser.parseText('Netflix 1,499 per month');
+      expect(field(p, 'Price'), '1,499/mo');
+      expect(p.title, 'Netflix');
+    });
+
     test('a gym membership that renews is still a subscription', () {
       final p = parser.parseText('Gym membership renews 1 March 2027');
       expect(p.category, MemoryCategory.subscription);

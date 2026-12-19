@@ -131,7 +131,7 @@ class SmartParser {
 
   /// A code that opens something: a locker, a door, a gate, a safe.
   static final _lockCodeRe = RegExp(
-    r'\b((?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b\s*(?:is\b|:|=|-)?\s*([0-9][0-9A-Za-z#*-]{2,11})',
+    r'\b((?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b\s*(?:is\b|:|=|-)?\s*([0-9][0-9A-Za-z#*-]{2,11})(?![0-9A-Za-z#*-])',
     caseSensitive: false,
   );
 
@@ -704,7 +704,7 @@ class SmartParser {
 
     // Prices with no currency sign, only before a cadence: "15.49 per month".
     for (final m in RegExp(
-      r'\b(\d+(?:[.,]\d{1,2})?)\s*(?:/\s*|per\s+|a\s+)(mo|month|yr|year|wk|week)\b',
+      r'(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:/\s*|per\s+|a\s+)(mo|month|yr|year|wk|week)\b',
       caseSensitive: false,
     ).allMatches(text)) {
       final unit = m[2]!.toLowerCase();

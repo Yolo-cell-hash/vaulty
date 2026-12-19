@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/memory_repository.dart' show MergeTargetChanged, nocaseKey;
 import '../models/memory.dart';
 import '../services/attachment_store.dart';
 import '../services/ocr_service.dart';
@@ -229,11 +230,13 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     final name = _name.text.trim();
     if (name.isEmpty || _saving) return;
     final original = widget.person;
-    if (original != null && name.toLowerCase() != original.name.toLowerCase()) {
-      // A rename onto someone already here merges the two: ask first.
-      final other = ref
+    // A rename onto someone already here merges the two: ask first, and merge
+    // into exactly the person asked about. Names compare as the database does.
+    Tag? other;
+    if (original != null && nocaseKey(name) != nocaseKey(original.name)) {
+      other = ref
           .read(peopleProvider)
-          .where((t) => t.id != original.id && t.name.toLowerCase() == name.toLowerCase())
+          .where((t) => t.id != original.id && nocaseKey(t.name) == nocaseKey(name))
           .firstOrNull;
       if (other != null) {
         final ok = await confirmDialog(
@@ -270,7 +273,11 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       }
       var id = original.id;
       if (name != original.name) {
-        id = await vault.updateTag(Tag(id: original.id, name: name, kind: TagKind.person));
+        id = await vault.updateTag(
+          Tag(id: original.id, name: name, kind: TagKind.person),
+          confirmed: true,
+          mergeInto: other?.id,
+        );
       }
       if (photoChanged) {
         await vault.setPersonPhoto(Tag(id: id, name: name, kind: TagKind.person), photo);
@@ -294,6 +301,11 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
         _dropUnused();
       }
       toast('The vault is read-only until you sign in', icon: G.lock);
+    } on MergeTargetChanged {
+      // Sync renamed someone while the question was up: nothing was saved.
+      _saving = false;
+      if (mounted) setState(() {});
+      toast('Someone was renamed on another phone just now. Check the name and save again.', icon: G.warning);
     }
   }
 
