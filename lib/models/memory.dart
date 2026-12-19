@@ -202,6 +202,7 @@ class Memory {
     this.reminderMinutes,
     this.remind = true,
     this.isArchived = false,
+    this.isProfile = false,
     required this.createdAt,
     required this.updatedAt,
     this.metadata = const [],
@@ -229,6 +230,12 @@ class Memory {
   /// False mutes every reminder for this item.
   final bool remind;
   final bool isArchived;
+
+  /// A person's profile: the one hidden item that holds a person's photo and
+  /// keeps someone added from the People row in the vault before anything
+  /// else mentions them. It's tagged with that person and synced, backed up
+  /// and restored like any item, but never listed, counted or searched.
+  final bool isProfile;
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<MetaEntry> metadata;
@@ -324,6 +331,7 @@ class Memory {
     bool clearReminderMinutes = false,
     bool? remind,
     bool? isArchived,
+    bool? isProfile,
     DateTime? updatedAt,
     List<MetaEntry>? metadata,
     List<Attachment>? attachments,
@@ -340,6 +348,7 @@ class Memory {
     reminderMinutes: clearReminderMinutes ? null : (reminderMinutes ?? this.reminderMinutes),
     remind: remind ?? this.remind,
     isArchived: isArchived ?? this.isArchived,
+    isProfile: isProfile ?? this.isProfile,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     metadata: metadata ?? this.metadata,

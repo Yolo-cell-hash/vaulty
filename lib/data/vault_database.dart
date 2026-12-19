@@ -22,8 +22,8 @@ class VaultDatabase {
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
   /// v6 conflict copies · v7 photo sync ledger · v8 photos by file name ·
-  /// v9 the account the vault belongs to.
-  static const schemaVersion = 9;
+  /// v9 the account the vault belongs to · v10 people's profiles.
+  static const schemaVersion = 10;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -82,6 +82,7 @@ class VaultDatabase {
     if (from < 7) await _migrateToV7(db);
     if (from < 8) await _migrateToV8(db);
     if (from < 9) await _migrateToV9(db);
+    if (from < 10) await _migrateToV10(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -224,6 +225,11 @@ class VaultDatabase {
         meta_key TEXT PRIMARY KEY NOT NULL,
         meta_value TEXT NOT NULL
       )''');
+
+  /// v10: an item can be a person's profile (their photo), which the vault
+  /// keeps out of every list (Memory.isProfile).
+  static Future<void> _migrateToV10(Database db) =>
+      _addColumn(db, 'memories', 'is_profile', 'INTEGER NOT NULL DEFAULT 0');
 
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);

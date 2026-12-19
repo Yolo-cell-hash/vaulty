@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import 'adaptive.dart';
 import 'common.dart';
 import 'glyphs.dart';
+import 'person_widgets.dart';
 
 void openTag(BuildContext context, Tag tag) {
   Navigator.of(context).push(screenRoute<void>(AppScreen.person, (_) => TagScreen(tagId: tag.id)));
@@ -43,7 +44,7 @@ class TagChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (tag.isPerson)
-              Monogram(tag: tag, size: dense ? 20 : 24)
+              PersonAvatar(person: tag, size: dense ? 20 : 24)
             else
               VIcon(G.hash, size: dense ? 13 : 14, color: c.inkSoft, stroke: 2),
             SizedBox(width: tag.isPerson ? 7 : 4),
@@ -71,7 +72,8 @@ class TagChip extends StatelessWidget {
   }
 }
 
-/// Horizontal row of people with ringed monograms.
+/// Horizontal row of people, each with their photo or a ringed monogram.
+/// It starts with a "New" bubble that adds someone then and there.
 class PeopleStrip extends StatelessWidget {
   const PeopleStrip({super.key, required this.people});
 
@@ -84,18 +86,19 @@ class PeopleStrip extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: Space.page),
-        itemCount: people.length,
+        itemCount: people.length + 1,
         separatorBuilder: (_, _) => const SizedBox(width: 16),
         itemBuilder: (context, i) {
-          final p = people[i];
+          if (i == 0) return const NewPersonBubble();
+          final p = people[i - 1];
           return Pressable(
             onTap: () => openTag(context, p),
-            semanticLabel: '${p.name}, ${p.uses} memories',
+            semanticLabel: '${p.name}, ${p.uses} ${p.uses == 1 ? 'memory' : 'memories'}',
             child: SizedBox(
               width: 62,
               child: Column(
                 children: [
-                  Monogram(tag: p, size: 54, ring: true),
+                  PersonAvatar(person: p, size: 54, ring: true),
                   const SizedBox(height: 7),
                   Text(
                     p.name,

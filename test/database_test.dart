@@ -73,7 +73,10 @@ void main() {
     final db = await factory.openDatabase(path, options: current());
     expect(await db.getVersion(), VaultDatabase.schemaVersion);
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
-    expect(cols, containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at']));
+    expect(
+      cols,
+      containsAll(['recurrence', 'reminder_offsets', 'reminder_minutes', 'remind', 'deleted_at', 'is_profile']),
+    );
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'")).map((r) => r['name']);
     expect(tables, containsAll(['tags', 'memory_tags', 'sync_items', 'sync_conflicts', 'sync_photos']));
 
@@ -84,6 +87,34 @@ void main() {
     expect(loaded.remind, isTrue);
     expect(loaded.reminderOffsets, isNull);
     expect(loaded.metadata.single.value, '9812');
+    expect(loaded.isProfile, isFalse);
+    await db.close();
+  });
+
+  test('a v9 database (the last before profiles) upgrades and saves, lists tags and searches', () async {
+    final path = '${dir.path}/v9.db';
+    // An install from just before people's profiles: the full schema without
+    // is_profile, opened at version 9.
+    final v9 = await factory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 9,
+        onConfigure: VaultDatabase.onConfigure,
+        onCreate: VaultDatabase.onCreate,
+      ),
+    );
+    await v9.execute('ALTER TABLE memories DROP COLUMN is_profile');
+    await v9.close();
+
+    final db = await factory.openDatabase(path, options: current());
+    expect(await db.getVersion(), 10);
+    final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
+    expect(cols, contains('is_profile'));
+    VaultDatabase.useForTesting(db);
+    await repo.save(memory('a').copyWith(tags: const [Tag(id: 't1', name: 'Mom', kind: TagKind.person)]));
+    expect((await repo.loadAll()).single.isProfile, isFalse);
+    expect((await repo.loadTags()).single.uses, 1);
+    expect(await repo.search('passport'), ['a']);
     await db.close();
   });
 

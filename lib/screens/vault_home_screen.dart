@@ -60,7 +60,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
     final items = vault.value ?? const <Memory>[];
     final radar = ref.watch(radarProvider);
     final comingUp = ref.watch(comingUpProvider);
-    final people = ref.watch(peopleProvider).where((p) => p.uses > 0).toList();
+    final people = ref.watch(peopleRowProvider);
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     final (lastBackup, backupEvery, backupSnoozed) = ref.watch(
       settingsProvider.select((s) => (s.lastBackup, s.backupEveryDays, s.backupSnoozedUntil)),
@@ -95,8 +95,13 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
             hasScrollBody: false,
             child: EmptyState(title: 'The vault won’t open', subtitle: '${vault.error}', mood: MascotMood.wow),
           )
-        else if (items.isEmpty)
-          const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault())
+        else if (items.isEmpty) ...[
+          // Even before the first memory, someone can be added from here, and
+          // people already added stay in view.
+          const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
+          SliverToBoxAdapter(child: PeopleStrip(people: people)),
+          const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault()),
+        ]
         else ...[
           if (backupDue)
             SliverToBoxAdapter(
@@ -124,10 +129,9 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
               SliverToBoxAdapter(child: MemoryList(items: comingUp.skip(1).take(4).toList())),
             ],
           ],
-          if (people.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
-            SliverToBoxAdapter(child: PeopleStrip(people: people)),
-          ],
+          // Always there, so someone can be added from the "New" bubble.
+          const SliverToBoxAdapter(child: SectionHeader(title: 'People')),
+          SliverToBoxAdapter(child: PeopleStrip(people: people)),
           const SliverToBoxAdapter(
             child: SectionHeader(title: 'Memory bank', padding: EdgeInsets.fromLTRB(Space.page, 28, Space.page, 6)),
           ),

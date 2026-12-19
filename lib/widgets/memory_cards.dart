@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import 'common.dart';
 import 'glass.dart';
 import 'glyphs.dart';
+import 'person_widgets.dart';
 
 final dateFmt = DateFormat('d MMM yyyy');
 final _dayFmt = DateFormat('d');
@@ -294,7 +295,7 @@ class FactCard extends ConsumerWidget {
                 for (final p in memory.people.take(3))
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
-                    child: Monogram(tag: p, size: 22),
+                    child: PersonAvatar(person: p, size: 22),
                   ),
               ],
             ),

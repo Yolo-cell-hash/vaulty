@@ -43,11 +43,16 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
     this.isNew = false,
     this.notice,
     this.source = CaptureSource.typed,
+    this.pickDateFirst = false,
   });
 
   final Memory initial;
   final bool isNew;
   final String? notice;
+
+  /// Opens the date picker as the editor opens, for something added as a
+  /// date (a person's birthday, say).
+  final bool pickDateFirst;
 
   /// Where a new item came from.
   final CaptureSource source;
@@ -82,6 +87,16 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     MemoryCategory.measurement: ['Size', 'Brand', 'Waist', 'Length', 'Width'],
     MemoryCategory.other: ['Note', 'Where', 'Who'],
   };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pickDateFirst) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickDate();
+      });
+    }
+  }
 
   @override
   void dispose() {
