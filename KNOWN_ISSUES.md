@@ -9,7 +9,6 @@ medium, low.
 
 | ID | Issue | Nature | Severity | Status | Found in |
 |----|-------|--------|----------|--------|----------|
-| [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) | Secret values end up in the title and show on cards ("Wifi password at home is Sunflower-42") | functional | high | Open | Round 2, Android |
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#55](https://github.com/Yolo-cell-hash/vaulty/issues/55) | Signing out keeps this phone's name and preferences, so the next account sees them | functional | low | Open | Round 6, iOS |
@@ -27,6 +26,7 @@ medium, low.
 
 Fixed:
 
+- [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) Passwords and other secrets ended up in item titles, shown unmasked on cards (high): the parser keeps them in the masked details.
 - [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
 - [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
 - A delete made just before a manual backup reached other phones late (low), fixed by #49.
