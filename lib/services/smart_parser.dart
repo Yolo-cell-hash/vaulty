@@ -168,6 +168,16 @@ class SmartParser {
       title = colonKey ?? _fallbackTitle(text, [...dates, ...fields, ...kwSpans]);
     }
 
+    final isSensitive = _sensitiveKw.hasMatch(text);
+    if (isSensitive) {
+      final split = _splitSecret(title, fields);
+      if (split != null) {
+        title = split.$1;
+        fields.add(_Field(text.length, text.length, 'Secret', split.$2));
+      }
+      title = _withoutSecrets(title, fields);
+    }
+
     final category = categoryFor(text, hasDate: expiry != null);
     return ParsedCapture(
       title: _titleCase(title),
@@ -175,7 +185,7 @@ class SmartParser {
       expiry: expiry,
       fields: fields.map((f) => (f.key, f.value)).toList(),
       rawText: input.trim(),
-      isSensitive: _sensitiveKw.hasMatch(text),
+      isSensitive: isSensitive,
       people: findPeople(text),
       tags: tags,
       recurrence: expiry == null ? Recurrence.none : recurrenceFor(text, category),
@@ -578,9 +588,13 @@ class SmartParser {
       out.add(f);
     }
 
-    // Passwords / PINs: "wifi password is abc123"
+    // Passwords / PINs: "wifi password is abc123", and with a short place
+    // between the word and the value: "wifi password at home is abc123",
+    // "password for my bank account: abc123".
     for (final m in RegExp(
-      r'\b((?:wi-?fi\s+)?(?:password|passcode|pin|pwd|cvv))\s*(?:is|:|=|-)?\s*(\S{3,64})',
+      r'\b((?:wi-?fi\s+)?(?:password|passcode|pin|pwd|cvv))\b'
+      r'(?:\s+(?:for|at|of|on|to|in)\s+(?:(?:the|my|our)\s+)?[\w-]+(?:\s+[\w-]+)?\s*(?=(?:is\b|[:=])))?'
+      r'\s*(?:is\b|:|=|-)?\s*(\S{3,64})',
       caseSensitive: false,
     ).allMatches(text)) {
       final key = m[1]!.toLowerCase();
@@ -755,6 +769,42 @@ class SmartParser {
     } while (t != prev);
     t = t.replaceAll(RegExp(r'^[\s,;:\-\u2013\u2014]+'), '');
     return t.length > 48 ? '${t.substring(0, 47).trim()}…' : t;
+  }
+
+  static const _secretKeys = {'Password', 'PIN', 'CVV', 'Secret'};
+
+  /// Words that say the rest of the line is a secret, not just private.
+  static final _secretWordKw = RegExp(
+    r'\b(password|passcode|pass\s?phrase|pin|pwd|cvv|secret|seed|recovery|answer)\b',
+    caseSensitive: false,
+  );
+
+  /// A sensitive line the field rules didn't catch, like "bank secret answer
+  /// is fluffy": splits it at "is", ":" or "=" into a title and a secret, so
+  /// the secret goes in the masked details and not the title.
+  (String, String)? _splitSecret(String title, List<_Field> fields) {
+    if (fields.any((f) => _secretKeys.contains(f.key)) || !_secretWordKw.hasMatch(title)) return null;
+    final m = RegExp(
+      r'^(.{3,60}?)\s+(?:is|are)\s+(\S.{0,63})$|^(.{3,60}?)\s*[:=]\s*(\S.{0,63})$',
+      caseSensitive: false,
+    ).firstMatch(title);
+    if (m == null) return null;
+    final head = _cleanTitle(m[1] ?? m[3]!);
+    final secret = _trimValue(m[2] ?? m[4]!);
+    if (_meaningfulWords(head) == 0 || secret.isEmpty) return null;
+    return (head, secret);
+  }
+
+  /// [title] with any password, PIN or other secret value taken out. Titles
+  /// show unmasked on cards, in search and on the website.
+  String _withoutSecrets(String title, List<_Field> fields) {
+    var t = title;
+    for (final f in fields.where((f) => _secretKeys.contains(f.key))) {
+      if (f.value.length < 3) continue;
+      t = t.replaceAll(RegExp(RegExp.escape(f.value), caseSensitive: false), ' ');
+    }
+    t = _cleanTitle(t.replaceAll(RegExp(r'\s{2,}'), ' '));
+    return _meaningfulWords(t) == 0 ? 'Secret' : t;
   }
 
   int _meaningfulWords(String s) {

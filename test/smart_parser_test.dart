@@ -45,6 +45,58 @@ void main() {
     expect(p.isSensitive, isTrue);
   });
 
+  group('secrets stay out of the title (#37)', () {
+    test('wifi password with a place before the value', () {
+      final p = parser.parseText('Wifi password at home is Sunflower-42');
+      expect(p.title, 'Wifi Password At Home');
+      expect(field(p, 'Password'), 'Sunflower-42');
+      expect(p.isSensitive, isTrue);
+      expect(p.title.toLowerCase(), isNot(contains('sunflower')));
+    });
+
+    test('password for an account with a colon', () {
+      final p = parser.parseText('Password for my bank account: Hunter-2024');
+      expect(field(p, 'Password'), 'Hunter-2024');
+      expect(p.title.toLowerCase(), isNot(contains('hunter')));
+    });
+
+    test('a secret answer with no password word becomes a masked detail', () {
+      final p = parser.parseText('Bank secret answer is fluffy');
+      expect(p.title, 'Bank Secret Answer');
+      expect(field(p, 'Secret'), 'fluffy');
+      expect(p.isSensitive, isTrue);
+    });
+
+    test('pin keeps a word boundary', () {
+      final p = parser.parseText('Pinkish wall paint from the hardware store');
+      expect(p.fields.where((f) => f.$1 == 'PIN'), isEmpty);
+    });
+
+    test('a private line that holds no secret is left alone', () {
+      final p = parser.parseText('Mom passport is in the top drawer');
+      expect(p.fields.where((f) => f.$1 == 'Secret'), isEmpty);
+      expect(p.title, contains('Drawer'));
+    });
+
+    test('every secret field value is kept out of the title', () {
+      for (final line in [
+        'Home wifi password is sunshine22',
+        'Wifi password at home is Sunflower-42',
+        'Office wifi password: tealDoor99',
+        'Card pin 4321',
+        'Visa cvv 987',
+        'Router passcode is admin-777',
+      ]) {
+        final p = parser.parseText(line);
+        final secrets = p.fields.where((f) => const {'Password', 'PIN', 'CVV', 'Secret'}.contains(f.$1));
+        expect(secrets, isNotEmpty, reason: line);
+        for (final (_, v) in secrets) {
+          expect(p.title.toLowerCase(), isNot(contains(v.toLowerCase())), reason: line);
+        }
+      }
+    });
+  });
+
   test('numeric dates and subscriptions with price', () {
     final p = parser.parseText(r'Netflix $15.49/mo renews on the 5th');
     expect(p.title, 'Netflix');
