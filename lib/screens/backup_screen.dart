@@ -51,7 +51,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final memories = await ref.read(vaultProvider.notifier).snapshot();
       final bytes = await _working(
         // People's profiles and groups go too, but they aren't memories.
-        'Encrypting ${memories.where((m) => !m.isProfile).length} memories',
+        'Encrypting ${countOf(memories.where((m) => !m.isProfile).length, 'memory', 'memories')}',
         () => VaultBackup.export(memories: memories, passphrase: passphrase, includePhotos: _includePhotos),
       );
       final saved = await AuthService.guardExternal(
@@ -143,7 +143,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       context,
       title: 'Restore this backup?',
       message:
-          '${found.memories.length} memories and ${found.photoCount} photos from '
+          '${countOf(found.memories.length, 'memory', 'memories')} and ${countOf(found.photoCount, 'photo', 'photos')} from '
           '${DateFormat('d MMM yyyy, HH:mm').format(found.exportedAt)}.\n\n'
           'They’ll be merged in. Where something exists in both, the most recently edited copy wins.',
       confirm: 'Restore',

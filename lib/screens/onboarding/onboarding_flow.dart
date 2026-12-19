@@ -407,6 +407,9 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
           controller: _name,
           autofocus: true,
           textCapitalization: TextCapitalization.words,
+          // Keyboards "correct" names ("Noor" to "Ron").
+          autocorrect: false,
+          enableSuggestions: false,
           maxLength: 24,
           style: context.type.display.copyWith(fontSize: 36),
           decoration: InputDecoration(

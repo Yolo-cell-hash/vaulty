@@ -340,7 +340,7 @@ class _Understood extends StatelessWidget {
       next = '${webDate(d)}, ${due[0].toLowerCase()}${due.substring(1)}';
     }
     final rows = <(String, String, bool)>[
-      ('Kind', p.category.label, false),
+      ('Kind', p.kindLabel, false),
       if (next != null) ('Next date', next, false),
       if (p.recurrence != Recurrence.none) ('Repeats', p.recurrence.label, false),
       for (final (k, v) in p.fields) (k, p.isSensitive ? kMask : v, true),

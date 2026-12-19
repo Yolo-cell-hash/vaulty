@@ -10,7 +10,7 @@ class AppSettings {
     this.name = '',
     this.goals = const [],
     this.lockEnabled = false,
-    this.themeMode = ThemeMode.light,
+    this.themeMode = ThemeMode.system,
     this.streak = 0,
     this.lastOpenDay = '',
     this.lastBackup,
@@ -30,6 +30,7 @@ class AppSettings {
     this.analytics,
     this.hideValues = false,
     this.signedOut = false,
+    this.owner = '',
   });
 
   final bool onboarded;
@@ -91,6 +92,30 @@ class AppSettings {
   /// at sign-in, not at the start.
   final bool signedOut;
 
+  /// The account the name and preferences belong to (empty before anyone
+  /// signed in since this was added). Another account signing in on this
+  /// phone starts from fresh preferences ([forAnotherAccount]).
+  final String owner;
+
+  /// What another account starts with on this phone: the phone's own
+  /// settings (theme, app lock, update and review records) stay, and the
+  /// previous person's name, goals, reminders and backup habits go.
+  AppSettings forAnotherAccount(String uid) => AppSettings(
+    onboarded: onboarded,
+    lockEnabled: lockEnabled,
+    themeMode: themeMode,
+    calendarId: calendarId,
+    firstOpened: firstOpened,
+    reviewAskedAt: reviewAskedAt,
+    updateCheckedAt: updateCheckedAt,
+    updateSkippedVersion: updateSkippedVersion,
+    updateSkippedAt: updateSkippedAt,
+    appStoreId: appStoreId,
+    analytics: analytics,
+    signedOut: signedOut,
+    owner: uid,
+  );
+
   ReminderDefaults get reminders => ReminderDefaults(offsets: reminderOffsets, minutes: reminderMinutes);
 
   String get displayName => name.trim().isEmpty ? 'friend' : name.trim();
@@ -120,6 +145,7 @@ class AppSettings {
     bool? analytics,
     bool? hideValues,
     bool? signedOut,
+    String? owner,
   }) => AppSettings(
     onboarded: onboarded ?? this.onboarded,
     name: name ?? this.name,
@@ -145,6 +171,7 @@ class AppSettings {
     analytics: analytics ?? this.analytics,
     hideValues: hideValues ?? this.hideValues,
     signedOut: signedOut ?? this.signedOut,
+    owner: owner ?? this.owner,
   );
 
   static Future<AppSettings> load() async {
@@ -154,7 +181,7 @@ class AppSettings {
       name: all['pref_name'] ?? '',
       goals: (all['pref_goals'] ?? '').split('|').where((g) => g.isNotEmpty).toList(),
       lockEnabled: all['pref_lock'] == '1',
-      themeMode: ThemeMode.values.firstWhere((m) => m.name == all['pref_theme'], orElse: () => ThemeMode.light),
+      themeMode: ThemeMode.values.firstWhere((m) => m.name == all['pref_theme'], orElse: () => ThemeMode.system),
       streak: int.tryParse(all['pref_streak'] ?? '') ?? 0,
       lastOpenDay: all['pref_last_open'] ?? '',
       lastBackup: DateTime.tryParse(all['pref_last_backup'] ?? ''),
@@ -178,6 +205,7 @@ class AppSettings {
       },
       hideValues: all['pref_hide_values'] == '1',
       signedOut: all['pref_signed_out'] == '1',
+      owner: all['pref_owner'] ?? '',
     );
   }
 
@@ -210,6 +238,7 @@ class AppSettings {
     });
     await SecureKeys.write('pref_hide_values', hideValues ? '1' : '0');
     await SecureKeys.write('pref_signed_out', signedOut ? '1' : '0');
+    await SecureKeys.write('pref_owner', owner);
   }
 
   static List<int>? _offsets(String? raw) {

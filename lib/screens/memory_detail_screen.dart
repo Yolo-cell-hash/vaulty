@@ -317,7 +317,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Encrypted on this phone  ·  added ${DateFormat('d MMM yyyy').format(m.createdAt)}',
+                  'End-to-end encrypted  ·  added ${DateFormat('d MMM yyyy').format(m.createdAt)}',
                   style: context.type.caption.copyWith(color: c.inkFaint),
                 ),
               ),
@@ -366,31 +366,36 @@ class _Countdown extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      // Three or four digits at 96pt don't fit a narrow phone: the
-                      // numeral shrinks to fit and the unit wraps, never overflows.
-                      Flexible(
-                        flex: 3,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.bottomLeft,
-                          child: Text('${days.abs()}', style: context.type.numeral(96, onHero)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        flex: 2,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Text(
-                            days < 0 ? 'days overdue' : memory.countdownUnit,
-                            style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
+                  // Read as one phrase ("238 days to go"), not the number on its own.
+                  child: Semantics(
+                    label: memory.spokenCountdown,
+                    excludeSemantics: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        // Three or four digits at 96pt don't fit a narrow phone: the
+                        // numeral shrinks to fit and the unit wraps, never overflows.
+                        Flexible(
+                          flex: 3,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.bottomLeft,
+                            child: Text('${days.abs()}', style: context.type.numeral(96, onHero)),
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Flexible(
+                          flex: 2,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              days < 0 ? 'days overdue' : memory.countdownUnit,
+                              style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

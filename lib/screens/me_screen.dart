@@ -390,6 +390,8 @@ class MeScreen extends ConsumerWidget {
                 maxLength: 24,
                 style: ctx.type.body,
                 textCapitalization: TextCapitalization.words,
+                autocorrect: false,
+                enableSuggestions: false,
                 decoration: const InputDecoration(hintText: 'Name or nickname', counterText: ''),
                 onSubmitted: (v) => Navigator.pop(ctx, v),
               ),

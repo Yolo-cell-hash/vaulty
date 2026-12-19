@@ -117,4 +117,28 @@ void main() {
     final people = await repo.loadTags();
     expect(people.firstWhere((t) => t.id == mom.id).uses, 1);
   });
+
+  group('a confirmed rename (#68)', () {
+    test('merges into the person that was confirmed', () async {
+      expect(await repo.updateTag(raj.copyWith(name: 'Mom'), confirmed: true, mergeInto: mom.id), mom.id);
+    });
+
+    test('writes nothing if the name now belongs to someone else', () async {
+      await expectLater(
+        repo.updateTag(raj.copyWith(name: 'Mom'), confirmed: true, mergeInto: 't-someone-else'),
+        throwsA(isA<MergeTargetChanged>()),
+      );
+      await expectLater(
+        repo.updateTag(raj.copyWith(name: 'Mom'), confirmed: true),
+        throwsA(isA<MergeTargetChanged>()),
+        reason: 'confirmed as a plain rename, but it would merge',
+      );
+      expect((await repo.loadTags()).map((t) => t.name), containsAll(['Raj', 'Mom']));
+    });
+
+    test('names compare as the database does', () {
+      expect(nocaseKey(' Mom '), 'mom');
+      expect(nocaseKey('Éric'), isNot(nocaseKey('éric')));
+    });
+  });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/memory_repository.dart' show MergeTargetChanged, nocaseKey;
 import '../models/memory.dart';
 import '../services/attachment_store.dart';
 import '../services/ocr_service.dart';
@@ -228,6 +229,25 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty || _saving) return;
+    final original = widget.person;
+    // A rename onto someone already here merges the two: ask first, and merge
+    // into exactly the person asked about. Names compare as the database does.
+    Tag? other;
+    if (original != null && nocaseKey(name) != nocaseKey(original.name)) {
+      other = ref
+          .read(peopleProvider)
+          .where((t) => t.id != original.id && nocaseKey(t.name) == nocaseKey(name))
+          .firstOrNull;
+      if (other != null) {
+        final ok = await confirmDialog(
+          context,
+          title: 'Merge ${original.name} into ${other.name}?',
+          message: '${other.name} is already here, so their memories and groups come together under ${other.name}.',
+          confirm: 'Merge',
+        );
+        if (!ok || !mounted) return;
+      }
+    }
     // What this save stores, fixed before the first await: the photo can't
     // change underneath it, and cleanup keeps exactly this one.
     final photo = _photo;
@@ -240,7 +260,6 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     final nav = Navigator.of(context);
     final toast = toaster(context);
     try {
-      final original = widget.person;
       if (original == null) {
         final groups = await resolveGroupPicks(vault, picks);
         final person = await vault.addPerson(name, photo: photo, groups: groups);
@@ -254,7 +273,11 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       }
       var id = original.id;
       if (name != original.name) {
-        id = await vault.updateTag(Tag(id: original.id, name: name, kind: TagKind.person));
+        id = await vault.updateTag(
+          Tag(id: original.id, name: name, kind: TagKind.person),
+          confirmed: true,
+          mergeInto: other?.id,
+        );
       }
       if (photoChanged) {
         await vault.setPersonPhoto(Tag(id: id, name: name, kind: TagKind.person), photo);
@@ -278,6 +301,11 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
         _dropUnused();
       }
       toast('The vault is read-only until you sign in', icon: G.lock);
+    } on MergeTargetChanged {
+      // Sync renamed someone while the question was up: nothing was saved.
+      _saving = false;
+      if (mounted) setState(() {});
+      toast('Someone was renamed on another phone just now. Check the name and save again.', icon: G.warning);
     }
   }
 
@@ -389,6 +417,8 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _save(),
                 textCapitalization: TextCapitalization.words,
+                autocorrect: false,
+                enableSuggestions: false,
                 style: context.type.body,
                 decoration: InputDecoration(
                   hintText: 'Name, like Mom or Joe',

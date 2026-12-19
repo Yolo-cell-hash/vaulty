@@ -392,7 +392,7 @@ Future<void> startPersonAdd(BuildContext context, Tag person, PersonAddKind kind
       return;
     }
     final draft = blankMemory(
-      title: person.name,
+      title: photoTitle(person),
       category: MemoryCategory.other,
     ).copyWith(tags: [person], attachments: [photo]);
     presentFlow<void>(
@@ -413,6 +413,10 @@ Future<void> startPersonAdd(BuildContext context, Tag person, PersonAddKind kind
     ),
   );
 }
+
+/// What a photo added from a person's page is called until it's renamed:
+/// "Photo of Mom", not just "Mom", which read like the person in a list.
+String photoTitle(Tag person) => 'Photo of ${person.name}';
 
 /// "Add something for Mom": a birthday, a date, a fact, a size or a photo,
 /// already for them, without leaving their page.
@@ -500,6 +504,8 @@ class _RenameSheetState extends State<_RenameSheet> {
               onChanged: (_) => setState(() {}),
               style: context.type.body,
               textCapitalization: widget.tag.isPerson ? TextCapitalization.words : TextCapitalization.none,
+              autocorrect: !widget.tag.isPerson,
+              enableSuggestions: !widget.tag.isPerson,
               decoration: const InputDecoration(hintText: 'Name'),
             ),
             const SizedBox(height: 8),

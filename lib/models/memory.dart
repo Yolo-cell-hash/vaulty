@@ -251,6 +251,10 @@ class Memory {
   /// Birthdays and anniversaries get party copy instead of "expires".
   bool get isOccasion => _occasionRe.hasMatch(title) || _occasionRe.hasMatch(rawContent);
 
+  /// What kind of item this reads as: "Occasion" for a birthday or an
+  /// anniversary, else its category. The same word on every card.
+  String get kindLabel => isOccasion ? 'Occasion' : category.label;
+
   static DateTime get _today {
     final now = DateTime.now();
     return DateTime(now.year, now.month, now.day);
