@@ -48,8 +48,15 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   @override
   Future<Account?> build() async {
     final account = AccountService.enabled ? await auth.current() : null;
+    // A sign-in that stopped before the preferences were handed over (the
+    // app closed, storage failed) finishes the hand-over now.
+    if (account != null) await _settingsFor(account.uid);
     // Already signed in at launch: catch up with the encrypted backup.
-    if (account != null) Future(() => ref.read(itemSyncProvider.notifier).soon());
+    if (account != null) {
+      Future(() {
+        if (ref.mounted) ref.read(itemSyncProvider.notifier).soon();
+      });
+    }
     return account;
   }
 
@@ -133,12 +140,19 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// The name and preferences on this phone are the last account's. Another
   /// account doesn't see them: it starts from fresh ones. The same account
   /// signing back in keeps them.
+  ///
+  /// The owner is written last, so a hand-over cut short is redone at the
+  /// next launch ([build]). A failure here never undoes the sign-in itself.
   Future<void> _settingsFor(String uid) async {
     final settings = ref.read(settingsProvider);
     if (settings.owner == uid) return;
-    await ref
-        .read(settingsProvider.notifier)
-        .change((s) => s.owner.isEmpty ? s.copyWith(owner: uid) : s.forAnotherAccount(uid));
+    try {
+      await ref
+          .read(settingsProvider.notifier)
+          .change((s) => s.owner.isEmpty ? s.copyWith(owner: uid) : s.forAnotherAccount(uid));
+    } catch (e) {
+      debugPrint('handing preferences to the new account failed (retried at next launch): $e');
+    }
   }
 
   /// Every item, photo and reminder on this phone, and the sync records with

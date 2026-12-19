@@ -162,6 +162,21 @@ void main() {
         expect((await AppSettings.load()).name, isEmpty, reason: 'saved, not just in memory');
       });
 
+      test('a hand-over cut short is finished at the next launch', () async {
+        // As if the app closed after Firebase signed u2 in, before the
+        // preferences changed hands: they're still u1's.
+        await existingVault('u2');
+        auth.signedIn = const Account(uid: 'u2', method: SignInMethod.google, email: 'u2@example.com');
+        initialSettings = container.read(settingsProvider);
+        final relaunched = ProviderContainer(overrides: [itemSyncProvider.overrideWith(() => sync)]);
+        addTearDown(relaunched.dispose);
+        expect((await relaunched.read(accountProvider.future))?.uid, 'u2');
+        final s = relaunched.read(settingsProvider);
+        expect(s.owner, 'u2');
+        expect(s.name, isEmpty);
+        expect(s.goals, isEmpty);
+      });
+
       test('the same account signing back in keeps them', () async {
         await signInAs('u1');
         final s = container.read(settingsProvider);
