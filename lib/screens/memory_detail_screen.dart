@@ -475,7 +475,7 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    final value = entry.value.isEmpty ? '—' : entry.value;
+    final value = entry.value.isEmpty ? 'Not set' : entry.value;
     return Pressable(
       onTap: hidden ? onReveal : onCopy,
       scale: .99,

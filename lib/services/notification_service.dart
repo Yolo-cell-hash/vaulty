@@ -255,9 +255,9 @@ class NotificationService {
       );
     }
     return switch (days) {
-      0 => ('$t expires today', 'Last call. Sort it out today and future-you can relax.'),
+      0 => ('$t expires today', 'Last call. Sort it out today, then relax.'),
       1 => ('$t expires tomorrow', 'A small nudge: tomorrow is the day.'),
-      7 => ('$t expires in a week', 'One week to go. Future-you says thanks.'),
+      7 => ('$t expires in a week', 'One week to go. Your future self says thanks.'),
       30 => ('$t expires in 30 days', 'Plenty of time, zero late fees. Details are in your vault.'),
       _ => ('$t expires in $days days', 'Plenty of time, zero late fees. Details are in your vault.'),
     };

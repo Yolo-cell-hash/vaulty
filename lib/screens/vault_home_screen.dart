@@ -211,8 +211,16 @@ class _Header extends ConsumerWidget {
           children: [
             Row(
               children: [
-                if (settings.streak > 1) Flexible(child: _Streak(days: settings.streak)) else const Wordmark(size: 26),
-                const Spacer(),
+                // One Expanded, not Flexible + Spacer: two flex children split
+                // the free space in half, and the half the streak pill didn't
+                // use was left as an empty gap after the profile button.
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: settings.streak > 1 ? _Streak(days: settings.streak) : const Wordmark(size: 26),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 // Like Hide amounts in budgetify: one tap masks every value
                 // on the cards for when someone's looking over your shoulder.
                 EyeToggle(
