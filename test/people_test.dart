@@ -417,7 +417,7 @@ class _People extends VaultNotifier {
   Future<List<Memory>> build() async => _seed;
 
   @override
-  Future<Tag> addPerson(String name, {Attachment? photo}) async {
+  Future<Tag> addPerson(String name, {Attachment? photo, Set<String> groups = const {}}) async {
     added.add(name.trim());
     if (photo != null) photos.add(photo.id);
     return Tag(id: 'new', name: name.trim(), kind: TagKind.person);

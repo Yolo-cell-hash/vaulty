@@ -13,6 +13,7 @@ import 'common.dart';
 import 'encrypted_image.dart';
 import 'glass.dart';
 import 'glyphs.dart';
+import 'group_widgets.dart';
 import 'read_only.dart';
 
 /// A person's photo in a circle, or their monogram when they have none. The
@@ -170,6 +171,9 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
   bool _saving = false;
   bool _saved = false;
 
+  /// The groups ticked on the sheet ([GroupPicker]'s picks).
+  late Set<String> _groups;
+
   static const _ideas = ['Mom', 'Dad', 'Partner', 'Sister', 'Brother', 'Grandma', 'Bestie'];
 
   bool get _editing => widget.person != null;
@@ -179,6 +183,9 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     super.initState();
     final p = widget.person;
     if (p != null) _photo = ref.read(personPhotoProvider(p.id));
+    // Someone added while a group is picked on the home screen starts in it.
+    final home = ref.read(groupFilterProvider).group;
+    _groups = p != null ? currentPicks(ref, p.id) : {?home?.id};
   }
 
   @override
@@ -225,14 +232,18 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     // change underneath it, and cleanup keeps exactly this one.
     final photo = _photo;
     final photoChanged = _photoChanged;
+    final picks = _groups;
     setState(() => _saving = true);
     final vault = ref.read(vaultProvider.notifier);
+    // Still readable if the sheet closes while this saves.
+    final container = ProviderScope.containerOf(context, listen: false);
     final nav = Navigator.of(context);
     final toast = toaster(context);
     try {
       final original = widget.person;
       if (original == null) {
-        final person = await vault.addPerson(name, photo: photo);
+        final groups = await resolveGroupPicks(vault, picks);
+        final person = await vault.addPerson(name, photo: photo, groups: groups);
         _saved = true;
         _dropUnused(keep: photo);
         HapticFeedback.mediumImpact();
@@ -248,6 +259,12 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       if (photoChanged) {
         await vault.setPersonPhoto(Tag(id: id, name: name, kind: TagKind.person), photo);
       }
+      final groups = await resolveGroupPicks(vault, picks);
+      // Merged into someone: they keep their own groups and gain these.
+      await vault.setPersonGroups(
+        Tag(id: id, name: name, kind: TagKind.person),
+        id == original.id ? groups : {...groups, for (final g in container.read(personGroupsProvider(id))) g.id},
+      );
       _saved = true;
       _dropUnused(keep: photoChanged ? photo : null);
       HapticFeedback.mediumImpact();
@@ -303,7 +320,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
               const SizedBox(height: 4),
               Text(
                 _editing
-                    ? 'Their name and photo, here and on your other phones.'
+                    ? 'Their name, photo and groups, here and on your other phones.'
                     : 'Add a photo so you can spot them at a glance.',
                 style: context.type.bodySoft,
               ),
@@ -408,6 +425,10 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                   ],
                 ),
               ],
+              const SizedBox(height: 22),
+              const Eyebrow('Groups'),
+              const SizedBox(height: 10),
+              GroupPicker(picked: _groups, enabled: !_saving, onChanged: (g) => setState(() => _groups = g)),
               const SizedBox(height: 20),
               VButton(
                 label: _editing ? 'Save' : 'Add person',

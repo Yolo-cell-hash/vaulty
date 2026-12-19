@@ -565,12 +565,22 @@ class Monogram extends StatelessWidget {
 /// Filter pills: ink when selected, clear glass otherwise, with an optional
 /// count. Scrolls sideways when they don't fit.
 class UnderlineTabs extends StatelessWidget {
-  const UnderlineTabs({super.key, required this.labels, required this.index, required this.onChanged, this.counts});
+  const UnderlineTabs({
+    super.key,
+    required this.labels,
+    required this.index,
+    required this.onChanged,
+    this.counts,
+    this.trailing,
+  });
 
   final List<String> labels;
   final List<int>? counts;
   final int index;
   final ValueChanged<int> onChanged;
+
+  /// After the last tab, in the same scrolling row (the group chips' Edit).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -585,9 +595,10 @@ class UnderlineTabs extends StatelessWidget {
           // Room for the pills' soft shadow.
           padding: const EdgeInsets.fromLTRB(Space.page, 2, Space.page, 6),
           clipBehavior: Clip.none,
-          itemCount: labels.length,
+          itemCount: labels.length + (trailing == null ? 0 : 1),
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (context, i) {
+            if (i == labels.length) return trailing!;
             final selected = i == index;
             return Pressable(
               onTap: () => onChanged(i),

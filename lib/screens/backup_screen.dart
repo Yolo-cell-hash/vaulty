@@ -50,7 +50,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     try {
       final memories = await ref.read(vaultProvider.notifier).snapshot();
       final bytes = await _working(
-        'Encrypting ${memories.length} memories',
+        // People's profiles and groups go too, but they aren't memories.
+        'Encrypting ${memories.where((m) => !m.isProfile).length} memories',
         () => VaultBackup.export(memories: memories, passphrase: passphrase, includePhotos: _includePhotos),
       );
       final saved = await AuthService.guardExternal(
