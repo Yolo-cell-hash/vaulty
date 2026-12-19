@@ -237,8 +237,9 @@ class MemoryRepository {
   }
 
   /// Renames / re-emojis a tag. Renaming onto an existing name merges the two.
-  /// Returns the id of the surviving tag.
-  Future<String> updateTag(Tag tag) async {
+  /// Returns the id of the surviving tag. Every memory that had the tag is
+  /// marked as changed, so sync carries the new name to the other phones.
+  Future<String> updateTag(Tag tag, {DateTime? at}) async {
     final db = await _db;
     return db.transaction((txn) async {
       final clash = await txn.query(
@@ -258,6 +259,7 @@ class MemoryRepository {
       } else {
         await txn.update('tags', {'name': tag.name.trim(), 'emoji': tag.emoji}, where: 'id = ?', whereArgs: [tag.id]);
       }
+      await _touch(txn, affected, at);
       for (final id in affected) {
         await _index(txn, id);
       }
@@ -265,15 +267,32 @@ class MemoryRepository {
     });
   }
 
-  Future<void> deleteTag(String tagId) async {
+  /// Removes a tag from every memory. Those memories are marked as changed,
+  /// so sync takes the tag off them on the other phones too.
+  Future<void> deleteTag(String tagId, {DateTime? at}) async {
     final db = await _db;
     await db.transaction((txn) async {
       final affected = await _memoriesWithTag(txn, tagId);
       await txn.delete('tags', where: 'id = ?', whereArgs: [tagId]);
+      await _touch(txn, affected, at);
       for (final id in affected) {
         await _index(txn, id);
       }
     });
+  }
+
+  /// Moves [ids]' edit time to [at] (now by default). Item sync uploads a
+  /// memory when its edit time is newer than the one it last agreed on.
+  Future<void> _touch(DatabaseExecutor txn, List<String> ids, DateTime? at) async {
+    if (ids.isEmpty) return;
+    final stamp = _stamp(at ?? DateTime.now());
+    for (var i = 0; i < ids.length; i += 500) {
+      final chunk = ids.sublist(i, (i + 500).clamp(0, ids.length));
+      await txn.rawUpdate(
+        'UPDATE memories SET updated_at = ? WHERE id IN (${List.filled(chunk.length, '?').join(',')})',
+        [stamp, ...chunk],
+      );
+    }
   }
 
   Future<List<String>> _memoriesWithTag(DatabaseExecutor txn, String tagId) async {
@@ -282,6 +301,10 @@ class MemoryRepository {
   }
 
   /// Finds a tag with the same kind + name (case-insensitive) or creates it.
+  ///
+  /// A tag whose id is already here under another name was renamed on
+  /// another phone (the memory carrying it is newer, or it wouldn't be
+  /// saved), so the tag here takes the new name.
   Future<String> _resolveTag(DatabaseExecutor txn, Tag t) async {
     final name = t.name.trim();
     final existing = await txn.query(
@@ -291,8 +314,27 @@ class MemoryRepository {
       whereArgs: [t.kind.dbValue, name],
     );
     if (existing.isNotEmpty) return existing.first['id'] as String;
-    await txn.insert('tags', {'id': t.id, 'name': name, 'kind': t.kind.dbValue, 'emoji': t.emoji});
-    return t.id;
+    final sameId = await txn.query('tags', columns: ['kind'], where: 'id = ?', whereArgs: [t.id]);
+    if (sameId.isEmpty) {
+      await txn.insert('tags', {'id': t.id, 'name': name, 'kind': t.kind.dbValue, 'emoji': t.emoji});
+      return t.id;
+    }
+    if (sameId.first['kind'] == t.kind.dbValue) {
+      await txn.update('tags', {'name': name, 'emoji': ?t.emoji}, where: 'id = ?', whereArgs: [t.id]);
+      for (final id in await _memoriesWithTag(txn, t.id)) {
+        await _index(txn, id);
+      }
+      return t.id;
+    }
+    // The id belongs to a tag of the other kind (not expected): keep both.
+    final id = '${t.id}-${t.kind.dbValue.toLowerCase()}';
+    await txn.insert('tags', {
+      'id': id,
+      'name': name,
+      'kind': t.kind.dbValue,
+      'emoji': t.emoji,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    return id;
   }
 
   /// Rebuilds the FTS row for one memory from what's in the database.

@@ -190,7 +190,20 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final done = await Navigator.of(context).push<bool>(
       screenRoute(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
     );
-    if (done == true && mounted) setState(() {});
+    if (done == true && mounted) setState(() => _keyCheck = null);
+  }
+
+  String? _keyCheckUid;
+  Future<bool>? _keyCheck;
+
+  /// Whether this phone has the vault key, checked once per account and
+  /// again after unlocking.
+  Future<bool> _hasKey(String uid) {
+    if (_keyCheckUid != uid || _keyCheck == null) {
+      _keyCheckUid = uid;
+      _keyCheck = VaultKeyStore.deviceKey(uid).then((k) => k != null);
+    }
+    return _keyCheck!;
   }
 
   @override
@@ -202,59 +215,66 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         leading: VIconButton(G.chevronLeft, label: 'Back', onTap: () => Navigator.pop(context)),
         largeTitle: 'Account',
       ),
-      body: ListView(
-        padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 40),
-        children: [
-          Text('Account', style: context.type.display),
-          const SizedBox(height: 8),
-          if (account != null) ...[
-            Text(account.display, style: context.type.item),
-            const SizedBox(height: 4),
-            Text('Signed in with ${account.method.label}', style: context.type.bodySoft),
-            const SizedBox(height: 28),
-            FutureBuilder<bool>(
-              future: VaultKeyStore.deviceKey(account.uid).then((k) => k != null),
-              builder: (context, unlocked) => unlocked.data == false
-                  ? Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: ListGroup(
-                        children: [
-                          ListRow(
-                            title: 'Unlock your vault',
-                            subtitle: 'Approve it from another phone, or use your recovery key',
-                            glyph: G.unlock,
-                            onTap: _unlock,
-                          ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            const _StorageCard(),
-            const SizedBox(height: 16),
-            ListGroup(
-              children: [
-                ListRow(
-                  title: 'Sync now',
-                  subtitle: _backupLine(ref.watch(itemSyncProvider)),
-                  glyph: G.lock,
-                  chevron: false,
-                  onTap: _busy || ref.watch(itemSyncProvider).running ? null : _backUp,
-                ),
-                if (_conflicts(ref).isNotEmpty)
+      body: FutureBuilder<bool>(
+        future: account == null ? null : _hasKey(account.uid),
+        // Approving a phone, opening the website and a new recovery key all
+        // need the vault key, so they wait until this phone has unlocked it.
+        builder: (context, keyCheck) => _body(account, unlocked: keyCheck.data),
+      ),
+    );
+  }
+
+  Widget _body(Account? account, {required bool? unlocked}) {
+    return ListView(
+      padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 40),
+      children: [
+        Text('Account', style: context.type.display),
+        const SizedBox(height: 8),
+        if (account != null) ...[
+          Text(account.display, style: context.type.item),
+          const SizedBox(height: 4),
+          Text('Signed in with ${account.method.label}', style: context.type.bodySoft),
+          const SizedBox(height: 28),
+          if (unlocked == false)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: ListGroup(
+                children: [
                   ListRow(
-                    title: 'Conflict copies',
-                    subtitle: _conflictLine(_conflicts(ref).length),
-                    glyph: G.warning,
-                    onTap: () {
-                      // Fixed now: the list empties once the copy is resolved,
-                      // and a route can be rebuilt after that.
-                      final id = _conflicts(ref).first;
-                      Navigator.of(
-                        context,
-                      ).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: id)));
-                    },
+                    title: 'Unlock your vault',
+                    subtitle: 'Approve it from another phone, or use your recovery key',
+                    glyph: G.unlock,
+                    onTap: _unlock,
                   ),
+                ],
+              ),
+            ),
+          const _StorageCard(),
+          const SizedBox(height: 16),
+          ListGroup(
+            children: [
+              ListRow(
+                title: 'Sync now',
+                subtitle: _backupLine(ref.watch(itemSyncProvider)),
+                glyph: G.lock,
+                chevron: false,
+                onTap: _busy || ref.watch(itemSyncProvider).running ? null : _backUp,
+              ),
+              if (_conflicts(ref).isNotEmpty)
+                ListRow(
+                  title: 'Conflict copies',
+                  subtitle: _conflictLine(_conflicts(ref).length),
+                  glyph: G.warning,
+                  onTap: () {
+                    // Fixed now: the list empties once the copy is resolved,
+                    // and a route can be rebuilt after that.
+                    final id = _conflicts(ref).first;
+                    Navigator.of(
+                      context,
+                    ).push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: id)));
+                  },
+                ),
+              if (unlocked != false)
                 ListRow(
                   title: 'Approve a new phone',
                   subtitle: 'Let another phone open your vault',
@@ -265,6 +285,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           context,
                         ).push(screenRoute<void>(AppScreen.approveDevices, (_) => const ApproveDevicesScreen())),
                 ),
+              if (unlocked != false)
                 ListRow(
                   title: 'Open on a computer',
                   subtitle: 'Scan the code on Vaulty’s website to use your vault there',
@@ -275,26 +296,26 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           context,
                         ).push(screenRoute<void>(AppScreen.webSessions, (_) => const WebSessionsScreen())),
                 ),
+              if (unlocked != false)
                 ListRow(
                   title: 'New recovery key',
                   subtitle: 'If you’ve lost the one you saved',
                   glyph: G.key,
                   onTap: _busy ? null : _newRecoveryKey,
                 ),
-                ListRow(title: 'Sign out', glyph: G.arrowRight, chevron: false, onTap: _busy ? null : _signOut),
-                ListRow(
-                  title: 'Delete account',
-                  subtitle: 'Items on this phone stay',
-                  glyph: G.trash,
-                  danger: true,
-                  chevron: false,
-                  onTap: _busy ? null : () => _delete(account),
-                ),
-              ],
-            ),
-          ],
+              ListRow(title: 'Sign out', glyph: G.arrowRight, chevron: false, onTap: _busy ? null : _signOut),
+              ListRow(
+                title: 'Delete account',
+                subtitle: 'Items on this phone stay',
+                glyph: G.trash,
+                danger: true,
+                chevron: false,
+                onTap: _busy ? null : () => _delete(account),
+              ),
+            ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -320,7 +341,9 @@ class _StorageCard extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('Storage', style: context.type.item.copyWith(fontWeight: FontWeight.w500))),
+                  Expanded(
+                    child: Text('Storage', style: context.type.item.copyWith(fontWeight: FontWeight.w500)),
+                  ),
                   Text(label, style: context.type.caption.copyWith(color: used >= .8 ? color : null)),
                 ],
               ),

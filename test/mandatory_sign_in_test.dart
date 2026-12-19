@@ -339,6 +339,44 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
+  group('the account screen on a phone that hasn’t unlocked the vault (#26)', () {
+    Future<void> openAccount(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      auth.signedIn = const Account(uid: 'u1', method: SignInMethod.apple, email: 'sam@example.com');
+      final container = ProviderContainer(overrides: [itemSyncProvider.overrideWith(_Sync.new)]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const AccountScreen()),
+        ),
+      );
+      await _settle(tester);
+    }
+
+    testWidgets('hides the steps that need the vault key until it’s unlocked', (tester) async {
+      await openAccount(tester);
+      expect(find.text('Unlock your vault'), findsOneWidget);
+      expect(find.text('Approve a new phone'), findsNothing);
+      expect(find.text('Open on a computer'), findsNothing);
+      expect(find.text('New recovery key'), findsNothing);
+      expect(find.text('Sign out'), findsOneWidget);
+      await _finish(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('shows them once the phone has the key', (tester) async {
+      await tester.runAsync(() => VaultKeyStore.saveDeviceKey('u1', VaultCrypto.newKey()));
+      await openAccount(tester);
+      expect(find.text('Unlock your vault'), findsNothing);
+      expect(find.text('Approve a new phone'), findsOneWidget);
+      expect(find.text('Open on a computer'), findsOneWidget);
+      expect(find.text('New recovery key'), findsOneWidget);
+      await _finish(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
   group('the sign-in gate', () {
     late _Sync sync;
 
