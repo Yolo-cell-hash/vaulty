@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../services/account_service.dart';
 import 'viewer_app.dart';
@@ -16,6 +17,7 @@ import 'viewer_server.dart';
 /// database, no keychain, nothing written to the browser's storage.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  enableScreenReaders();
   final controller = ViewerController(
     server: FirestoreViewerServer(),
     enabled: AccountService.enabled,
@@ -23,6 +25,12 @@ void main() {
   )..start();
   runApp(ViewerApp(controller: controller));
 }
+
+/// Flutter's web default hides the page from screen readers until a hidden
+/// "Enable accessibility" button is pressed. This turns them on from the
+/// start, for as long as the page is open.
+void enableScreenReaders() => _semantics ??= SemanticsBinding.instance.ensureSemantics();
+SemanticsHandle? _semantics;
 
 /// What the phone shows for this browser. Only the system, which the browser
 /// reports about itself.

@@ -263,6 +263,17 @@ void main() {
       expect(old.isOpen(DateTime.now()), isFalse);
     });
 
+    test('a phone that hasn’t unlocked the vault says so instead of failing silently (#26)', () async {
+      await VaultSetup.ensure('u1');
+      await VaultSetup.requestApproval('u1', device: 'A new phone');
+      final seen = (await VaultSetup.waitingForApproval('u1').first).single;
+      await VaultSetup.signedOut('u1'); // signed in again here, before approval or the recovery key
+      final locked = isA<AccountError>().having((e) => e.message, 'message', VaultSetup.lockedMessage);
+      await expectLater(VaultSetup.newRecoveryKey('u1'), throwsA(locked));
+      await expectLater(VaultSetup.approve('u1', seen), throwsA(locked));
+      expect(server.requests[seen.id]!.answered, isFalse);
+    });
+
     test('a request that has closed can’t be approved', () async {
       await VaultSetup.ensure('u1');
       await VaultSetup.requestApproval('u1', device: 'A new phone');

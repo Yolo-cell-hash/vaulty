@@ -75,12 +75,16 @@ abstract final class VaultSetup {
     await VaultKeyStore.setRecoveryConfirmed(uid, true);
   }
 
+  /// Said when a step needs the vault key and this phone hasn't unlocked the
+  /// vault yet (before approval or the recovery key).
+  static const lockedMessage = 'Unlock your vault on this phone first.';
+
   /// A replacement for a lost recovery key. The old one stops working. Shown
   /// only once the server has the new box, so a failed upload never leaves a
   /// key nobody saw in charge of the vault.
   static Future<RecoveryKey> newRecoveryKey(String uid) async {
     final vaultKey = await VaultKeyStore.deviceKey(uid);
-    if (vaultKey == null) throw StateError('No vault key on this phone');
+    if (vaultKey == null) throw const AccountError(lockedMessage);
     final recovery = RecoveryKey.generate();
     await server.replaceRecoveryBox(uid, await VaultCrypto.sealVaultKey(vaultKey, recovery, uid: uid));
     await VaultKeyStore.setRecoveryConfirmed(uid, false);
@@ -130,7 +134,7 @@ abstract final class VaultSetup {
     // The server refuses an answer after 10 minutes too (firestore.rules).
     if (!request.isOpen(DateTime.now())) throw const AccountError(ApprovalRequest.closedMessage);
     final vaultKey = await VaultKeyStore.deviceKey(uid);
-    if (vaultKey == null) throw StateError('No vault key on this phone');
+    if (vaultKey == null) throw const AccountError(lockedMessage);
     final sealed = await DeviceApproval.sealFor(
       vaultKey: vaultKey,
       devicePublicKey: request.publicKey,
