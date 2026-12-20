@@ -22,7 +22,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 - Vaulty needs an account, with Apple, Google or your email. We keep an account ID, your email address and your name if Apple or Google shares it. See [Accounts](#accounts).
 - No ads.
 - What you save never reaches us or anyone else in a form that can be read: no titles, details, names, dates, photos or searches.
-- Vaulty sends usage data through Google Analytics: which screens and buttons get used, which features are on, and rough counts. In Europe it asks you first; elsewhere it is on until you turn it off, which you can do any time. See [Usage data](#usage-data).
+- Vaulty sends usage data through Google Analytics: which screens and buttons get used, which features are on, and rough counts. In Europe it asks you first, and in India it will from 13 May 2027; elsewhere it is on until you turn it off, which you can do any time. See [Usage data](#usage-data).
 - On iOS, Google's text-recognition library sends anonymous diagnostics to Google. See [Text recognition (ML Kit)](#text-recognition-ml-kit).
 - On iOS, Vaulty asks Apple's App Store about once a day whether a newer version exists. See [Updates and ratings](#updates-and-ratings).
 - Calendars are only read if you import from them or show their events on the Radar, and only written if you turn on the Vaulty calendar. See [Calendars](#calendars).
@@ -124,7 +124,7 @@ Vaulty uses **Google Analytics for Firebase** to show us how the app is used, so
 
 - If your phone's region or time zone is in the European Union, Iceland, Liechtenstein, Norway, the United Kingdom or Switzerland, Vaulty asks first. Nothing is sent unless you say yes.
 - Elsewhere it is on when you start, and the welcome page says so.
-- In India, Vaulty will ask first, as in Europe, once the consent rules under India's DPDP Act take effect (13 May 2027). Until then it works as it does elsewhere.
+- In India, Vaulty will ask first, as in Europe, once the consent rules under India's DPDP Act take effect (13 May 2027). Until then it works as it does elsewhere. This goes by the date, so it applies from 13 May 2027 whichever version of Vaulty you have. If your phone's region or time zone is in India and you haven't chosen yet, nothing more is sent from that day until you say yes, and Vaulty asks you once. If you've already turned it on or off, your choice stays.
 - Anywhere, turn it on or off under **You → Share usage data**. Turning it off stops it at once, deletes what hasn't been sent yet and resets the ID your usage is counted under.
 
 We don't use it for advertising, and the advertising features of Google Analytics are turned off. Google processes the data for us and may store it outside your country. See [how Google uses data from apps that use its services](https://policies.google.com/technologies/partner-sites).

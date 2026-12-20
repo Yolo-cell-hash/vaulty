@@ -14,6 +14,11 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
    - In the EU, the rest of the EEA, the UK and Switzerland, people are asked once, after first opening the vault. Swiping
      the question away counts as no. It goes by the phone's region, and by its time zone too, because the region often
      just follows the language.
+   - India joins them from **13 May 2027 00:00 IST**, when the consent rules under the DPDP Act take full effect: region
+     `IN`, or time zone `Asia/Kolkata` (or the old `Asia/Calcutta`). The date is in the code (`indiaAsksFrom` in
+     [consent_region.dart](lib/services/consent_region.dart)), so it applies whatever version people run. Someone in India
+     who never chose stops sending on that day and is asked once on their next launch; a choice already made stays.
+     It's worked out once per launch, so a phone left running past midnight asks on its next start.
    - Elsewhere it's on by default. The welcome page says so.
    - Everyone can change it under **You → Share usage data**. Turning it off also deletes what's waiting to be sent and
      resets the analytics ID.
@@ -103,6 +108,17 @@ adb shell setprop debug.firebase.analytics.app com.apex.vaulty.vaulty
 
 On iOS, add the launch argument `-FIRDebugEnabled` in Xcode's scheme. Set the Android property to `.none.`, or launch
 iOS once with `-FIRDebugDisabled`, to stop.
+
+To see who gets asked without changing the emulator's region, time zone or clock, debug builds take these (release
+builds ignore them):
+
+```bash
+flutter run --dart-define=USAGE_COUNTRY=IN --dart-define=USAGE_ZONE=Asia/Kolkata \
+  --dart-define=USAGE_NOW=2027-05-13T00:00:00+05:30
+```
+
+With `USAGE_NOW` before that date the question doesn't appear; from it on, it appears once on the home screen for
+someone who hasn't chosen. To see it again, clear the app's data or reinstall.
 
 In the iOS Simulator, uploads after the first failed on iOS 18.4 (`-1005` and `-1017` network errors) and all worked on
 18.3, with the same build. Prefer a real phone, or an older simulator.

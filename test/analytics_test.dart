@@ -295,9 +295,69 @@ void main() {
     });
 
     test('not elsewhere', () {
-      expect(mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata'), isFalse);
-      expect(mustAskFirst(country: 'US', timeZone: 'America/New_York'), isFalse);
-      expect(mustAskFirst(country: 'US', timeZone: null), isFalse);
+      final before = DateTime.utc(2026, 12, 20);
+      expect(mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: before), isFalse);
+      expect(mustAskFirst(country: 'US', timeZone: 'America/New_York', now: before), isFalse);
+      expect(mustAskFirst(country: 'US', timeZone: null, now: before), isFalse);
+      // Nor after India starts asking.
+      final after = DateTime.utc(2028);
+      expect(mustAskFirst(country: 'US', timeZone: 'America/New_York', now: after), isFalse);
+      expect(mustAskFirst(country: 'JP', timeZone: 'Asia/Tokyo', now: after), isFalse);
+    });
+
+    group('India, from 13 May 2027 IST', () {
+      // 12 May 2027 23:59:59 and 13 May 2027 00:00 in India.
+      final lastMomentBefore = DateTime.utc(2027, 5, 12, 18, 29, 59);
+      final start = DateTime.utc(2027, 5, 12, 18, 30);
+
+      test('the date is midnight in India', () {
+        expect(indiaAsksFrom, start);
+        expect(indiaAsksFrom.add(const Duration(hours: 5, minutes: 30)), DateTime.utc(2027, 5, 13));
+      });
+
+      test('isn’t asked before the date', () {
+        expect(mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: lastMomentBefore), isFalse);
+        expect(mustAskFirst(country: 'in', timeZone: null, now: lastMomentBefore), isFalse);
+        expect(mustAskFirst(country: 'US', timeZone: 'Asia/Kolkata', now: lastMomentBefore), isFalse);
+        expect(mustAskFirst(country: 'US', timeZone: 'Asia/Calcutta', now: lastMomentBefore), isFalse);
+      });
+
+      test('is asked on and after the date, by region', () {
+        for (final now in [start, start.add(const Duration(days: 400))]) {
+          expect(mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: now), isTrue, reason: '$now');
+          expect(mustAskFirst(country: 'in', timeZone: null, now: now), isTrue, reason: '$now');
+          expect(mustAskFirst(country: 'IN', timeZone: 'America/New_York', now: now), isTrue, reason: '$now');
+        }
+      });
+
+      test('or by time zone, old name included', () {
+        expect(mustAskFirst(country: 'US', timeZone: 'Asia/Kolkata', now: start), isTrue);
+        expect(mustAskFirst(country: 'US', timeZone: 'Asia/Calcutta', now: start), isTrue);
+        expect(mustAskFirst(country: 'GB', timeZone: 'Asia/Kolkata', now: lastMomentBefore), isTrue, reason: 'Europe still asks');
+      });
+
+      test('a local time is compared as the same moment', () {
+        expect(mustAskFirst(country: 'IN', timeZone: null, now: DateTime.parse('2027-05-13T00:00:00+05:30')), isTrue);
+        expect(mustAskFirst(country: 'IN', timeZone: null, now: DateTime.parse('2027-05-12T23:59:59+05:30')), isFalse);
+      });
+
+      test('someone who never chose: on before the date, off after until they answer', () async {
+        Future<bool?> allowed(bool? choice, DateTime now) async {
+          initialSettings = AppSettings(analytics: choice);
+          final mustAsk = mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: now);
+          final c = ProviderContainer(overrides: [mustAskProvider.overrideWith((ref) async => mustAsk)]);
+          addTearDown(c.dispose);
+          await c.read(mustAskProvider.future);
+          return c.read(usageAllowedProvider);
+        }
+
+        expect(await allowed(null, lastMomentBefore), isTrue);
+        expect(await allowed(null, start), isFalse);
+        // A choice already made stays as it is.
+        expect(await allowed(true, start), isTrue);
+        expect(await allowed(false, start), isFalse);
+        expect(await allowed(false, lastMomentBefore), isFalse);
+      });
     });
 
     Future<bool?> allowed(bool? choice, {required bool mustAsk}) async {
