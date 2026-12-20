@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/photo_sync.dart';
+import 'package:vaulty/state/sync_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/encrypted_image.dart';
 
@@ -9,13 +12,20 @@ import 'package:vaulty/widgets/encrypted_image.dart';
 void main() {
   testWidgets('a photo still downloading shows a labelled placeholder', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.build(Brightness.light),
-        home: const Scaffold(
-          body: SizedBox.square(
-            dimension: 120,
-            child: EncryptedImage(
-              attachment: Attachment(id: 'p1', filePath: '', mimeType: 'image/jpeg'),
+      ProviderScope(
+        overrides: [
+          photoFetchProvider.overrideWithValue(
+            PhotoFetcher(isInAccount: (_) async => false, fetch: (_) async => PhotoFetch.done),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.build(Brightness.light),
+          home: const Scaffold(
+            body: SizedBox.square(
+              dimension: 120,
+              child: EncryptedImage(
+                attachment: Attachment(id: 'p1', filePath: '', mimeType: 'image/jpeg'),
+              ),
             ),
           ),
         ),

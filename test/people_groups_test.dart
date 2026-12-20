@@ -354,8 +354,9 @@ void main() {
         onUpgrade: VaultDatabase.onUpgrade,
         onOpen: VaultDatabase.onOpen,
       );
-      // Groups need no new column or table: the schema stays at 10.
-      expect(VaultDatabase.schemaVersion, 10);
+      // Groups need no new column or table of their own (v11 is the photo
+      // cache, which came later).
+      expect(VaultDatabase.schemaVersion, 11);
       final before = await databaseFactoryFfi.openDatabase(path, options: options());
       VaultDatabase.useForTesting(before);
       const repo = MemoryRepository();

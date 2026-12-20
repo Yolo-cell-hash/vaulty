@@ -74,11 +74,52 @@ class VaultBackup {
     required String passphrase,
     bool includePhotos = true,
     int iterations = defaultIterations,
+  }) async => (await exportWithPhotos(
+    memories: memories,
+    passphrase: passphrase,
+    includePhotos: includePhotos,
+    iterations: iterations,
+  )).bytes;
+
+  /// [export], also taking photos that are only in the account (the photo
+  /// cache took them off this phone): [fromAccount] fetches each into memory,
+  /// never onto the phone, and [onPhoto] counts them as they come. Photos
+  /// that couldn't be fetched (offline) are left out and counted in
+  /// [BackupExport.leftOut].
+  static Future<BackupExport> exportWithPhotos({
+    required List<Memory> memories,
+    required String passphrase,
+    bool includePhotos = true,
+    int iterations = defaultIterations,
+    Future<Uint8List?> Function(Attachment a)? fromAccount,
+    void Function(int done, int total)? onPhoto,
   }) async {
     final photos = <String, String>{};
+    var leftOut = 0;
     if (includePhotos) {
+      final inAccount = [
+        for (final m in memories)
+          for (final a in m.attachments)
+            if (a.isPending) a,
+      ];
+      var fetched = 0;
       for (final m in memories) {
         for (final a in m.attachments) {
+          if (a.isPending) {
+            Uint8List? bytes;
+            try {
+              bytes = await fromAccount?.call(a);
+            } on Object {
+              bytes = null;
+            }
+            onPhoto?.call(++fetched, inAccount.length);
+            if (bytes == null) {
+              leftOut++;
+            } else {
+              photos[a.id] = base64Encode(bytes);
+            }
+            continue;
+          }
           try {
             photos[a.id] = base64Encode(await AttachmentStore.read(a));
           } on Object {
@@ -96,8 +137,15 @@ class VaultBackup {
         'photos': photos,
       }),
     );
-    return Isolate.run(() => seal(payload, passphrase, iterations: iterations));
+    final bytes = await Isolate.run(() => seal(payload, passphrase, iterations: iterations));
+    return BackupExport(bytes: bytes, leftOut: leftOut);
   }
+
+  /// The line for photos a backup left out because they're only in the
+  /// account and couldn't be fetched.
+  static String leftOutNote(int n) => n == 1
+      ? '1 photo is only in your account and wasn’t included. Connect to the internet and back up again to include it.'
+      : '$n photos are only in your account and weren’t included. Connect to the internet and back up again to include them.';
 
   /// Decrypts a `.vault` file. Throws [BackupException] with a friendly
   /// message for wrong passphrases, damaged files or unknown formats.
@@ -283,4 +331,14 @@ class VaultBackup {
     }
     return true;
   }
+}
+
+/// A sealed backup, and how many photos it had to leave out.
+class BackupExport {
+  const BackupExport({required this.bytes, required this.leftOut});
+
+  final Uint8List bytes;
+
+  /// Photos only in the account that couldn't be fetched (offline).
+  final int leftOut;
 }

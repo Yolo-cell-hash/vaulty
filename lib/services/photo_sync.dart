@@ -1,8 +1,11 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/photo_cache.dart';
 import '../models/memory.dart';
 import 'photo_server.dart';
 import 'vault_keys.dart';
@@ -25,18 +28,42 @@ import 'vault_keys.dart';
 ///    lists when two phones changed one item ([PhotoMerge]).
 /// 3. [download] fetches photos other phones added, and [collect] deletes
 ///    photos no item names any more.
+///
+/// Photos on the phone are capped at [cacheBytes] when a [cache] is given:
+/// [download] fetches the newest items' photos first and leaves the rest in
+/// the account, and [fetchOne] brings one back when it's opened.
 class PhotoSync {
   PhotoSync({
     required this.server,
     required this.ledger,
     required this.local,
     this.quotaBytes = defaultQuota,
+    this.cache,
+    this.cacheBytes = PhotoCachePolicy.defaultCacheBytes,
     Future<void> Function(Duration)? wait,
   }) : _wait = wait ?? Future<void>.delayed;
 
   final PhotoServer server;
   final PhotoLedger ledger;
   final PhotoLocal local;
+
+  /// Where each photo is (on this phone or only in the account); null for no
+  /// cap, every photo downloads.
+  final PhotoCache? cache;
+
+  /// Room for photos on this phone ([PhotoCachePolicy.cacheBytes]).
+  final int cacheBytes;
+
+  /// Photos opened while not on the phone, by id: two opens at once share
+  /// one download.
+  final _fetching = <String, Future<PhotoFetch>>{};
+
+  /// Downloads for opened photos running now, and those waiting for a turn.
+  int _fetchesRunning = 0;
+  final _fetchQueue = Queue<Completer<void>>();
+
+  /// At most this many photos download at once when opened.
+  static const maxFetches = 3;
 
   /// Room for photos on the server for this account, counted on the phone.
   final int quotaBytes;
@@ -153,16 +180,44 @@ class PhotoSync {
 
   /// Fetches and opens photos other phones added, which [ItemSync] left as
   /// placeholders on this phone.
+  ///
+  /// With a [cache], photos the cache took off this phone stay in the
+  /// account, and new ones download newest item first (people's photos before
+  /// everything) while they fit in [cacheBytes]. Those that don't fit are
+  /// left in the account and download when opened.
   Future<PhotoResult> download(String uid, List<Memory> items) async {
     final records = await ledger.entries(uid);
-    var downloaded = 0, missing = 0, unreadable = 0, waiting = 0;
+    var downloaded = 0, missing = 0, unreadable = 0, waiting = 0, inAccount = 0;
     PhotoFailure? stopped;
 
+    final cache = this.cache;
+    final rows = cache == null ? const <String, PhotoCacheEntry>{} : {for (final e in await cache.entries()) e.id: e};
+    var used = 0;
     for (final m in items) {
+      for (final a in m.attachments.where((a) => !a.isPending)) {
+        if (rows[a.id] case final row? when row.place == PhotoPlace.local) used += row.bytes;
+      }
+    }
+    final order = [...items]
+      ..sort((x, y) {
+        if (x.isProfile != y.isProfile) return x.isProfile ? -1 : 1;
+        return y.updatedAt.compareTo(x.updatedAt);
+      });
+
+    for (final m in order) {
       for (final a in m.attachments.where((a) => a.isPending)) {
+        if (rows[a.id]?.place == PhotoPlace.cloud) {
+          inAccount++; // Left in the account by the cache: downloads when opened.
+          continue;
+        }
         final record = records[a.id];
         if (record == null) {
           missing++;
+          continue;
+        }
+        if (cache != null && !m.isProfile && used + record.size > cacheBytes) {
+          await cache.markCloud(a.id, bytes: record.size);
+          inAccount++;
           continue;
         }
         if (stopped != null) {
@@ -190,6 +245,7 @@ class PhotoSync {
           continue;
         }
         await local.store(m.id, a, bytes);
+        used += record.size;
         downloaded++;
       }
     }
@@ -197,9 +253,77 @@ class PhotoSync {
       downloaded: downloaded,
       missing: missing,
       unreadable: unreadable,
+      inAccount: inAccount,
       waiting: waiting,
       stopped: stopped,
     );
+  }
+
+  /// Photos the cache may take off this phone: safely in the account, that
+  /// is uploaded, listed by their item, and not too big to back up. A photo
+  /// waiting to upload, too big, or past the account's space never leaves.
+  static Set<String> safeInAccount(Map<String, PhotoRecord> records) => {
+    for (final r in records.values)
+      if (r.uploaded && r.listed && !r.localOnly) r.id,
+  };
+
+  /// Brings back one photo that's only in the account, because it was opened:
+  /// one download, saved on this phone ([PhotoLocal.store]) and counted as
+  /// just opened. Two opens of one photo share a download, and at most
+  /// [maxFetches] run at once.
+  Future<PhotoFetch> fetchOne(String uid, String memoryId, Attachment a) {
+    final running = _fetching[a.id];
+    if (running != null) return running;
+    final next = _inTurn(() async {
+      final got = await fetchBytes(uid, a);
+      final bytes = got.bytes;
+      if (bytes == null) return got.result;
+      await local.store(memoryId, a, bytes);
+      return PhotoFetch.done;
+    });
+    _fetching[a.id] = next;
+    return next.whenComplete(() => _fetching.remove(a.id));
+  }
+
+  /// One photo's bytes from the account, kept in memory only: for a backup,
+  /// which shouldn't fill the phone with photos nobody opened.
+  Future<({Uint8List? bytes, PhotoFetch result})> fetchBytes(String uid, Attachment a) async {
+    final record = (await ledger.entries(uid))[a.id];
+    if (record == null) return (bytes: null, result: PhotoFetch.missing);
+    final Uint8List? sealed;
+    try {
+      sealed = await server.get(uid, a.id, maxBytes: maxSealedBytes);
+    } on PhotoServerException catch (e) {
+      return (
+        bytes: null,
+        result: switch (e.failure) {
+          PhotoFailure.denied => PhotoFetch.denied,
+          // Worth trying again later, like a lost connection.
+          PhotoFailure.offline || PhotoFailure.full || PhotoFailure.other => PhotoFetch.offline,
+        },
+      );
+    }
+    if (sealed == null) return (bytes: null, result: PhotoFetch.missing);
+    try {
+      return (bytes: await VaultCrypto.openPhoto(sealed, record.key, uid: uid, photoId: a.id), result: PhotoFetch.done);
+    } on SealError {
+      return (bytes: null, result: PhotoFetch.unreadable);
+    }
+  }
+
+  Future<T> _inTurn<T>(Future<T> Function() job) async {
+    if (_fetchesRunning >= maxFetches) {
+      final turn = Completer<void>();
+      _fetchQueue.add(turn);
+      await turn.future;
+    }
+    _fetchesRunning++;
+    try {
+      return await job();
+    } finally {
+      _fetchesRunning--;
+      if (_fetchQueue.isNotEmpty) _fetchQueue.removeFirst().complete();
+    }
   }
 
   /// Deletes photos from the server that no item names any more, here or
@@ -366,6 +490,24 @@ abstract interface class PhotoLocal {
   Future<void> store(String itemId, Attachment attachment, Uint8List bytes);
 }
 
+/// How bringing back one opened photo went.
+enum PhotoFetch {
+  /// On the phone again.
+  done,
+
+  /// No connection: it stays in the account; opening it again retries.
+  offline,
+
+  /// The account refused (an expired sign-in).
+  denied,
+
+  /// The server doesn't have it.
+  missing,
+
+  /// It didn't open with the key its item gave.
+  unreadable,
+}
+
 /// How one transfer step went.
 class PhotoResult {
   const PhotoResult({
@@ -376,6 +518,7 @@ class PhotoResult {
     this.overQuota = 0,
     this.missing = 0,
     this.unreadable = 0,
+    this.inAccount = 0,
     this.waiting = 0,
     this.stopped,
   });
@@ -395,6 +538,10 @@ class PhotoResult {
 
   /// Photos that didn't open with the key their item gave.
   final int unreadable;
+
+  /// Photos left in the account, not downloaded: the photo cache took them
+  /// off this phone, or they didn't fit. They download when opened.
+  final int inAccount;
 
   /// Transfers left for the next sync after [stopped].
   final int waiting;

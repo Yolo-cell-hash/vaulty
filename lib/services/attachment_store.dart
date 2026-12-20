@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -6,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/photo_cache.dart';
 import '../models/memory.dart';
 import 'secure_keys.dart';
 
@@ -16,12 +18,29 @@ import 'secure_keys.dart';
 /// file name. iOS gives the app a new folder on every install or update, so
 /// a full path saved before an update no longer leads anywhere; the file
 /// itself moves with the app and is always found by name.
+///
+/// Photos on the phone are capped ([PhotoCachePolicy.cacheBytes]): once a
+/// signed-in phone holds more, [trim] takes the least recently opened photos
+/// that are safely in the account off the phone, and sync brings one back
+/// when it's opened (PhotoSync.fetchOne). [cache] keeps each photo's size,
+/// when it was last opened and where it is.
 class AttachmentStore {
   AttachmentStore._();
 
   static final _algo = AesGcm.with256bits();
   static SecretKey? _key;
   static final Map<String, Uint8List> _cache = {};
+
+  /// Each photo's size, when it was last opened, and whether it's on this
+  /// phone or only in the account. Tests swap in a [MemoryPhotoCache].
+  static PhotoCache cache = const DbPhotoCache();
+
+  /// Photos shown since the last write to [cache], with when. Written at most
+  /// once a minute ([flushOpened]) and when the app goes to the background,
+  /// never on every frame.
+  static final Map<String, DateTime> _opened = {};
+  static DateTime? _lastFlush;
+  static const _flushEvery = Duration(minutes: 1);
 
   static Future<SecretKey> _secret() async => _key ??= SecretKey(await SecureKeys.mediaKey());
 
@@ -34,6 +53,18 @@ class AttachmentStore {
   static void useKeyForTesting(SecretKey? key) {
     _key = key;
     _cache.clear();
+    _opened.clear();
+    _lastFlush = null;
+  }
+
+  /// The cache's bookkeeping never stops a photo being saved or shown: a
+  /// missing row is filled in by the next [trim].
+  static Future<void> _note(Future<void> Function() write) async {
+    try {
+      await write();
+    } on Object catch (e) {
+      debugPrint('photo cache note skipped: $e');
+    }
   }
 
   static Future<Directory> _dir() async {
@@ -56,8 +87,10 @@ class AttachmentStore {
     final box = await _algo.encrypt(bytes, secretKey: await _secret());
     final id = const Uuid().v4();
     final out = await fileOf(storedName(id));
-    await out.writeAsBytes(box.concatenation(), flush: true);
+    final sealed = box.concatenation();
+    await out.writeAsBytes(sealed, flush: true);
     _cache[storedName(id)] = bytes;
+    await _note(() => cache.put(id, sealed.length));
     try {
       await source.delete();
     } catch (_) {
@@ -72,12 +105,19 @@ class AttachmentStore {
     final box = await _algo.encrypt(bytes, secretKey: await _secret());
     id ??= const Uuid().v4();
     final out = await fileOf(storedName(id));
-    await out.writeAsBytes(box.concatenation(), flush: true);
+    final sealed = box.concatenation();
+    await out.writeAsBytes(sealed, flush: true);
+    final photoId = id;
+    await _note(() => cache.put(photoId, sealed.length));
     return Attachment(id: id, filePath: storedName(id), mimeType: mimeType);
   }
 
-  static Future<Uint8List> read(Attachment a) async {
+  /// The photo's bytes. [opened]: it's being shown to the person, which keeps
+  /// it on the phone longer. A backup, an upload or anything else reading it
+  /// leaves that alone, or a backup would make every photo look just opened.
+  static Future<Uint8List> read(Attachment a, {bool opened = false}) async {
     if (a.isPending) throw StateError('Photo ${a.id} hasn’t arrived on this phone yet');
+    if (opened) _markOpened(a.id);
     final name = p.basename(a.filePath);
     final cached = _cache[name];
     if (cached != null) return cached;
@@ -93,10 +133,125 @@ class AttachmentStore {
     return clear;
   }
 
+  /// The photo is gone for good: removed from its item, or the item deleted.
   static Future<void> remove(Attachment a) async {
+    _opened.remove(a.id);
+    await _note(() => cache.forget(a.id));
     if (a.isPending) return;
     final name = p.basename(a.filePath);
     _cache.remove(name);
+    final f = await fileOf(name);
+    if (await f.exists()) await f.delete();
+  }
+
+  static void _markOpened(String id) {
+    _opened[id] = DateTime.now().toUtc();
+    final last = _lastFlush;
+    if (last == null || DateTime.now().difference(last) >= _flushEvery) unawaited(flushOpened());
+  }
+
+  /// Writes when photos were last opened. Runs at most once a minute while
+  /// photos are shown, before each [trim], and when the app is paused.
+  static Future<void> flushOpened() async {
+    _lastFlush = DateTime.now();
+    if (_opened.isEmpty) return;
+    final batch = Map<String, DateTime>.of(_opened);
+    _opened.clear();
+    await _note(() => cache.touch(batch));
+  }
+
+  /// Whether the photo is only in the account: the cache took it off this
+  /// phone, or it didn't fit when it first synced. It downloads when opened.
+  static Future<bool> isInAccount(String id) async {
+    try {
+      return await cache.isCloud(id);
+    } on Object catch (e) {
+      debugPrint('photo cache unreadable: $e');
+      return false;
+    }
+  }
+
+  /// Takes photos off this phone, least recently opened first, until the
+  /// photos left take no more than [maxBytes]. Returns the ones taken off.
+  ///
+  /// [onPhone] is every photo with a file here, by id. Only photos in
+  /// [safeIds] (uploaded, listed by their item, not too big to back up) can
+  /// go; never one in [pinnedIds] (people's photos) or one opened in the last
+  /// [PhotoCachePolicy.recentlyOpened]. [detach] points the photo's item at
+  /// no file, before the file goes; false means the item no longer has it,
+  /// and it stays. [named] is every photo any item names: rows for others
+  /// are forgotten.
+  static Future<List<Attachment>> trim({
+    required int maxBytes,
+    required Map<String, Attachment> onPhone,
+    required Set<String> safeIds,
+    required Set<String> pinnedIds,
+    required Future<bool> Function(Attachment a) detach,
+    Set<String>? named,
+    DateTime? now,
+  }) async {
+    now ??= DateTime.now().toUtc();
+    await flushOpened();
+    final rows = {for (final e in await cache.entries()) e.id: e};
+    if (named != null) {
+      for (final id in rows.keys.where((id) => !named.contains(id)).toList()) {
+        await cache.forget(id);
+        rows.remove(id);
+      }
+    }
+    // Photos the cache has no row for (saved before v11, or a note that was
+    // skipped) are counted from their files, as opened now.
+    final sizes = <String, int>{};
+    final opened = <String, DateTime>{};
+    for (final a in onPhone.values) {
+      final row = rows[a.id];
+      if (row != null && row.place == PhotoPlace.local) {
+        sizes[a.id] = row.bytes;
+        opened[a.id] = row.lastOpened;
+        continue;
+      }
+      final f = await fileOf(a.filePath);
+      if (!await f.exists()) continue;
+      final bytes = await f.length();
+      await cache.put(a.id, bytes, opened: now);
+      sizes[a.id] = bytes;
+      opened[a.id] = now;
+    }
+    final picked = PhotoCachePolicy.pick(
+      sizes: sizes,
+      opened: opened,
+      maxBytes: maxBytes,
+      safeIds: safeIds,
+      pinnedIds: pinnedIds,
+      now: now,
+    );
+    final gone = <Attachment>[];
+    for (final id in picked) {
+      final a = onPhone[id]!;
+      // Marked first, so a sync running meanwhile never downloads it again.
+      await cache.markCloud(id);
+      if (!await detach(a)) {
+        await cache.put(id, sizes[id]!, opened: opened[id]);
+        continue;
+      }
+      await _evictFile(a);
+      gone.add(a);
+    }
+    return gone;
+  }
+
+  /// Takes one photo's file off this phone. Its item must already point at
+  /// no file ([trim] does both); the row says it's in the account.
+  static Future<void> evict(Attachment a) async {
+    await cache.markCloud(a.id);
+    await _evictFile(a);
+  }
+
+  static Future<void> _evictFile(Attachment a) async {
+    if (a.isPending) return;
+    final name = p.basename(a.filePath);
+    _cache.remove(name);
+    _opened.remove(a.id);
     final f = await fileOf(name);
     if (await f.exists()) await f.delete();
   }
@@ -105,6 +260,8 @@ class AttachmentStore {
 
   static Future<void> wipe() async {
     _cache.clear();
+    _opened.clear();
+    _lastFlush = null;
     _key = null;
     final dir = await _dir();
     if (await dir.exists()) await dir.delete(recursive: true);

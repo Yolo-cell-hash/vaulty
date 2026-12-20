@@ -107,7 +107,7 @@ void main() {
     await v9.close();
 
     final db = await factory.openDatabase(path, options: current());
-    expect(await db.getVersion(), 10);
+    expect(await db.getVersion(), VaultDatabase.schemaVersion);
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
     expect(cols, contains('is_profile'));
     VaultDatabase.useForTesting(db);

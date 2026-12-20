@@ -222,6 +222,14 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     await _reload();
   });
 
+  /// The photo cache took [file] off this phone: its item points at no file
+  /// until it's opened again. False when the item lost the photo meanwhile.
+  Future<bool> photoLeft(Attachment file) => _serial(() async {
+    final left = await repository.detachAttachment(file.id, file.filePath);
+    if (left) await _reload();
+    return left;
+  });
+
   /// What sync sees of this phone: the vault, with items still in their undo
   /// window counted as here and unchanged, so a delete never reaches the
   /// other phones before it can no longer be undone.
@@ -235,8 +243,15 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   Future<void> save(Memory memory, {bool clearConflict = false}) => _serial(() async {
     _writable();
     final previous = await _stored(memory.id);
+    // Whether a photo's file is on this phone is the database's to say, not
+    // the copy an editor opened: the cache may have taken it off, or brought
+    // it back, while the editor was open.
+    final stored = {for (final a in previous?.attachments ?? const <Attachment>[]) a.id: a};
     await repository.save(
-      memory.copyWith(updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt)),
+      memory.copyWith(
+        updatedAt: _editTime(previous?.updatedAt ?? memory.updatedAt),
+        attachments: [for (final a in memory.attachments) stored[a.id] ?? a],
+      ),
       clearConflict: clearConflict,
     );
     if (previous != null) {
