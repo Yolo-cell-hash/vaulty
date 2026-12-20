@@ -189,9 +189,9 @@ When data goes from the EU, the UK or Switzerland to a country without an adequa
 | Records that a photo was deleted | 30 days, then cleared automatically |
 | Records that an item was deleted (its ID and version number, nothing it said) | Until you delete your account. [TO DECIDE: 30 days, once automatic clean-up of these records is in place.] |
 | Device approval requests | Deleted once used |
-| Website sessions in your account | 30 days after the session ends, then cleared by the next daily clean-up, or sooner when you delete your account |
-| The website's link record | 24 hours, then cleared by the next daily clean-up (at most about 2 days in all) |
-| The website's temporary account | We try to delete it when you sign out on the computer. Otherwise 7 days after it was last used, then cleared by the next daily clean-up |
+| Website sessions in your account | 30 days after the session ends, then cleared by the next daily clean-up that runs successfully, or sooner when you delete your account |
+| The website's link record | 24 hours, then cleared by the next daily clean-up that runs successfully (usually within 2 days in all) |
+| The website's temporary account | We try to delete it when you sign out on the computer. Otherwise 7 days after it was last used, then cleared by the next daily clean-up that runs successfully |
 | Usage data | Event details 2 months, data about the random ID 14 months after it was last seen (Google Analytics settings) |
 
 When you delete your account, everything our server holds for it is deleted straight away, and a daily job clears anything a cut-off deletion left behind. Google may take a limited time to remove deleted data from its own systems and backups.
