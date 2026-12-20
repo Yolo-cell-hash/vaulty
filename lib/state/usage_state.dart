@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -9,6 +10,10 @@ import '../services/settings.dart';
 import 'vault_state.dart';
 
 /// Whether this phone is somewhere people are asked before anything is sent.
+///
+/// Worked out once per launch. On the day India starts asking (see
+/// [indiaAsksFrom]), a phone that's been running since before midnight IST
+/// asks on its next launch, which is soon enough.
 final mustAskProvider = FutureProvider<bool>((ref) async {
   String? zone;
   try {
@@ -16,7 +21,21 @@ final mustAskProvider = FutureProvider<bool>((ref) async {
   } catch (e) {
     debugPrint('timezone lookup failed: $e');
   }
-  return mustAskFirst(country: WidgetsBinding.instance.platformDispatcher.locale.countryCode, timeZone: zone);
+  var country = WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+  DateTime? now;
+  // Debug builds only: pretend to be somewhere else, or on another day, without
+  // changing the emulator's settings. For example
+  // --dart-define=USAGE_COUNTRY=IN --dart-define=USAGE_ZONE=Asia/Kolkata
+  // --dart-define=USAGE_NOW=2027-05-13T00:00:00+05:30
+  if (kDebugMode) {
+    const fakeCountry = String.fromEnvironment('USAGE_COUNTRY');
+    const fakeZone = String.fromEnvironment('USAGE_ZONE');
+    const fakeNow = String.fromEnvironment('USAGE_NOW');
+    if (fakeCountry.isNotEmpty) country = fakeCountry;
+    if (fakeZone.isNotEmpty) zone = fakeZone;
+    if (fakeNow.isNotEmpty) now = DateTime.tryParse(fakeNow);
+  }
+  return mustAskFirst(country: country, timeZone: zone, now: now);
 });
 
 /// Whether usage data may be sent: the person's own choice, or on by default
