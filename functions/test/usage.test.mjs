@@ -47,7 +47,11 @@ before(async () => {
     firestore: { rules: rules('firestore.rules') },
     storage: { rules: rules('storage.rules') },
   });
-  for (const uid of ['u1', 'u2', 'u3', 'u4']) await getAuth().createUser({ uid });
+  // Real accounts always have a sign-in method; one without would be taken
+  // for the website's anonymous sign-in and cleared by the sweep.
+  for (const uid of ['u1', 'u2', 'u3', 'u4']) {
+    await getAuth().createUser({ uid, email: `${uid}@example.com` });
+  }
 });
 
 after(() => env?.cleanup());

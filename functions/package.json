@@ -6,7 +6,7 @@
   "main": "index.js",
   "engines": { "node": "22" },
   "scripts": {
-    "test": "firebase emulators:exec --config ../firebase.json --project demo-vaulty --only auth,firestore,storage,functions \"node --test test/\""
+    "test": "firebase emulators:exec --config ../firebase.json --project demo-vaulty --only auth,firestore,storage,functions \"node --test --test-concurrency=1 'test/*.test.mjs'\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

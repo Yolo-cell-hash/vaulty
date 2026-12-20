@@ -29,6 +29,19 @@ export const REGION = 'asia-south1';
 /// event is late, then cleared by the daily sweep.
 export const TOMBSTONE_DAYS = 30;
 
+/// The website (WEB.md): a browser's link record (webLinks/{linkId}) is only a
+/// mailbox for the phone's answer, read once while the code is on screen, and
+/// a session lasts at most an hour. Unanswered links never get `expires`, so
+/// links go by `created`.
+export const LINK_HOURS = 24;
+/// Expired session records (vaults/{uid}/webSessions/{linkId}) stay on the
+/// phone's "Open on a computer" list this long (PRIVACY.md).
+export const SESSION_DAYS = 30;
+/// A browser's anonymous sign-in, unused this long, is deleted.
+export const ANONYMOUS_DAYS = 7;
+
+const DAY = 24 * 60 * 60 * 1000;
+
 initializeApp();
 setGlobalOptions({ region: REGION, maxInstances: 10 });
 
@@ -104,6 +117,103 @@ async function gone(uids) {
   return out;
 }
 
+/**
+ * True for the website's anonymous sign-ins: no sign-in method, email or
+ * phone number. Every Vaulty account has at least one, so a real account is
+ * never taken for one of these.
+ */
+export function isAnonymous(user) {
+  return (user.providerData ?? []).length === 0 && !user.email && !user.phoneNumber;
+}
+
+/** When an account last signed in or refreshed its sign-in, in ms. */
+function lastSeen(user) {
+  const m = user.metadata ?? {};
+  const times = [m.lastRefreshTime, m.lastSignInTime, m.creationTime].map((t) => (t ? Date.parse(t) : NaN));
+  return Math.max(...times.filter((t) => !Number.isNaN(t)), 0);
+}
+
+// gRPC codes for a document changed or gone since the query read it.
+const FAILED_PRECONDITION = 9;
+const NOT_FOUND = 5;
+
+/**
+ * Deletes every document [query] finds, a page at a time. Each delete only
+ * goes ahead if the document is as the query read it, so one rewritten
+ * meanwhile (a browser making a fresh link with the same id) is kept. Any
+ * other failed delete throws, rather than reading the same page forever.
+ */
+async function deleteAll(query) {
+  let count = 0;
+  for (;;) {
+    const page = await query.limit(500).get();
+    if (page.empty) return count;
+    const writer = db().bulkWriter();
+    // BulkWriter.close() resolves even when deletes fail, so keep each outcome.
+    const outcomes = page.docs.map((d) =>
+      writer.delete(d.ref, { lastUpdateTime: d.updateTime }).then(
+        () => 'deleted',
+        (e) => (e.code === FAILED_PRECONDITION || e.code === NOT_FOUND ? 'changed' : e),
+      ),
+    );
+    await writer.close();
+    const results = await Promise.all(outcomes);
+    const failed = results.filter((r) => r instanceof Error);
+    if (failed.length) throw new Error(`${failed.length} of ${page.size} deletes failed`, { cause: failed[0] });
+    const deleted = results.filter((r) => r === 'deleted').length;
+    count += deleted;
+    // Everything on the page changed under us: stop rather than read it again.
+    if (deleted === 0) return count;
+  }
+}
+
+/** Website link records older than [LINK_HOURS]. */
+export const sweepLinks = (now) =>
+  deleteAll(db().collection('webLinks').where('created', '<', Timestamp.fromMillis(now.getTime() - LINK_HOURS * 60 * 60 * 1000)));
+
+/**
+ * Website session records that expired more than [SESSION_DAYS] ago. Needs the
+ * collection-group index in firestore.indexes.json.
+ */
+export const sweepSessions = (now) =>
+  deleteAll(
+    db().collectionGroup('webSessions').where('expires', '<', Timestamp.fromMillis(now.getTime() - SESSION_DAYS * DAY)),
+  );
+
+/**
+ * Anonymous sign-ins (the website's browsers) not seen for [ANONYMOUS_DAYS].
+ * One pass over every account a day is fine at today's size. Around 100k
+ * accounts, look again: Identity Platform's automatic clean-up of anonymous
+ * users is the alternative, but needs the project upgraded to it.
+ */
+export async function sweepAnonymous(now) {
+  const cutoff = now.getTime() - ANONYMOUS_DAYS * DAY;
+  const old = [];
+  let pageToken;
+  do {
+    const page = await getAuth().listUsers(1000, pageToken);
+    for (const user of page.users) if (isAnonymous(user) && lastSeen(user) < cutoff) old.push(user.uid);
+    pageToken = page.pageToken;
+  } while (pageToken);
+  let deleted = 0;
+  for (let i = 0; i < old.length; i += 1000) {
+    const result = await getAuth().deleteUsers(old.slice(i, i + 1000));
+    deleted += result.successCount;
+    for (const e of result.errors) console.warn('anonymous user not deleted', old[i + e.index], e.error?.code);
+  }
+  return deleted;
+}
+
+/** Runs one part of the sweep; a failure is logged and the rest goes on. */
+async function step(name, job) {
+  try {
+    return await job();
+  } catch (e) {
+    console.error(`sweep: ${name} failed`, e);
+    return null;
+  }
+}
+
 /** Account ids with a folder in the bucket. */
 async function bucketAccounts() {
   const uids = [];
@@ -117,8 +227,9 @@ async function bucketAccounts() {
 }
 
 /**
- * The daily sweep: clears accounts deleted while a cleanup was cut off, and
- * old tombstones. Photos a live account no longer uses are the phone's to
+ * The daily sweep: clears accounts deleted while a cleanup was cut off, old
+ * tombstones, and what the website leaves behind (old link and session
+ * records, unused anonymous sign-ins). Photos a live account no longer uses are the phone's to
  * clear (PhotoSync.collect): which item names which photo is sealed, so the
  * server can't tell.
  */
@@ -134,11 +245,26 @@ export async function sweep(now = new Date()) {
   for (const uid of counted.filter((u) => !orphans.includes(u))) {
     const old = await db().collection(`usage/${uid}/photos`).where('deletedAt', '<', cutoff).get();
     const writer = db().bulkWriter();
-    for (const d of old.docs) writer.delete(d.ref);
+    // close() resolves even when deletes fail; count only what went, and log
+    // the rest (the next sweep tries again).
+    const outcomes = old.docs.map((d) =>
+      writer.delete(d.ref).then(
+        () => true,
+        (e) => {
+          console.warn('tombstone not deleted', uid, d.id, e.code);
+          return false;
+        },
+      ),
+    );
     await writer.close();
-    tombstones += old.size;
+    tombstones += (await Promise.all(outcomes)).filter(Boolean).length;
   }
-  return { orphans: orphans.length, tombstones };
+  // Each logs and carries on if it fails: the session query, for one, fails
+  // until its index has finished building after a deploy.
+  const links = await step('links', () => sweepLinks(now));
+  const sessions = await step('sessions', () => sweepSessions(now));
+  const anonymous = await step('anonymous', () => sweepAnonymous(now));
+  return { orphans: orphans.length, tombstones, links, sessions, anonymous };
 }
 
 export const countPhotoUpload = onObjectFinalized(photoEvents, async (event) => {
@@ -154,11 +280,16 @@ export const countPhotoDelete = onObjectDeleted(photoEvents, async (event) => {
 });
 
 // The app deletes its server copies before the account (account_state.dart);
-// this catches whatever a cut-off deletion left.
+// this catches whatever a cut-off deletion left. The website's anonymous
+// sign-ins never have a vault, so their deletion (by the browser on sign-out,
+// or by the sweep) has nothing to clear.
 export const clearDeletedAccount = v1
   .region(REGION)
   .auth.user()
-  .onDelete((user) => clearAccount(user.uid));
+  .onDelete(async (user) => {
+    if (isAnonymous(user)) return;
+    await clearAccount(user.uid);
+  });
 
 export const dailySweep = onSchedule({ schedule: 'every day 03:00', timeZone: 'Asia/Kolkata' }, async () => {
   const result = await sweep();

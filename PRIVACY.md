@@ -96,7 +96,7 @@ The website has two parts: these information pages, and **Open your vault**, whi
 **Open your vault**
 
 - The page signs in to Firebase Authentication with a temporary anonymous account. It has a random ID and no name, email or password, and it is not linked to your Vaulty account.
-- It makes a one-time key pair in the browser and stores a record at our server with the public half and the time. The QR code shows that public key, the temporary ID and a label such as "Browser on Windows", which the browser reports about its own system.
+- It makes a one-time key pair in the browser and stores a record at our server with the public half and the time. This link record is deleted by a daily clean-up once it's a day old. The QR code shows that public key, the temporary ID and a label such as "Browser on Windows", which the browser reports about its own system.
 - When you scan and approve on your phone, your phone adds a record to your account with that label, when you approved it and when it ends, and leaves your vault key in the link record, sealed so that only that browser can open it. We can't open it.
 - The browser then reads your sealed items and opens them in the tab. You can add, change and delete items and add photos there, as on a phone: the browser seals each change before it sends it, so our server still holds only sealed copies.
 - The session ends after an hour, when you sign out on the computer, or when you sign it out from your phone under **You → Account → Open on a computer**. The browser then drops every key and item. It keeps nothing in cookies or local storage. The Firebase library it uses may keep small technical records in the browser's storage, such as when it last ran; they hold nothing from your vault.
@@ -189,8 +189,9 @@ When data goes from the EU, the UK or Switzerland to a country without an adequa
 | Records that a photo was deleted | 30 days, then cleared automatically |
 | Records that an item was deleted (its ID and version number, nothing it said) | Until you delete your account. [TO DECIDE: 30 days, once automatic clean-up of these records is in place.] |
 | Device approval requests | Deleted once used |
-| Website sessions in your account | Until you delete your account. [TO DECIDE: a shorter period, once automatic clean-up is in place.] |
-| The website's temporary account and link record | [TO FILL: retention once automatic clean-up is in place.] |
+| Website sessions in your account | 30 days after the session ends, then cleared by the next daily clean-up that runs successfully, or sooner when you delete your account |
+| The website's link record | 24 hours, then cleared by the next daily clean-up that runs successfully (usually within 2 days in all) |
+| The website's temporary account | We try to delete it when you sign out on the computer. Otherwise 7 days after it was last used, then cleared by the next daily clean-up that runs successfully |
 | Usage data | Event details 2 months, data about the random ID 14 months after it was last seen (Google Analytics settings) |
 
 When you delete your account, everything our server holds for it is deleted straight away, and a daily job clears anything a cut-off deletion left behind. Google may take a limited time to remove deleted data from its own systems and backups.
