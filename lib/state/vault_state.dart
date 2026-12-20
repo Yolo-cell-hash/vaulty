@@ -8,6 +8,7 @@ import '../data/memory_repository.dart';
 import '../data/vault_database.dart';
 import '../models/memory.dart';
 import '../models/people_groups.dart';
+import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
@@ -17,6 +18,8 @@ import '../services/calendar_service.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import '../services/vault_keys.dart';
+import '../services/vault_setup.dart';
 import 'account_state.dart';
 import 'sync_state.dart';
 
@@ -569,9 +572,73 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     return RestoreSummary(added: added, updated: updated, skipped: skipped);
   });
 
-  /// Erases the vault from this phone. [signedOut]: the account keeps it, so
-  /// this isn't counted as erasing it.
-  Future<void> nuke({bool signedOut = false}) async {
+  /// Deletes every memory, photo, person and group: archived ones, people's
+  /// profiles, groups and those still in their undo window included. Through
+  /// sync they go from the other phones and the account too, since sync
+  /// turns each id it knew into a deletion. The database, the sync records,
+  /// the keys and the settings stay, so this phone stays signed in and
+  /// approved.
+  ///
+  /// Returns whether the deletion has reached the account (always true in a
+  /// build without accounts, where there's nothing else to reach). False
+  /// means it's done here and the rest follows once sync gets through.
+  ///
+  /// An item another phone changed after this phone last synced comes back,
+  /// as for any delete (item_sync.dart): that edit is newer than the delete.
+  Future<bool> deleteAll() async {
+    await _serial(() async {
+      _writable();
+      await _unlocked();
+      // Items in their undo window go now, with the rest, and a late undo
+      // finds nothing to bring back.
+      for (final t in _pendingDeletes.values) {
+        t.cancel();
+      }
+      _pendingDeletes.clear();
+      _pendingMemories.clear();
+      final photos = await repository.deleteEverything();
+      for (final a in photos) {
+        await AttachmentStore.remove(a);
+      }
+      await NotificationService.cancelAll().catchError((Object e) => debugPrint('cancelling reminders failed: $e'));
+      // The reload clears Vaulty's calendar too, when calendar sync is on:
+      // it mirrors the items, and there are none.
+      await _reload();
+    });
+    Analytics.track(UsageEvent.vaultDeletedAll());
+    return _reachedAccount();
+  }
+
+  /// Refuses to change the vault on a phone that hasn't unlocked it yet
+  /// (signed in, but not approved and no recovery key): nothing here could
+  /// reach the account, so it would only look done.
+  Future<void> _unlocked() async {
+    if (!AccountService.enabled) return;
+    final uid = ref.read(accountProvider).value?.uid;
+    if (uid == null) return;
+    if (await VaultKeyStore.deviceKey(uid) == null) throw const AccountError(VaultSetup.lockedMessage);
+  }
+
+  /// Syncs now, and says whether nothing on this phone is left to send.
+  Future<bool> _reachedAccount() async {
+    if (!AccountService.enabled) return true;
+    final uid = ref.read(accountProvider).value?.uid;
+    if (uid == null) return true;
+    final sync = ref.read(itemSyncProvider.notifier);
+    try {
+      await sync.now();
+      if (ref.read(itemSyncProvider).error != null) return false;
+      return await sync.unsynced(uid) == 0;
+    } catch (e) {
+      debugPrint('sync after deleting everything failed: $e');
+      return false;
+    }
+  }
+
+  /// Erases the vault from this phone: the database with its sync records,
+  /// and every photo file. The account keeps its copy. Used when signing out
+  /// and after deleting the account. Settings stay.
+  Future<void> eraseThisPhone() async {
     for (final t in _pendingDeletes.values) {
       t.cancel();
     }
@@ -584,7 +651,6 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
     await AttachmentStore.wipe();
     await VaultDatabase.destroy();
-    if (!signedOut) Analytics.track(UsageEvent.vaultErased());
     _profiles = const [];
     state = const AsyncData([]);
   }

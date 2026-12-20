@@ -166,7 +166,7 @@ abstract final class AccountService {
     await SecureKeys.write(_methodKey, null);
   }
 
-  /// Deletes the account. Items on this phone stay. Asks the person to sign in
+  /// Deletes the account (AccountNotifier.delete then erases this phone). Asks the person to sign in
   /// again first, which Firebase needs for a deletion, and Apple needs so its
   /// sign-in can be revoked as well. An email account confirms with its
   /// password, from [password]. Returns false when they back out.

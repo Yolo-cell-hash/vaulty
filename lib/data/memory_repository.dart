@@ -206,6 +206,27 @@ class MemoryRepository {
     await db.delete('memories', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Deletes every memory (archived ones, people's profiles, groups and those
+  /// still in their undo window included), every person and tag, and the
+  /// conflict marks, in one transaction. The sync records stay, so sync sees
+  /// each item it knew as deleted here and passes that on. Returns the photos
+  /// the memories had, for the caller to remove from the phone.
+  Future<List<Attachment>> deleteEverything() async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final rows = await txn.query('memory_attachments');
+      // Rows that point at a memory go with it (foreign keys cascade).
+      await txn.delete('memories');
+      await txn.delete('memory_tags');
+      await txn.delete('tags');
+      await txn.delete('sync_conflicts');
+      return [
+        for (final r in rows)
+          Attachment(id: r['id'] as String, filePath: r['file_path'] as String, mimeType: r['mime_type'] as String),
+      ];
+    });
+  }
+
   Future<void> replaceAllReminders(List<Reminder> reminders) async {
     final db = await _db;
     await db.transaction((txn) async {

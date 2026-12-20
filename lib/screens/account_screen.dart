@@ -8,12 +8,14 @@ import '../state/account_state.dart';
 import '../state/conflict_state.dart';
 import '../state/sync_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/password_prompt.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
+import 'backup_screen.dart';
 import 'memory_detail_screen.dart';
 import 'recovery_key_screen.dart';
 import 'web_sessions_screen.dart';
@@ -157,16 +159,22 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Future<void> _delete(Account account) async {
     final confirmWith = account.method == SignInMethod.email ? 'your password' : account.method.label;
-    final ok = await confirmDialog(
+    // The backup is offered before the sign-in check, which may open a
+    // password prompt or Apple's or Google's own sheet.
+    final choice = await confirmWithBackupOffer(
       context,
       title: 'Delete your account?',
       message:
-          'This deletes your Vaulty account and its encrypted backup. Items on this phone stay, '
-          'and go up to the next account you sign in with. You’ll confirm with $confirmWith first.',
-      confirm: 'Delete',
-      destructive: true,
+          'This deletes your Vaulty account and everything in it, and erases your vault from this phone. '
+          'This can’t be undone. Make a .vault backup first if you might want your memories. '
+          'You’ll confirm with $confirmWith next.',
+      confirm: 'Delete account',
     );
-    if (!ok || !mounted) return;
+    if (choice == null || !mounted) return;
+    if (choice == BackupFirst.backUp) {
+      await Navigator.of(context).push(screenRoute<void>(AppScreen.backup, (_) => const BackupScreen()));
+      return;
+    }
     await _run(
       () => ref
           .read(accountProvider.notifier)
@@ -182,7 +190,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                     destructive: true,
                   ),
           ),
-      'Account deleted',
+      'Account deleted. Your vault is erased from this phone',
     );
   }
 
@@ -190,7 +198,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final done = await Navigator.of(context).push<bool>(
       screenRoute(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
     );
-    if (done == true && mounted) setState(() => _keyCheck = null);
+    if (done == true && mounted) {
+      ref.invalidate(vaultUnlockedProvider);
+      setState(() => _keyCheck = null);
+    }
   }
 
   String? _keyCheckUid;
@@ -306,7 +317,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               ListRow(title: 'Sign out', glyph: G.arrowRight, chevron: false, onTap: _busy ? null : _signOut),
               ListRow(
                 title: 'Delete account',
-                subtitle: 'Items on this phone stay',
+                subtitle: 'Deletes your account and everything in it',
                 glyph: G.trash,
                 danger: true,
                 chevron: false,

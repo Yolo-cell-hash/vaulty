@@ -1,6 +1,6 @@
 # Delete your Vaulty data
 
-_Last updated: 18 December 2026_
+_Last updated: 20 December 2026_
 
 > **Draft.** This page needs a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows it at /delete-account/, the address the app stores ask for.
 
@@ -19,7 +19,7 @@ That deletes, straight away:
 
 If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. A job that runs every day clears anything a cut-off deletion left behind.
 
-The items on that phone stay, so you don't lose them by accident. To remove them as well, go to **You → Erase everything** afterwards, or uninstall the app.
+It also erases your vault from that phone, so nothing is left there for another account to pick up. Before you confirm, the app offers to make a .vault backup in case you want your memories later. Your other phones keep their copies until you uninstall Vaulty or sign out on them.
 
 ## Ask us to delete it
 
@@ -34,7 +34,8 @@ If you signed in with Apple's **Hide My Email**, write from your own address and
 ## Delete only some data
 
 - **One item**: open it and choose **More → Delete**. After 8 seconds it can't be undone, and it's removed from your account with its photos.
-- **Everything on one phone**: **You → Erase everything**. Your account keeps its encrypted copy, and signing in again brings it back.
+- **Every memory, but keep your account**: **You → Delete all memories**. Every memory, photo, person and group is deleted on this phone, on your other phones and from your account. Your account, recovery key and settings stay. A memory another phone changed while it was offline can come back when that phone syncs, since its change is newer than the delete.
+- **Your vault on one phone only**: **You → Account → Sign out**. It erases the vault from that phone; your account keeps its encrypted copy, and signing in again brings it back.
 - **Usage data**: turn off **You → Share usage data**. It stops at once, deletes what hasn't been sent and resets the random ID it's counted under. It was never linked to your account, so we can't find it by your name or email. Google Analytics deletes the details after 2 months.
 - **A website session**: sign it out on the computer, or on your phone under **You → Account → Open on a computer**.
 
@@ -43,7 +44,7 @@ If you signed in with Apple's **Hide My Email**, write from your own address and
 - **Backups you made** with **You → Backup**: they're files in places you chose, such as Files, iCloud Drive or Google Drive. Delete them there.
 - **The copy of your vault key** in your iCloud Keychain (iPhone) or Google's Block Store (Android): it's in your own Apple or Google account. Once your account is deleted, it opens nothing.
 - **Your sign-in with Google**: to remove Vaulty's access, open your Google Account's security settings and remove Vaulty under third-party connections.
-- **The Vaulty calendar**, if you turned it on: turn it off in the app first, or delete the calendar in your phone's calendar app.
+- **The Vaulty calendar**, if you turned it on: deleting your account or signing out removes it from that phone. On a phone where you can't do that any more, delete the calendar in the phone's calendar app.
 
 ## How long it takes
 

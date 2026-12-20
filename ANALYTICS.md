@@ -53,7 +53,7 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `reminders_changed`, `backup_reminder_changed` | `turned_on` (backup) | |
 | `app_lock_changed`, `theme_changed` | `turned_on`, `theme` | |
 | `backup_made`, `backup_put_off`, `backup_restored` | `restored` | |
-| `vault_erased` | | |
+| `vault_deleted_all` | | Every memory deleted from You, on every phone and in the account |
 | `rate_tapped`, `update_check_tapped`, `update_put_off` | | |
 | `goal_picked` | `goal` | What people come for |
 | `onboarding_finished` | `goals`, `app_lock` | |
