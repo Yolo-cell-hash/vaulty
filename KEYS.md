@@ -232,8 +232,8 @@ only to a confirmed email.
   - Expiry is enforced twice: the rules refuse reads after `expires`, and the browser drops its keys at the same
     time. A modified page could keep what it already decrypted in memory, and the vault key with it. Is an
     hour short enough, and should the phone offer a shorter session?
-  - Anonymous sign-ins and unanswered links pile up. A Firestore TTL policy on `webLinks.created` and
-    `webSessions.expires`, and deleting old anonymous users, would tidy them; App Check for the web (reCAPTCHA
-    Enterprise) would slow down abuse. Should either be required before launch?
+  - Anonymous sign-ins and unanswered links no longer pile up: the daily sweep deletes link records after 24 hours,
+    expired session records after 30 days and anonymous sign-ins unused for 7 days. Someone can still make many in a
+    day; App Check for the web (reCAPTCHA Enterprise) would slow that down. Should it be required before launch?
   - Photos added in the browser aren't shrunk the way the phone shrinks them; they're held to the same 10 MiB and
     quota limits. Storage rules make one Firestore lookup for the session and up to two for the quota per upload.

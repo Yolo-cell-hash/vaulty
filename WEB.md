@@ -129,15 +129,17 @@ Code: [web_access.dart](lib/services/web_access.dart) (protocol and the phone's 
    enforcement is on, a site without it stops working.
 4. **A full Content Security Policy.** Whatever serves the site's code can read every vault opened there, so this is
    part of the key review: no third-party scripts, and how releases are signed off.
-5. **Clean-up**: a TTL policy on `webLinks.expires` and `webSessions.expires`, and removing old anonymous users
-   (Identity Platform's automatic clean-up, or a scheduled function).
+5. ~~**Clean-up**~~ Done: the daily sweep ([functions/index.js](functions/index.js)) deletes link records more than
+   24 hours old, session records that expired more than 30 days ago, and anonymous sign-ins unused for 7 days. It
+   needs the `webSessions.expires` index in [firestore.indexes.json](firestore.indexes.json), deployed with the
+   functions ([functions/README.md](functions/README.md)).
 6. **Key design review** of flow 6, with the reviewer questions in KEYS.md.
 7. **Policies**: fill in the `[TO FILL]` items and settle the `[TO DECIDE]` ones in PRIVACY.md, TERMS.md and
    DATA_DELETION.md, have a lawyer review them, then remove the Draft notes (the site's banner comes from `draft: true`
-   in tool/build_site.dart). The open decisions: the minimum age (13+ in the stores, 18+ in the drafts, because the
-   DPDP Act needs a parent's verifiable consent under 18) and how long website session records are kept. Decided:
-   India gets the same ask-first usage data as Europe once the DPDP Rules take full effect on 13 May 2027, so
-   `lib/services/consent_region.dart` needs India added before that date.
+   in tool/build_site.dart). The open decision: the minimum age (13+ in the stores, 18+ in the drafts, because the
+   DPDP Act needs a parent's verifiable consent under 18). Decided: website session records are kept 30 days after
+   they end, and India gets the same ask-first usage data as Europe once the DPDP Rules take full effect on
+   13 May 2027, so `lib/services/consent_region.dart` needs India added before that date.
 8. **Browser storage**: check in a browser what the Firebase JavaScript library keeps in IndexedDB on `/open/` (a
    heartbeat record, and an App Check token once that's on). The privacy policy says it may keep small technical
    records; if any of them isn't strictly necessary, it needs consent in the EU.
