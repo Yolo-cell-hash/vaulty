@@ -19,6 +19,16 @@ import 'vault_state.dart';
 /// The signed-in account, or null. Always null in a build without accounts.
 final accountProvider = AsyncNotifierProvider<AccountNotifier, Account?>(AccountNotifier.new);
 
+/// Whether this phone has unlocked the signed-in account's vault: it holds
+/// the vault key (approved by another phone, or opened with the recovery
+/// key). True with nobody signed in, or in a build without accounts, where
+/// the vault on this phone is its own. Refreshed after unlocking.
+final vaultUnlockedProvider = FutureProvider<bool>((ref) async {
+  final uid = ref.watch(accountProvider.select((a) => a.value?.uid));
+  if (uid == null) return true;
+  return await VaultKeyStore.deviceKey(uid) != null;
+});
+
 /// True while someone who must sign in, and can't (offline), looks at their
 /// vault without changing it. Never stored: the next launch asks again.
 final readOnlyProvider = NotifierProvider<ReadOnlyNotifier, bool>(ReadOnlyNotifier.new);
@@ -99,6 +109,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Opens the account's vault on this phone. Throws SealError for a wrong key.
   Future<void> restore(RecoveryKey recovery) async {
     await VaultSetup.restore(_uid, recovery);
+    ref.invalidate(vaultUnlockedProvider);
     _syncNow();
   }
 
@@ -158,12 +169,16 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Every item, photo and reminder on this phone, and the sync records with
   /// them. Settings stay.
   Future<void> _eraseLocal() async {
-    await ref.read(vaultProvider.notifier).nuke(signedOut: true);
+    await ref.read(vaultProvider.notifier).eraseThisPhone();
     ref.invalidate(vaultProvider);
   }
 
   /// True once deleted; false when the person backed out. An email account
   /// confirms with its password, asked for by [password].
+  ///
+  /// The account and everything in it go, and so does the vault on this
+  /// phone, as at sign-out: nothing is left to go up to the next account
+  /// signed in here. A delete that fails or is cancelled erases nothing.
   Future<bool> delete({Future<String?> Function()? password}) async {
     final uid = state.value?.uid;
     ref.read(itemSyncProvider.notifier).cancel();
@@ -172,9 +187,13 @@ class AccountNotifier extends AsyncNotifier<Account?> {
       await VaultSetup.deleted(uid);
       await const DbSyncLedger().forget(uid);
       await const DbPhotoLedger().forgetAccount(uid);
-      // The items stay here, and go up with the next account signed in.
-      await VaultOwner.release();
     }
+    await _eraseLocal();
+    // Back to onboarding, at sign-in, as after signing out. The phone's own
+    // settings stay; the next account to sign in starts from fresh ones.
+    await ref
+        .read(settingsProvider.notifier)
+        .change((s) => s.copyWith(onboarded: false, signedOut: true, owner: s.owner.isEmpty ? uid : null));
     state = const AsyncData(null);
     Analytics.track(UsageEvent.accountDeleted());
     return true;
@@ -201,7 +220,11 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// On a new phone: asks a phone with the vault to approve this one.
   Future<PendingApproval> requestApproval({required String device}) async {
     final pending = await VaultSetup.requestApproval(_uid, device: device);
-    pending.approved.then((_) => _syncNow(), onError: (Object _) {});
+    pending.approved.then((_) {
+      if (!ref.mounted) return;
+      ref.invalidate(vaultUnlockedProvider);
+      _syncNow();
+    }, onError: (Object _) {});
     return pending;
   }
 

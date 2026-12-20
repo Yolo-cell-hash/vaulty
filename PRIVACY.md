@@ -85,7 +85,7 @@ We use these only to run your account: to sign you in, to show you which account
 
 **Signing out** sends any last changes to your account, then erases the vault from that phone: items, photos and reminders. If something hasn't reached your account yet, Vaulty warns you first. Sign in again and it comes back. A phone that holds one account's vault never hands it to another account: signing in with a different account asks to erase the phone first.
 
-**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. Your items on the phone stay. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
+**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. It also erases your vault from that phone; before you confirm, Vaulty offers to make a .vault backup first. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
 
 ## The website
 
@@ -136,7 +136,7 @@ We don't use it for advertising, and the advertising features of Google Analytic
 - **Show dates in my calendar** keeps a calendar called Vaulty with one event per dated item: its title and its day, never the details, numbers or photos inside it. Notifications follow the same rule.
   - On Android that calendar belongs to a local account on the phone, so it is never synced anywhere.
   - On iPhone it goes where your new events go. If that is iCloud (or Google, or Exchange), the calendar syncs there like your other calendars, and Vaulty tells you so before turning it on.
-  - Turning it off, or **Erase everything**, deletes the calendar and its events.
+  - Turning it off, signing out or deleting your account deletes the calendar and its events. **Delete all memories** removes its events.
 
 ## Updates and ratings
 
@@ -232,7 +232,8 @@ Vaulty is for adults. You must be 18 or older to use it. We don't knowingly hold
 ## Deleting your data
 
 - Delete an item: open it, then choose **More → Delete**. After an 8-second undo window it is permanently removed, along with its photos.
-- Delete everything on this phone: go to **You → Erase everything**. Your account keeps its encrypted copy.
+- Delete every memory but keep your account: go to **You → Delete all memories**. Every memory, photo, person and group is deleted on this phone, on your other phones and from your account. Your account, recovery key and settings stay.
+- Remove your vault from one phone only: **You → Account → Sign out**. Your account keeps its encrypted copy.
 - Delete your account and its encrypted copy: **You → Account → Delete account** (see [Accounts](#accounts)).
 - Uninstalling the app deletes the vault on that phone. On iOS the system can keep the orphaned key in the Keychain; Vaulty wipes it the next time it is installed, and without the deleted database it unlocks nothing.
 

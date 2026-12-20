@@ -113,7 +113,7 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.backupPutOff(),
   UsageEvent.backupNudges(on: false),
   UsageEvent.backupRestored(restored: 200),
-  UsageEvent.vaultErased(),
+  UsageEvent.vaultDeletedAll(),
   for (final m in SignInMethod.values) UsageEvent.signedIn(m),
   UsageEvent.signedOut(),
   UsageEvent.accountDeleted(),

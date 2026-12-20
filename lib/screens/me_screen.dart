@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
+import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
@@ -259,18 +260,32 @@ class MeScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        ListGroup(
-          children: [
-            ListRow(
-              title: 'Erase everything',
-              subtitle: 'Deletes every memory and photo on this phone',
-              glyph: G.trash,
-              danger: true,
-              onTap: () => _nuke(context, ref),
+        // Hidden until this phone has unlocked the vault: before that, a
+        // delete here couldn't reach the account or the other phones.
+        if (ref.watch(vaultUnlockedProvider).value ?? false) ...[
+          const SizedBox(height: 24),
+          ListGroup(
+            children: [
+              ListRow(
+                title: 'Delete all memories',
+                subtitle: account == null
+                    ? 'Every memory, photo, person and group on this phone'
+                    : 'From this phone, your other phones and your account',
+                glyph: G.trash,
+                danger: true,
+                onTap: () => _deleteAll(context, ref),
+              ),
+            ],
+          ),
+          if (account != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+              child: Text(
+                'To remove your vault from this phone only, sign out in Account.',
+                style: context.type.caption,
+              ),
             ),
-          ],
-        ),
+        ],
         const SizedBox(height: 36),
         const Center(child: Wordmark(size: 22)),
         const SizedBox(height: 6),
@@ -407,23 +422,44 @@ class MeScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _nuke(BuildContext context, WidgetRef ref) async {
+  /// Deletes every memory here, on the other phones and in the account, after
+  /// the confirm sheet (with a backup offered first) and the phone's own
+  /// unlock. The account, keys and settings stay.
+  Future<void> _deleteAll(BuildContext context, WidgetRef ref) async {
     if (blockedWhileReadOnly(context)) return;
-    final ok = await confirmDialog(
+    final signedIn = ref.read(accountProvider).value != null;
+    final choice = await confirmWithBackupOffer(
       context,
-      title: 'Erase everything?',
-      message:
-          'Every memory, photo and reminder will be permanently deleted from this phone. '
-          'Only a .vault backup can bring it back, so make one first if you might want it.',
-      confirm: 'Erase',
-      destructive: true,
+      title: 'Delete all memories?',
+      message: signedIn
+          ? 'Every memory, photo, person and group will be deleted here, on your other phones and from your '
+                'account. Your account, recovery key and settings stay. This can’t be undone. Make a .vault backup '
+                'first if you might want them.'
+          : 'Every memory, photo, person and group will be deleted from this phone. Your settings stay. '
+                'This can’t be undone. Make a .vault backup first if you might want them.',
+      confirm: 'Delete all',
     );
-    if (!ok || !context.mounted) return;
+    if (choice == null || !context.mounted) return;
+    if (choice == BackupFirst.backUp) {
+      await Navigator.of(context).push(screenRoute<void>(AppScreen.backup, (_) => const BackupScreen()));
+      return;
+    }
     final toast = toaster(context);
-    if (!await AuthService.authenticate('Confirm erasing your vault')) return;
-    await ref.read(vaultProvider.notifier).nuke();
-    ref.invalidate(vaultProvider);
-    toast('Vault erased', icon: G.trash);
+    if (!await AuthService.authenticate('Confirm deleting all memories')) return;
+    final bool reached;
+    try {
+      reached = await ref.read(vaultProvider.notifier).deleteAll();
+    } on AccountError catch (e) {
+      toast(e.message, icon: G.warning);
+      return;
+    } on ReadOnlyVault {
+      toast('Your vault is read-only until you sign in. Connect to the internet to sign in.', icon: G.lock);
+      return;
+    }
+    toast(
+      reached ? 'All memories deleted' : 'Deleted here. Your other phones catch up when you’re online.',
+      icon: G.trash,
+    );
   }
 }
 

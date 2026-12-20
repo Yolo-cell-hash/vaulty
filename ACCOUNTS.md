@@ -20,8 +20,8 @@ them off with `AccountService.enabledForTesting`.
 - **Whose vault it is**: the phone's database records the account that owns it (`vault_meta`, schema v9,
   [vault_owner.dart](lib/data/vault_owner.dart)). A vault from before accounts goes to the first account signed in.
   Signing in as another account over a vault that holds items asks to erase it first, and without a yes undoes the
-  sign-in, so one account's items never go up to another. Deleting the account releases the vault, so the items left
-  on the phone go to the next account signed in.
+  sign-in, so one account's items never go up to another. Deleting the account erases the vault from the phone, so
+  nothing is left to go up to the next account signed in.
 - **Signing out** (You → Account) syncs once more, then erases the vault from the phone: items, photos, reminders, the
   sync records and the owner. If anything hasn't reached the account (the ledgers show unsent items, deletes or
   photos, or the last sync failed), it warns first. The app returns to onboarding's sign-in; the phone's settings
@@ -44,8 +44,17 @@ them off with `AccountService.enabledForTesting`.
     protection gives), email already used, weak password, too many tries, no connection, provider not turned on.
 - **Firebase starts only when needed**: at sign-in, or at launch for someone who already has
   ([firebase_app.dart](lib/services/firebase_app.dart)). Onboarding reaches it only at the account step.
-- **Deleting an account** asks the person to confirm with Apple, Google or their password first, as Firebase
-  requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks.
+- **Deleting an account** offers a .vault backup first, then asks the person to confirm with Apple, Google or their
+  password, as Firebase requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks. Once the
+  account is gone, the phone is erased as at sign-out and the app returns to onboarding's sign-in. A delete that fails
+  or is cancelled erases nothing.
+- **Delete all memories** (You, `VaultNotifier.deleteAll`) deletes every memory, photo, person and group, archived ones
+  and those in their undo window included, and keeps the database, the sync ledgers, the owner, the keys and the
+  settings. Sync then sees every id in the ledger as deleted here and sends tombstones, and the photo sweep deletes the
+  server photos no item names, so the other phones and the account empty too and nobody needs approving again.
+  Offline, it deletes here and the rest follows on the next sync. One edge, as for any delete: an item another phone
+  changed after this phone last synced comes back, since that edit is newer than the delete. It's hidden until the
+  phone has unlocked the vault, and refused while read-only. Usage data: `vault_deleted_all`.
 - **Usage data**: `signed_in` (with `method`: `apple`, `google` or `email`), `signed_out`, `account_deleted`, and the
   `email_sign_in` screen.
 - **Vault key** ([KEYS.md](KEYS.md)): the first sign-in on a phone makes the account's vault key and a recovery key,
@@ -147,5 +156,5 @@ steps only you can do.
    is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
 9. **Website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in
    [WEB.md](WEB.md).
-10. **Erase everything** (You) erases the phone only. With a signed-in account, the next sync brings the vault back
-    from the account. It should become "sign out" or "delete account" now that accounts are required.
+10. **Erase everything:** done. It's now **Delete all memories**, which deletes from every phone and the account,
+    and deleting the account erases the phone too.

@@ -85,7 +85,7 @@ Play counts data as **collected** only when it is transmitted off the device. Th
 | Is all of the user data collected by your app encrypted in transit? | **Yes** |
 | Account creation | **My app allows users to create an account**: login via **Username and password** and **OAuth** (Apple and Google) |
 | Delete account URL | The website's `/delete-account/` page, for now https://vaulty-e33af.web.app/delete-account/ (required) |
-| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. Usage data can't be tied to an account; turning the switch off resets its ID. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. **You → Delete all memories** also deletes every item and photo from the account while keeping the account. Usage data can't be tied to an account; turning the switch off resets its ID. |
 
 | Data type | Collected | Shared | Ephemeral | Required | Purpose |
 |---|---|---|---|---|---|

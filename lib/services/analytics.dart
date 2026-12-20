@@ -190,7 +190,7 @@ final class UsageEvent {
 
   UsageEvent.backupRestored({required int restored}) : this._('backup_restored', {'restored': restored});
 
-  UsageEvent.vaultErased() : this._('vault_erased');
+  UsageEvent.vaultDeletedAll() : this._('vault_deleted_all');
 
   UsageEvent.signedIn(SignInMethod method) : this._('signed_in', {'method': method});
 

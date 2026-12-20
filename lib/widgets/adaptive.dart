@@ -279,6 +279,94 @@ Future<T?> showActionSheet<T>(BuildContext context, List<(String label, T value)
   );
 }
 
+/// What was picked on [confirmWithBackupOffer].
+enum BackupFirst { backUp, confirm }
+
+/// Asks before deleting something that can't be undone, with a way to make a
+/// .vault backup first. iOS: an action sheet. Android: a bottom sheet. Null
+/// when cancelled.
+Future<BackupFirst?> confirmWithBackupOffer(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirm,
+}) {
+  const backUpLabel = 'Make a backup first';
+  if (context.isCupertino) {
+    return showCupertinoModalPopup<BackupFirst>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(title),
+        message: Text(message),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, BackupFirst.backUp),
+            child: const Text(backUpLabel),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(ctx, BackupFirst.confirm),
+            child: Text(confirm),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
+  }
+  return showVSheet<BackupFirst>(
+    context,
+    (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, 4, Space.l, Space.l),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(header: true, child: Text(title, style: ctx.type.title)),
+            const SizedBox(height: 10),
+            Text(message, style: ctx.type.bodySoft),
+            const SizedBox(height: 20),
+            VButton(
+              label: backUpLabel,
+              icon: G.download,
+              kind: ButtonStyleKind.outline,
+              height: 48,
+              onPressed: () => Navigator.pop(ctx, BackupFirst.backUp),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: VButton(
+                    label: 'Cancel',
+                    kind: ButtonStyleKind.outline,
+                    height: 48,
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: VButton(
+                    label: confirm,
+                    kind: ButtonStyleKind.danger,
+                    height: 48,
+                    onPressed: () => Navigator.pop(ctx, BackupFirst.confirm),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+    isScrollControlled: true,
+  );
+}
+
 // ------------------------------------------------------------------- menus --
 
 /// An entry in a [MenuButton].
