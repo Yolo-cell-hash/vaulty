@@ -2,51 +2,153 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
+import '../services/photo_sync.dart';
+import '../state/sync_state.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
 
 /// Decrypts an attachment in memory and shows it. Nothing touches disk.
-class EncryptedImage extends StatefulWidget {
+///
+/// A photo with no file here is either on its way from another phone (the
+/// next sync brings it) or only in the account, because the photo cache took
+/// it off this phone. Being shown is what brings the second kind back: it
+/// downloads with a spinner, and offline it waits behind a "cloud off"
+/// placeholder that tries again when tapped.
+class EncryptedImage extends ConsumerStatefulWidget {
   const EncryptedImage({super.key, required this.attachment, this.fit = BoxFit.cover});
 
   final Attachment attachment;
   final BoxFit fit;
 
   @override
-  State<EncryptedImage> createState() => _EncryptedImageState();
+  ConsumerState<EncryptedImage> createState() => _EncryptedImageState();
 }
 
-class _EncryptedImageState extends State<EncryptedImage> {
-  late Future<Uint8List> _bytes = _read();
+enum _Coming {
+  /// On its way from another phone; sync brings it.
+  fromPhone,
+
+  /// Downloading from the account now.
+  fetching,
+
+  /// Couldn't come down: no connection, or the sign-in expired.
+  offline,
+
+  /// The account doesn't have it, or it didn't open.
+  failed,
+}
+
+class _EncryptedImageState extends ConsumerState<EncryptedImage> {
+  /// The photo once it came back from the account, for a parent that still
+  /// holds the copy with no file (the photo viewer).
+  Attachment? _arrived;
+  _Coming _coming = _Coming.fromPhone;
+  late Future<Uint8List> _bytes;
+
+  Attachment get _shown => _arrived ?? widget.attachment;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  void _start() {
+    _bytes = _read();
+    if (_shown.isPending) unawaited(_bringBack());
+  }
 
   Future<Uint8List> _read() =>
-      widget.attachment.isPending ? Completer<Uint8List>().future : AttachmentStore.read(widget.attachment);
+      _shown.isPending ? Completer<Uint8List>().future : AttachmentStore.read(_shown, opened: true);
+
+  Future<void> _bringBack() async {
+    final fetcher = ref.read(photoFetchProvider);
+    final id = widget.attachment.id;
+    if (!await fetcher.isInAccount(id)) return;
+    if (!mounted || widget.attachment.id != id || !_shown.isPending) return;
+    setState(() => _coming = _Coming.fetching);
+    final result = await fetcher.fetch(widget.attachment);
+    if (!mounted || widget.attachment.id != id) return;
+    setState(() {
+      switch (result) {
+        case PhotoFetch.done:
+          _arrived = Attachment(id: id, filePath: AttachmentStore.storedName(id), mimeType: widget.attachment.mimeType);
+          _bytes = _read();
+        case PhotoFetch.offline || PhotoFetch.denied:
+          _coming = _Coming.offline;
+        case PhotoFetch.missing || PhotoFetch.unreadable:
+          _coming = _Coming.failed;
+      }
+    });
+  }
 
   @override
   void didUpdateWidget(EncryptedImage old) {
     super.didUpdateWidget(old);
-    if (old.attachment.filePath != widget.attachment.filePath) {
-      _bytes = _read();
+    if (old.attachment.id != widget.attachment.id || old.attachment.filePath != widget.attachment.filePath) {
+      _arrived = null;
+      _coming = _Coming.fromPhone;
+      _start();
     }
+  }
+
+  Widget _placeholder({required String label, required Widget child, VoidCallback? onTap}) {
+    final box = Semantics(
+      label: label,
+      button: onTap != null,
+      excludeSemantics: true,
+      child: ColoredBox(
+        color: context.vc.sunken,
+        child: Center(child: child),
+      ),
+    );
+    if (onTap == null) return box;
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: box);
+  }
+
+  void _retry() {
+    setState(() => _coming = _Coming.fromPhone);
+    unawaited(_bringBack());
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    if (widget.attachment.isPending) {
-      // Synced from another phone; shows once it has downloaded.
-      return Semantics(
-        label: 'Photo still downloading',
-        child: ColoredBox(
-          color: c.sunken,
-          child: Center(child: VIcon(G.download, size: 22, color: c.inkFaint)),
+    if (_shown.isPending) {
+      return switch (_coming) {
+        // Synced from another phone; shows once it has downloaded.
+        _Coming.fromPhone => _placeholder(
+          label: 'Photo still downloading',
+          child: VIcon(G.download, size: 22, color: c.inkFaint),
         ),
-      );
+        _Coming.fetching => _placeholder(
+          label: 'Photo downloading from your account',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VIcon(G.download, size: 22, color: c.inkFaint),
+              const SizedBox(height: 6),
+              Spinner(size: 14, color: c.inkSoft),
+            ],
+          ),
+        ),
+        _Coming.offline => _placeholder(
+          label: 'Photo is in your account. Connect to the internet to see it.',
+          onTap: _retry,
+          child: VIcon(G.cloudOff, size: 22, color: c.inkFaint),
+        ),
+        _Coming.failed => _placeholder(
+          label: 'This photo couldn’t be loaded. Tap to try again.',
+          onTap: _retry,
+          child: VIcon(G.image, size: 22, color: c.inkFaint),
+        ),
+      };
     }
     return FutureBuilder<Uint8List>(
       future: _bytes,

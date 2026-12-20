@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/conflict_store.dart';
+import '../data/photo_cache.dart';
 import '../data/photo_ledger.dart';
 import '../data/sync_ledger.dart';
 import '../models/memory.dart';
@@ -29,6 +30,29 @@ final storageUsedProvider = StreamProvider<double?>((ref) {
   if (uid == null) return Stream.value(null);
   return ItemSyncNotifier.photoServer.watchUsedBytes(uid).map((bytes) => bytes / PhotoSync.defaultQuota);
 });
+
+/// Brings back photos the photo cache left in the account, when they're
+/// shown. Widgets use this rather than reaching into sync; tests swap it.
+final photoFetchProvider = Provider<PhotoFetcher>(
+  (ref) => PhotoFetcher(
+    isInAccount: AttachmentStore.isInAccount,
+    fetch: (a) => ref.read(itemSyncProvider.notifier).fetchPhoto(a),
+  ),
+);
+
+/// What a photo widget needs to bring back a photo that's only in the
+/// account.
+class PhotoFetcher {
+  const PhotoFetcher({required this.isInAccount, required this.fetch});
+
+  /// Whether a photo with no file here is only in the account (the cache took
+  /// it off, or it didn't fit). False for one still on its way from another
+  /// phone, which the next sync brings.
+  final Future<bool> Function(String photoId) isInAccount;
+
+  /// Downloads it onto this phone.
+  final Future<PhotoFetch> Function(Attachment a) fetch;
+}
 
 /// How full storage is, for people: a percentage, never bytes. It shows 100%
 /// only when it's really full, and never 0% once anything is stored.
@@ -64,6 +88,14 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
   LiveSync? _live;
   bool _foreground = true;
 
+  /// Downloads photos as they're opened, for the signed-in account. One for
+  /// the account, so two opens of a photo share a download.
+  PhotoSync? _fetcher;
+  String? _fetcherUid;
+
+  /// A trim running now; the next asks wait for it rather than overlap.
+  Future<int>? _trimming;
+
   /// The last pass's line on photos; null when every photo is in step.
   String? _photoNote;
 
@@ -94,6 +126,9 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
       localDelay: delay,
     );
     if (!_foreground) next.pause();
+    // Once a launch, after the vault has loaded: the cap may have been passed
+    // while signed out, or by an update that brought the cache.
+    unawaited(trimPhotos());
     return _live = next;
   }
 
@@ -102,7 +137,7 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
   /// names any more (only when every server item could be read).
   Future<SyncResult> _pass(String uid, List<RemoteItem>? remote) async {
     final local = _VaultLocal(ref);
-    final photos = PhotoSync(server: photoServer, ledger: photoLedger, local: _PhotoFiles(ref));
+    final photos = _photosFor(uid);
     final up = await photos.upload(uid, await local.items());
     final result = await ItemSync(
       server: server,
@@ -115,7 +150,81 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
         ? await photos.collect(uid, await local.items(), result.serverPhotos)
         : const PhotoResult();
     _photoNote = photoNote(up, down, gone);
+    await trimPhotos();
     return result;
+  }
+
+  PhotoSync _photosFor(String uid) => PhotoSync(
+    server: photoServer,
+    ledger: photoLedger,
+    local: _PhotoFiles(ref),
+    cache: AttachmentStore.cache,
+    cacheBytes: PhotoCachePolicy.cacheBytes,
+  );
+
+  /// Takes photos off this phone past the cap ([PhotoCachePolicy]): only ones
+  /// safely in the account (uploaded, listed by their item, not too big),
+  /// never people's photos or one opened in the last ten minutes. Returns how
+  /// many left the phone; 0 when signed out.
+  Future<int> trimPhotos() {
+    final running = _trimming;
+    if (running != null) return running;
+    final next = _trim().whenComplete(() => _trimming = null);
+    return _trimming = next;
+  }
+
+  Future<int> _trim() async {
+    if (!AccountService.enabled) return 0;
+    final uid = ref.read(accountProvider).value?.uid;
+    if (uid == null) return 0;
+    try {
+      final vault = ref.read(vaultProvider.notifier);
+      final items = await vault.syncSnapshot();
+      final records = await photoLedger.entries(uid);
+      final gone = await AttachmentStore.trim(
+        maxBytes: PhotoCachePolicy.cacheBytes,
+        onPhone: {
+          for (final m in items)
+            for (final a in m.attachments)
+              if (!a.isPending) a.id: a,
+        },
+        safeIds: PhotoSync.safeInAccount(records),
+        pinnedIds: {
+          for (final m in items)
+            if (m.isProfile) ...m.attachments.map((a) => a.id),
+        },
+        named: {for (final m in items) ...m.attachments.map((a) => a.id)},
+        detach: (a) => vault.photoLeft(a),
+      );
+      return gone.length;
+    } on Object catch (e) {
+      debugPrint('photo cache trim skipped: $e');
+      return 0;
+    }
+  }
+
+  /// Brings back a photo that's only in the account, because it was opened.
+  Future<PhotoFetch> fetchPhoto(Attachment a) async {
+    final uid = ref.read(accountProvider).value?.uid;
+    if (!AccountService.enabled || uid == null) return PhotoFetch.denied;
+    final items = await ref.read(vaultProvider.notifier).syncSnapshot();
+    final item = items.where((m) => m.attachments.any((x) => x.id == a.id)).firstOrNull;
+    if (item == null) return PhotoFetch.missing;
+    if (_fetcherUid != uid) {
+      _fetcher = _photosFor(uid);
+      _fetcherUid = uid;
+    }
+    final result = await _fetcher!.fetchOne(uid, item.id, a);
+    if (result == PhotoFetch.done) unawaited(trimPhotos());
+    return result;
+  }
+
+  /// A photo that's only in the account, for a backup: kept in memory, never
+  /// saved on the phone. Null when it can't be fetched (offline, signed out).
+  Future<Uint8List?> photoForBackup(Attachment a) async {
+    final uid = ref.read(accountProvider).value?.uid;
+    if (!AccountService.enabled || uid == null) return null;
+    return (await _photosFor(uid).fetchBytes(uid, a)).bytes;
   }
 
   /// Syncs after [delay], once, however often it's called meanwhile.
@@ -139,10 +248,12 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     if (live != null) unawaited(live.resume());
   }
 
-  /// The app went to the background: stop listening.
+  /// The app went to the background: stop listening, and write down which
+  /// photos were opened.
   void paused() {
     _foreground = false;
     _live?.pause();
+    unawaited(AttachmentStore.flushOpened());
   }
 
   /// Stops sync for this account, at sign-out.

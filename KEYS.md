@@ -94,6 +94,16 @@ written once (never overwritten), checks the id's shape and the size (more than 
 is uploaded before any item names it, and deleted once no item on the server or the phone names it. Code:
 [photo_sync.dart](lib/services/photo_sync.dart).
 
+**Photos on the phone and in the account.** Every photo is in the account once it's uploaded, but a phone keeps only
+about 150 MB of them ([photo_cache.dart](lib/data/photo_cache.dart), schema v11 `photo_cache`). Past that, the
+least recently opened photos leave the phone, and only ones safely in the account: uploaded, listed by their item, and
+not too big to back up. People's photos and anything opened in the last ten minutes always stay. A photo that left
+keeps its item, title, details and place on the phone; opening it downloads it again, sealed as before, and opens it
+with the photo key from its item. A new phone downloads the newest items' photos first, up to the cap, and leaves the
+rest in the account until they're opened. A `.vault` backup fetches photos that are only in the account into memory,
+never onto the phone. The cache changes nothing on the server and no key: it only decides which sealed photos a phone
+holds a copy of.
+
 **Storage count** at `usage/{uid}`: the bytes of sealed photos the account stores, kept by Cloud Functions
 ([functions](functions/README.md)) from photo names and sizes alone. The app can read it and never write it.
 
@@ -149,7 +159,8 @@ hour.
    authorise it), then the account, the device copy and the Keychain copy.
 8. **Photo sync:** upload new photos (sealed, each with a fresh key written to the phone's encrypted database first,
    so a retry after a crash seals with the same key), then sync items, which name only uploaded photos, then download
-   photos other phones added, then delete photos nothing names. When two phones change one item's photos, both
+   photos other phones added (newest items first, up to the phone's photo cache), then delete photos nothing names,
+   then take the least recently opened photos past the cache's cap off the phone. When two phones change one item's photos, both
    sides' additions and removals are kept, whichever side's text wins.
 
 ## The keychain copy on Android

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vaulty/data/photo_cache.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/item_server.dart';
 import 'package:vaulty/services/item_sync.dart';
@@ -331,6 +332,128 @@ void main() {
     expect(photos.stored['u2'], isNull);
   });
 
+  group('the photo cache', () {
+    late MemoryPhotoCache cache;
+
+    setUp(() {
+      cache = MemoryPhotoCache();
+      b = _Phone(items, photos, vaultKey, cache: cache);
+    });
+
+    test('a photo the cache took off isn’t downloaded again by the next sync, and a new one still is', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.sync(uid);
+      await b.sync(uid);
+      expect(b.photoOf('m1', p1), jpeg(1));
+
+      await b.evict('m1', p1);
+      a.addPhoto('m1', p2, jpeg(2));
+      await a.sync(uid);
+      final there = await b.sync(uid);
+
+      expect(there.down.downloaded, 1);
+      expect(there.down.inAccount, 1);
+      expect(b.photoOf('m1', p1), isNull);
+      expect(b.photoOf('m1', p2), jpeg(2));
+      expect(photos.stored[uid]!.keys, containsAll([p1, p2]), reason: 'still in the account');
+    });
+
+    test('opening it brings it back, once, however many ask at the same time', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.sync(uid);
+      await b.sync(uid);
+      await b.evict('m1', p1);
+      var gets = 0;
+      photos.onGet = () => gets++;
+
+      final pending = b.mine['m1']!.attachments.single;
+      final results = await Future.wait([
+        b.photoSync.fetchOne(uid, 'm1', pending),
+        b.photoSync.fetchOne(uid, 'm1', pending),
+      ]);
+
+      expect(results, [PhotoFetch.done, PhotoFetch.done]);
+      expect(gets, 1);
+      expect(b.photoOf('m1', p1), jpeg(1));
+      expect(cache.rows[p1]!.place, PhotoPlace.local);
+    });
+
+    test('offline, opening it leaves it in the account', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.sync(uid);
+      await b.sync(uid);
+      await b.evict('m1', p1);
+      photos.failNext = [PhotoFailure.offline];
+
+      final result = await b.photoSync.fetchOne(uid, 'm1', b.mine['m1']!.attachments.single);
+      expect(result, PhotoFetch.offline);
+      expect(b.photoOf('m1', p1), isNull);
+      expect(cache.rows[p1]!.place, PhotoPlace.cloud);
+      expect(b.waits, isEmpty, reason: 'an open tries once; tapping tries again');
+    });
+
+    test('at most three photos download at once when opened', () async {
+      final ids = [for (var i = 0; i < 6; i++) '0000000$i-1111-4111-8111-111111111111'];
+      a.put(memory('m1'), {for (final (i, id) in ids.indexed) id: jpeg(i)});
+      await a.sync(uid);
+      await b.sync(uid);
+      for (final id in ids) {
+        await b.evict('m1', id);
+      }
+      var running = 0, most = 0;
+      photos.slowGet = () async {
+        running++;
+        most = running > most ? running : most;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        running--;
+      };
+      final pending = b.mine['m1']!.attachments;
+      final results = await Future.wait([for (final x in pending) b.photoSync.fetchOne(uid, 'm1', x)]);
+      expect(results, everyElement(PhotoFetch.done));
+      expect(most, 3);
+    });
+
+    test('a photo the server lost, or one that doesn’t open, is told apart from offline', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.sync(uid);
+      await b.sync(uid);
+      await b.evict('m1', p1);
+      final pending = b.mine['m1']!.attachments.single;
+
+      photos.stored[uid]![p1] = Uint8List.fromList([...photos.stored[uid]![p1]!]..[40] ^= 1);
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.unreadable);
+      photos.stored[uid]!.remove(p1);
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.missing);
+    });
+
+    test('a new phone downloads the newest items’ photos up to the cap, people’s photos first', () async {
+      final ids = [for (var i = 0; i < 10; i++) '0000000$i-1111-4111-8111-111111111111'];
+      for (final (i, id) in ids.indexed) {
+        a.put(memory('m$i', updated: DateTime.utc(2026, 1, 1 + i)), {id: jpeg(i, 1000)});
+      }
+      const profilePhoto = '44444444-4444-4444-8444-444444444444';
+      a.put(
+        Memory(id: 'prof', title: 'Mom', isProfile: true, createdAt: DateTime.utc(2025), updatedAt: DateTime.utc(2025)),
+        {profilePhoto: jpeg(99, 1000)},
+      );
+      await a.sync(uid);
+      final sealed = 1000 + VaultCrypto.overhead;
+      final fresh = _Phone(items, photos, vaultKey, cache: cache, cacheBytes: sealed * 4);
+
+      final first = await fresh.sync(uid);
+
+      expect(fresh.photoOf('prof', profilePhoto), isNotNull, reason: 'people’s photos come first');
+      final here = [for (var i = 0; i < 10; i++) fresh.photoOf('m$i', ids[i]) != null];
+      expect(here, [false, false, false, false, false, false, false, true, true, true]);
+      expect(first.down.downloaded, 4);
+      expect(first.down.inAccount, 7);
+      expect(cache.rows.values.where((r) => r.place == PhotoPlace.cloud).length, 7);
+
+      final again = await fresh.sync(uid);
+      expect(again.down.downloaded, 0, reason: 'the rest wait in the account until opened');
+    });
+  });
+
   group('merging one item’s photo list', () {
     PhotoRecord record(String id, {bool uploaded = true, bool listed = true, bool localOnly = false}) => PhotoRecord(
       id: id,
@@ -377,12 +500,24 @@ void main() {
 /// One phone: items, photo files, both ledgers, and the same steps the app
 /// runs in ItemSyncNotifier.
 class _Phone implements SyncLocal, PhotoLocal {
-  _Phone(this.itemServer, this.photos, this.vaultKey, {this.quota = PhotoSync.defaultQuota});
+  _Phone(
+    this.itemServer,
+    this.photos,
+    this.vaultKey, {
+    this.quota = PhotoSync.defaultQuota,
+    this.cache,
+    this.cacheBytes,
+  });
 
   final ItemServer itemServer;
   final PhotoServer photos;
   final Uint8List vaultKey;
   final int quota;
+
+  /// The photo cache, and its cap; no cap without one.
+  final MemoryPhotoCache? cache;
+  final int? cacheBytes;
+
   final mine = <String, Memory>{};
   final files = <String, Uint8List>{};
   final itemLedger = _ItemLedger();
@@ -426,14 +561,32 @@ class _Phone implements SyncLocal, PhotoLocal {
     return x.isPending ? null : files[id];
   }
 
-  Future<({PhotoResult up, SyncResult items, PhotoResult down, PhotoResult gone})> sync(String uid) async {
-    final sync = PhotoSync(
-      server: photos,
-      ledger: photoLedger,
-      local: this,
-      quotaBytes: quota,
-      wait: (d) async => waits.add(d),
+  /// One PhotoSync for the phone, like the app's for opened photos.
+  late final PhotoSync photoSync = PhotoSync(
+    server: photos,
+    ledger: photoLedger,
+    local: this,
+    quotaBytes: quota,
+    cache: cache,
+    cacheBytes: cacheBytes ?? PhotoCachePolicy.defaultCacheBytes,
+    wait: (d) async => waits.add(d),
+  );
+
+  /// What the cache's trim does to one photo: it leaves the phone, and its
+  /// item points at no file.
+  Future<void> evict(String itemId, String id) async {
+    await cache!.markCloud(id);
+    files.remove(id);
+    final m = mine[itemId]!;
+    mine[itemId] = m.copyWith(
+      attachments: [
+        for (final x in m.attachments) x.id == id ? Attachment(id: x.id, filePath: '', mimeType: x.mimeType) : x,
+      ],
     );
+  }
+
+  Future<({PhotoResult up, SyncResult items, PhotoResult down, PhotoResult gone})> sync(String uid) async {
+    final sync = photoSync;
     final up = await sync.upload(uid, mine.values.toList());
     final result = await ItemSync(
       server: itemServer,
@@ -483,6 +636,7 @@ class _Phone implements SyncLocal, PhotoLocal {
 
   @override
   Future<void> store(String itemId, Attachment attachment, Uint8List bytes) async {
+    await cache?.put(attachment.id, bytes.length + VaultCrypto.overhead);
     files[attachment.id] = bytes;
     final m = mine[itemId]!;
     mine[itemId] = m.copyWith(
@@ -572,8 +726,16 @@ class _PhotoServer implements PhotoServer {
     stored.putIfAbsent(uid, () => {})[photoId] = sealed;
   }
 
+  /// Called on each get, for counting.
+  void Function()? onGet;
+
+  /// Runs inside each get, to hold it open for a moment.
+  Future<void> Function()? slowGet;
+
   @override
   Future<Uint8List?> get(String uid, String photoId, {required int maxBytes}) async {
+    onGet?.call();
+    await slowGet?.call();
     _maybeFail();
     return stored[uid]?[photoId];
   }

@@ -34,7 +34,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 | What | Where it lives | Protection |
 |---|---|---|
 | Memories: titles, notes, details, dates, people and tags | An SQLCipher database in the app's private storage | AES-256. The key is generated on the device and held in the Android Keystore or iOS Keychain. |
-| Photos you attach or scan | Files in the app's private storage | AES-256-GCM, with a key held in the Keystore or Keychain |
+| Photos you attach or scan | Files in the app's private storage. Once there are more than about 150 MB of them, photos you haven't opened for a while may leave the phone if they're already in your account, and come back from your account when you open them. | AES-256-GCM, with a key held in the Keystore or Keychain |
 | Preferences: your first name (optional), onboarding goals, reminder time, theme, app-lock setting | Android Keystore-backed storage or the iOS Keychain | Encrypted by the operating system |
 | Scheduled reminders | Your phone's notification scheduler | Local only |
 | Your account: account ID, email address, name if shared, sign-in provider | Firebase Authentication (Google) | Encrypted in transit and at rest by Google |

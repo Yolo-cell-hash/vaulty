@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -22,8 +24,9 @@ class VaultDatabase {
   /// History: v1 core tables · v2 people & tags · v3 repeating dates ·
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
   /// v6 conflict copies · v7 photo sync ledger · v8 photos by file name ·
-  /// v9 the account the vault belongs to · v10 people's profiles.
-  static const schemaVersion = 10;
+  /// v9 the account the vault belongs to · v10 people's profiles ·
+  /// v11 the photo cache.
+  static const schemaVersion = 11;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -83,6 +86,7 @@ class VaultDatabase {
     if (from < 8) await _migrateToV8(db);
     if (from < 9) await _migrateToV9(db);
     if (from < 10) await _migrateToV10(db);
+    if (from < 11) await _migrateToV11(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -230,6 +234,41 @@ class VaultDatabase {
   /// keeps out of every list (Memory.isProfile).
   static Future<void> _migrateToV10(Database db) =>
       _addColumn(db, 'memories', 'is_profile', 'INTEGER NOT NULL DEFAULT 0');
+
+  /// v11: the photo cache (photo_cache.dart): each photo's encrypted size on
+  /// this phone, when it was last opened, and whether it's here or only in
+  /// the account. Keyed by photo id, apart from `memory_attachments`, which
+  /// saving an item rewrites. Every photo already here gets a row, as opened
+  /// now, so nothing leaves the phone in its first ten minutes after the
+  /// update.
+  static Future<void> _migrateToV11(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS photo_cache (
+        photo_id TEXT PRIMARY KEY NOT NULL,
+        bytes INTEGER NOT NULL,
+        last_opened TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('local', 'cloud')) DEFAULT 'local'
+      )''');
+    final now = DateTime.now().toUtc().toIso8601String();
+    final rows = await db.query('memory_attachments', columns: ['id', 'file_path'], where: "file_path != ''");
+    final batch = db.batch();
+    for (final r in rows) {
+      final File file;
+      try {
+        file = await AttachmentStore.fileOf(r['file_path'] as String);
+        if (!await file.exists()) continue;
+        batch.insert('photo_cache', {
+          'photo_id': r['id'],
+          'bytes': await file.length(),
+          'last_opened': now,
+          'state': 'local',
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      } on Object catch (e) {
+        debugPrint('photo cache backfill skipped ${r['id']}: $e');
+      }
+    }
+    await batch.commit(noResult: true);
+  }
 
   /// How long a delete can be undone. Rows past it are purged on open.
   static const undoWindow = Duration(seconds: 8);

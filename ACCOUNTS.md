@@ -68,8 +68,15 @@ them off with `AccountService.enabledForTesting`.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
   a change (after the undo window), on sign-in and from You → Account → Sync now, only in the foreground. A local
-  ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. Photos stay on the
-  phone. Deleting the account deletes the backup too.
+  ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. Deleting the account
+  deletes the backup too.
+- **Photo cache** ([photo_cache.dart](lib/data/photo_cache.dart), schema v11): a phone keeps about 150 MB of photos.
+  Past that, photos not opened for a while leave the phone, but only ones already safe in the account (uploaded,
+  listed by their item, not too big to back up); people's photos and anything opened in the last ten minutes stay.
+  Opening one downloads it again (a spinner on the usual download placeholder); offline it shows a "cloud off"
+  placeholder that tries again when tapped. A new phone downloads the newest items' photos first, up to the cap. The
+  storage percentage on the Account screen is the server's count, so the cache doesn't change it. In a debug build,
+  `--dart-define=PHOTO_CACHE_MB=2` sets the cap to 2 MB for trying it on an emulator.
 - **Live sync** ([live_sync.dart](lib/services/live_sync.dart)): while the app is open, each phone listens for changes
   to its account's items and syncs a couple of seconds after another phone saves, so edits arrive without anyone
   backing up. Offline, it waits and retries (from 15 seconds up to 10 minutes) and catches up as soon as the server
@@ -150,8 +157,9 @@ steps only you can do.
    in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
    the Firebase console with the bucket in `asia-south1` (Blaze plan, with a budget alert), then deploy:
    `firebase deploy --only functions,firestore:rules,storage --project vaulty-e33af`. The first deploy asks to let
-   Cloud Storage read Firestore, for the quota check: say yes. Still to do: shrinking photos before sealing, which the
-   plan names as the biggest cost lever.
+   Cloud Storage read Firestore, for the quota check: say yes. The photo cache (about 150 MB a phone, the rest left in
+   the account until opened) is built. Still to do: shrinking photos before sealing, which the plan names as the
+   biggest cost lever.
 8. **Unconfirmed emails:** done. The rules let an email account into its vault, items and photos only once its email
    is confirmed, and the app refreshes its sign-in token as soon as the email is confirmed.
 9. **Website:** register the Firebase web app, turn on Anonymous sign-in, and the rest of the list in

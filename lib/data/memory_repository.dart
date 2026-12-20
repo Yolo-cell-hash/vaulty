@@ -522,6 +522,20 @@ class MemoryRepository {
     return n > 0;
   }
 
+  /// Points a photo at no file, when the photo cache took it off this phone.
+  /// Only while it still points at [filePath]; false when the item lost the
+  /// photo or it changed meanwhile.
+  Future<bool> detachAttachment(String attachmentId, String filePath) async {
+    final db = await _db;
+    final n = await db.update(
+      'memory_attachments',
+      {'file_path': ''},
+      where: 'id = ? AND file_path = ?',
+      whereArgs: [attachmentId, filePath],
+    );
+    return n > 0;
+  }
+
   Memory _fromRow(Map<String, Object?> r, List<MetaEntry> meta, List<Attachment> atts, List<Tag> tags) => Memory(
     id: r['id'] as String,
     title: r['title'] as String,

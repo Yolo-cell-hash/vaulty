@@ -31,6 +31,7 @@ enum G {
   eyeOff,
   upload,
   download,
+  cloudOff,
   close,
   check,
   chevronRight,
@@ -377,6 +378,19 @@ class _GlyphPainter extends CustomPainter {
             ..lineTo(16.2, 10.6),
         );
         _tray();
+      case G.cloudOff:
+        _path(
+          Path()
+            ..moveTo(7.2, 18)
+            ..cubicTo(4.8, 18, 3, 16.3, 3, 14.2)
+            ..cubicTo(3, 12.2, 4.6, 10.6, 6.6, 10.5)
+            ..cubicTo(7.3, 7.6, 9.6, 5.8, 12.2, 5.8)
+            ..cubicTo(15.3, 5.8, 17.6, 8.1, 17.9, 11)
+            ..cubicTo(19.8, 11.3, 21, 12.8, 21, 14.6)
+            ..cubicTo(21, 16.5, 19.5, 18, 17.6, 18)
+            ..close(),
+        );
+        _line(4, 4, 20, 20);
       case G.close:
         _line(6.5, 6.5, 17.5, 17.5);
         _line(17.5, 6.5, 6.5, 17.5);

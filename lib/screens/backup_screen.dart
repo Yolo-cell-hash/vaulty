@@ -10,6 +10,7 @@ import '../services/backup_service.dart';
 import '../services/notification_service.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
+import '../state/sync_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -49,11 +50,22 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final toast = toaster(context);
     try {
       final memories = await ref.read(vaultProvider.notifier).snapshot();
-      final bytes = await _working(
+      final sync = ref.read(itemSyncProvider.notifier);
+      final export = await _working(
         // People's profiles and groups go too, but they aren't memories.
         'Encrypting ${countOf(memories.where((m) => !m.isProfile).length, 'memory', 'memories')}',
-        () => VaultBackup.export(memories: memories, passphrase: passphrase, includePhotos: _includePhotos),
+        () => VaultBackup.exportWithPhotos(
+          memories: memories,
+          passphrase: passphrase,
+          includePhotos: _includePhotos,
+          // Photos only in your account come down into memory for the backup.
+          fromAccount: sync.photoForBackup,
+          onPhoto: (done, total) {
+            if (mounted) setState(() => _busy = 'Getting photos from your account ($done of $total)');
+          },
+        ),
       );
+      final bytes = export.bytes;
       final saved = await AuthService.guardExternal(
         () => FilePicker.saveFile(
           fileName: VaultBackup.suggestedFileName(DateTime.now()),
@@ -64,7 +76,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (saved == null) return;
       Haptics.success();
       await ref.read(settingsProvider.notifier).change((s) => s.copyWith(lastBackup: DateTime.now()));
-      toast('Backup saved. Keep the passphrase somewhere safe.', icon: G.shield);
+      if (export.leftOut > 0) {
+        toast(VaultBackup.leftOutNote(export.leftOut), icon: G.warning);
+      } else {
+        toast('Backup saved. Keep the passphrase somewhere safe.', icon: G.shield);
+      }
       if (mounted) ReviewService.maybeAsk(ref);
     } on Object catch (e) {
       toast('Backup failed: $e', icon: G.warning);
