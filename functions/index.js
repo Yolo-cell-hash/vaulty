@@ -133,16 +133,37 @@ function lastSeen(user) {
   return Math.max(...times.filter((t) => !Number.isNaN(t)), 0);
 }
 
-/** Deletes every document [query] finds, a page at a time. */
+// gRPC codes for a document changed or gone since the query read it.
+const FAILED_PRECONDITION = 9;
+const NOT_FOUND = 5;
+
+/**
+ * Deletes every document [query] finds, a page at a time. Each delete only
+ * goes ahead if the document is as the query read it, so one rewritten
+ * meanwhile (a browser making a fresh link with the same id) is kept. Any
+ * other failed delete throws, rather than reading the same page forever.
+ */
 async function deleteAll(query) {
   let count = 0;
   for (;;) {
     const page = await query.limit(500).get();
     if (page.empty) return count;
     const writer = db().bulkWriter();
-    for (const d of page.docs) writer.delete(d.ref);
+    // BulkWriter.close() resolves even when deletes fail, so keep each outcome.
+    const outcomes = page.docs.map((d) =>
+      writer.delete(d.ref, { lastUpdateTime: d.updateTime }).then(
+        () => 'deleted',
+        (e) => (e.code === FAILED_PRECONDITION || e.code === NOT_FOUND ? 'changed' : e),
+      ),
+    );
     await writer.close();
-    count += page.size;
+    const results = await Promise.all(outcomes);
+    const failed = results.filter((r) => r instanceof Error);
+    if (failed.length) throw new Error(`${failed.length} of ${page.size} deletes failed`, { cause: failed[0] });
+    const deleted = results.filter((r) => r === 'deleted').length;
+    count += deleted;
+    // Everything on the page changed under us: stop rather than read it again.
+    if (deleted === 0) return count;
   }
 }
 
