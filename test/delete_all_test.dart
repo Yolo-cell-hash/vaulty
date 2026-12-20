@@ -10,7 +10,6 @@ import 'package:vaulty/data/sync_ledger.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/data/vault_owner.dart';
 import 'package:vaulty/models/memory.dart';
-import 'package:vaulty/models/people_groups.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/item_sync.dart';
