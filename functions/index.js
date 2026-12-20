@@ -245,9 +245,19 @@ export async function sweep(now = new Date()) {
   for (const uid of counted.filter((u) => !orphans.includes(u))) {
     const old = await db().collection(`usage/${uid}/photos`).where('deletedAt', '<', cutoff).get();
     const writer = db().bulkWriter();
-    for (const d of old.docs) writer.delete(d.ref);
+    // close() resolves even when deletes fail; count only what went, and log
+    // the rest (the next sweep tries again).
+    const outcomes = old.docs.map((d) =>
+      writer.delete(d.ref).then(
+        () => true,
+        (e) => {
+          console.warn('tombstone not deleted', uid, d.id, e.code);
+          return false;
+        },
+      ),
+    );
     await writer.close();
-    tombstones += old.size;
+    tombstones += (await Promise.all(outcomes)).filter(Boolean).length;
   }
   // Each logs and carries on if it fails: the session query, for one, fails
   // until its index has finished building after a deploy.
