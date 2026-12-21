@@ -9,7 +9,7 @@ import 'package:vaulty/services/vault_keys.dart';
 
 import 'support/sync_fakes.dart';
 
-/// Encrypted backup and restore of items between phones, against a server in
+/// Encrypted sync of items between phones, against a server in
 /// memory that keeps versions the way firestore.rules does.
 void main() {
   late FakeItemServer server;
@@ -223,7 +223,7 @@ void main() {
   });
 
   test('copies that were never in step and differ are both kept', () async {
-    // Both phones restored the same backup file, and B changed one item.
+    // Both phones held the same item before either synced, and B changed it.
     a.put(memory('m1'));
     b.put(memory('m1', title: 'Changed before signing in', updated: DateTime.utc(2026, 1, 2)));
     await a.sync(uid);

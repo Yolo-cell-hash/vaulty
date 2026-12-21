@@ -219,14 +219,6 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     return result;
   }
 
-  /// A photo that's only in the account, for a backup: kept in memory, never
-  /// saved on the phone. Null when it can't be fetched (offline, signed out).
-  Future<Uint8List?> photoForBackup(Attachment a) async {
-    final uid = ref.read(accountProvider).value?.uid;
-    if (!AccountService.enabled || uid == null) return null;
-    return (await _photosFor(uid).fetchBytes(uid, a)).bytes;
-  }
-
   /// Syncs after [delay], once, however often it's called meanwhile.
   void soon() => _forAccount()?.changedHere();
 

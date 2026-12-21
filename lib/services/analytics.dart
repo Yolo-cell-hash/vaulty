@@ -29,7 +29,6 @@ enum AppScreen {
   person,
   peopleAndTags,
   archived,
-  backup,
   calendarImport,
   update,
   account,
@@ -62,7 +61,7 @@ enum CaptureSource { typed, camera, photos, template, example, personPage }
 enum ScanResult { nothing, text, date, failed }
 
 /// Which kind of notification was tapped.
-enum NudgeKind { item, backup }
+enum NudgeKind { item }
 
 /// What someone said they wanted from Vaulty. Matches [Goals.all], in order.
 enum UsageGoal { expiries, sizes, documents, subscriptions, people, lookups, privacy }
@@ -79,7 +78,6 @@ enum UsageProperty {
   calendarOnRadar,
   appLock,
   theme,
-  backedUp,
   mainGoal,
 }
 
@@ -181,14 +179,6 @@ final class UsageEvent {
   UsageEvent.appLock({required bool on}) : this._('app_lock_changed', {'turned_on': on});
 
   UsageEvent.themeChanged(ThemeMode theme) : this._('theme_changed', {'theme': theme});
-
-  UsageEvent.backupMade() : this._('backup_made');
-
-  UsageEvent.backupPutOff() : this._('backup_put_off');
-
-  UsageEvent.backupNudges({required bool on}) : this._('backup_reminder_changed', {'turned_on': on});
-
-  UsageEvent.backupRestored({required int restored}) : this._('backup_restored', {'restored': restored});
 
   UsageEvent.vaultDeletedAll() : this._('vault_deleted_all');
 

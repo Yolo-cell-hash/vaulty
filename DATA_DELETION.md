@@ -19,7 +19,7 @@ That deletes, straight away:
 
 If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. A job that runs every day clears anything a cut-off deletion left behind.
 
-It also erases your vault from that phone, so nothing is left there for another account to pick up. Before you confirm, the app offers to make a .vault backup in case you want your memories later. Your other phones keep their copies until you uninstall Vaulty or sign out on them.
+It also erases your vault from that phone, so nothing is left there for another account to pick up. Your other phones keep their copies until you uninstall Vaulty or sign out on them.
 
 ## Ask us to delete it
 
@@ -41,7 +41,6 @@ If you signed in with Apple's **Hide My Email**, write from your own address and
 
 ## What we can't delete for you
 
-- **Backups you made** with **You → Backup**: they're files in places you chose, such as Files, iCloud Drive or Google Drive. Delete them there.
 - **The copy of your vault key** in your iCloud Keychain (iPhone) or Google's Block Store (Android): it's in your own Apple or Google account. Once your account is deleted, it opens nothing.
 - **Your sign-in with Google**: to remove Vaulty's access, open your Google Account's security settings and remove Vaulty under third-party connections.
 - **The Vaulty calendar**, if you turned it on: deleting your account or signing out removes it from that phone. On a phone where you can't do that any more, delete the calendar in the phone's calendar app.

@@ -37,7 +37,7 @@ abstract final class ReviewService {
     return lastAsked == null || !now.isBefore(lastAsked.add(gap));
   }
 
-  /// Call right after something went well: a save, a renewal, a backup.
+  /// Call right after something went well: a save or a renewal.
   /// Almost always does nothing.
   static void maybeAsk(WidgetRef ref) {
     if (!(Platform.isAndroid || Platform.isIOS)) return;

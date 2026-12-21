@@ -32,12 +32,6 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **Zero-trust storage**: SQLCipher AES-256 database, AES-GCM encrypted photos, and keys in iOS Keychain /
   Android Keystore. The app locks with Face ID / fingerprint / device PIN, and sensitive items stay blurred
   until you verify.
-- **Encrypted `.vault` backups**: export everything, photos included, to Files / iCloud Drive / Google Drive,
-  sealed with a passphrase. Restoring merges into the vault, and the most recently edited copy wins.
-- **Backup reminders**: while the vault has changes that aren't in a backup, a card on the home screen and a
-  notification at the usual reminder time say so. A never-backed-up vault gets its first nudge three days after
-  its first memory. The interval (off, weekly to every 3 months; monthly by default) is under You → Backup. Nudges
-  are on their own notification channel, and tapping one opens Backup.
 - **Calendar**: *Import from calendar* lists the next year of events from the phone's calendars, ticks the likely
   ones (birthdays, renewals, documents, yearly dates) and copies the picked titles and days in. *Show dates in my
   calendar* keeps a calendar called Vaulty with one all-day event per dated item, titles and dates only, updated as
@@ -47,7 +41,7 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   own calendar screen.
 - **Updates**: Android uses Google Play's in-app updates, through the Play Store. iOS asks the App Store lookup and offers the listing. Both run about once a day after unlock, and on demand
   under You → Check for updates.
-- **Ratings**: the system's own prompt after a save, a renewal or a backup, once the app is 4 days old with 5
+- **Ratings**: the system's own prompt after a save or a renewal, once the app is 4 days old with 5
   memories, at most every 4 months. *Rate Vaulty* under You goes straight to the store's review page. Fill in
   `appStoreId` in `lib/services/review_service.dart` once the app has an App Store record.
 - **Usage data**: which screens and features get used, sent to Google Analytics and never with anything from the vault.
@@ -97,10 +91,10 @@ lib/
   data/          SQLCipher database, schema, FTS5 index, repository
   models/        Memory, categories, urgency helpers
   services/      parser, OCR, notifications, app lock, secure keys, encrypted attachments, settings,
-                 backups, calendar, usage data, updates and ratings, accounts (account_service,
+                 calendar, usage data, updates and ratings, accounts (account_service,
                  vault_keys, vault_setup, vault_server, firebase_app)
   state/         Riverpod providers
-  screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock, backup,
+  screens/       onboarding, home, radar, search, tags, me, capture, editor, detail, lock,
                  calendar import, account, recovery key, device approval, open on a computer
   web/           the vault on the website, at /open/ (its own entry point, main_web.dart; see WEB.md)
   widgets/       mascot (drawn in code), cards, shared UI kit, sheets (sign-in, usage data, reminders,
@@ -181,7 +175,6 @@ flutter test
 ```
 
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
-`test/backup_test.dart` covers the `.vault` format: round-trip, wrong passphrase and tamper detection.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap.
@@ -190,8 +183,6 @@ database upgrades without data loss, migrations are safe to re-run, soft delete/
 ledger keeps accounts apart, and conflict marks follow their item.
 `test/adaptive_test.dart` checks that each platform gets its own dialogs, pickers, toasts, menus and sheets, that
 a flow sheet closes whole and holds unsaved changes, and that swipe actions fire.
-`test/backup_reminder_test.dart` and `test/backup_card_test.dart` cover when a backup is due, when the nudge fires,
-and the home screen card.
 `test/calendar_test.dart` covers what goes into the Vaulty calendar (never details), how imported events become
 memories, and which events the Radar shows. The calendar reads and writes are native (`CalendarBridge.kt`,
 `CalendarBridge.swift`), so check them on a device.
@@ -205,7 +196,7 @@ account refused) and the per-account key store.
 `test/vault_setup_test.dart` covers the sign-in flows from [KEYS.md](KEYS.md) against a fake server: first sign-in,
 an unconfirmed recovery key, a second phone, two phones racing to make the vault, offline sign-in, deletion, and device
 approval, including a swapped-in key showing a different code. It also covers the recovery key and approval screens.
-`test/item_sync_test.dart` covers encrypted backup and restore between two phones against a fake server that keeps
+`test/item_sync_test.dart` covers encrypted sync between two phones against a fake server that keeps
 versions as [firestore.rules](firestore.rules) does: first upload, restore on a new phone, edits, deletes and
 tombstones, an edit beating a delete, two phones editing one item (a conflict copy, never a lost edit), keeping one
 or both versions, an edit made during a sync, a write race, boxes moved or replayed by the server, another vault key,
@@ -258,18 +249,6 @@ messages, and the password prompt for deleting an account.
   switch rows read as one control.
 - Text scales with the system setting up to 2x. Dense pieces (the nav capsule, tabs, date blocks,
   countdown badges) clamp lower. Text colours meet WCAG AA (4.5:1) in both themes.
-
-## `.vault` backup format
-
-```
-"VLTY" | version (1B) | PBKDF2 iterations (u32 BE) | salt (16B) | nonce (12B) | ciphertext | GCM tag (16B)
-```
-
-- Key: PBKDF2-HMAC-SHA256 over the passphrase, 600k iterations, with a random salt per file.
-- Payload: gzip(JSON) encrypted with AES-256-GCM. The header is authenticated as associated data, so a
-  changed iteration count or salt is detected.
-- Photos are decrypted into memory, embedded, and re-encrypted with the device key on restore. Plaintext
-  never touches disk. Very large photo libraries are held in memory while exporting.
 
 ## Notes and limitations
 

@@ -49,7 +49,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          settingsProvider.overrideWith(() => _Settings(AppSettings(onboarded: true, lastBackup: now))),
+          settingsProvider.overrideWith(() => _Settings(const AppSettings(onboarded: true))),
           vaultProvider.overrideWith(() => _Vault(items)),
           tagsProvider.overrideWith((ref) async => const []),
           archivedProvider.overrideWith((ref) async => const []),

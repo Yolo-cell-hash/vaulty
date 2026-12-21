@@ -13,11 +13,8 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.streak = 0,
     this.lastOpenDay = '',
-    this.lastBackup,
     this.reminderMinutes = 9 * 60,
     this.reminderOffsets = ReminderDefaults.standardOffsets,
-    this.backupEveryDays = 30,
-    this.backupSnoozedUntil,
     this.calendarSync = false,
     this.calendarId = '',
     this.showCalendarEvents = false,
@@ -40,20 +37,12 @@ class AppSettings {
   final ThemeMode themeMode;
   final int streak;
   final String lastOpenDay;
-  final DateTime? lastBackup;
 
   /// Default reminder time of day (minutes after midnight).
   final int reminderMinutes;
 
   /// Default lead times (days before) for one-off dates.
   final List<int> reminderOffsets;
-
-  /// How often to nudge about a backup while there are unsaved changes, in
-  /// days. 0 turns the nudges off.
-  final int backupEveryDays;
-
-  /// "Later" on the home screen's backup card hides it until then.
-  final DateTime? backupSnoozedUntil;
 
   /// Whether dated items are mirrored into Vaulty's own calendar.
   final bool calendarSync;
@@ -99,7 +88,7 @@ class AppSettings {
 
   /// What another account starts with on this phone: the phone's own
   /// settings (theme, app lock, update and review records) stay, and the
-  /// previous person's name, goals, reminders and backup habits go.
+  /// previous person's name, goals and reminders go.
   AppSettings forAnotherAccount(String uid) => AppSettings(
     onboarded: onboarded,
     lockEnabled: lockEnabled,
@@ -128,11 +117,8 @@ class AppSettings {
     ThemeMode? themeMode,
     int? streak,
     String? lastOpenDay,
-    DateTime? lastBackup,
     int? reminderMinutes,
     List<int>? reminderOffsets,
-    int? backupEveryDays,
-    DateTime? backupSnoozedUntil,
     bool? calendarSync,
     String? calendarId,
     bool? showCalendarEvents,
@@ -154,11 +140,8 @@ class AppSettings {
     themeMode: themeMode ?? this.themeMode,
     streak: streak ?? this.streak,
     lastOpenDay: lastOpenDay ?? this.lastOpenDay,
-    lastBackup: lastBackup ?? this.lastBackup,
     reminderMinutes: reminderMinutes ?? this.reminderMinutes,
     reminderOffsets: reminderOffsets ?? this.reminderOffsets,
-    backupEveryDays: backupEveryDays ?? this.backupEveryDays,
-    backupSnoozedUntil: backupSnoozedUntil ?? this.backupSnoozedUntil,
     calendarSync: calendarSync ?? this.calendarSync,
     calendarId: calendarId ?? this.calendarId,
     showCalendarEvents: showCalendarEvents ?? this.showCalendarEvents,
@@ -184,11 +167,8 @@ class AppSettings {
       themeMode: ThemeMode.values.firstWhere((m) => m.name == all['pref_theme'], orElse: () => ThemeMode.system),
       streak: int.tryParse(all['pref_streak'] ?? '') ?? 0,
       lastOpenDay: all['pref_last_open'] ?? '',
-      lastBackup: DateTime.tryParse(all['pref_last_backup'] ?? ''),
       reminderMinutes: int.tryParse(all['pref_reminder_minutes'] ?? '') ?? 9 * 60,
       reminderOffsets: _offsets(all['pref_reminder_offsets']) ?? ReminderDefaults.standardOffsets,
-      backupEveryDays: int.tryParse(all['pref_backup_every'] ?? '') ?? 30,
-      backupSnoozedUntil: DateTime.tryParse(all['pref_backup_snooze'] ?? ''),
       calendarSync: all['pref_calendar_sync'] == '1',
       calendarId: all['pref_calendar_id'] ?? '',
       showCalendarEvents: all['pref_calendar_events'] == '1',
@@ -217,11 +197,12 @@ class AppSettings {
     await SecureKeys.write('pref_theme', themeMode.name);
     await SecureKeys.write('pref_streak', '$streak');
     await SecureKeys.write('pref_last_open', lastOpenDay);
-    await SecureKeys.write('pref_last_backup', lastBackup?.toIso8601String() ?? '');
     await SecureKeys.write('pref_reminder_minutes', '$reminderMinutes');
     await SecureKeys.write('pref_reminder_offsets', reminderOffsets.join(','));
-    await SecureKeys.write('pref_backup_every', '$backupEveryDays');
-    await SecureKeys.write('pref_backup_snooze', backupSnoozedUntil?.toIso8601String() ?? '');
+    // Left by the backup reminder, which is gone. A null write deletes.
+    for (final old in const ['pref_last_backup', 'pref_backup_every', 'pref_backup_snooze']) {
+      await SecureKeys.write(old, null);
+    }
     await SecureKeys.write('pref_calendar_sync', calendarSync ? '1' : '0');
     await SecureKeys.write('pref_calendar_id', calendarId);
     await SecureKeys.write('pref_calendar_events', showCalendarEvents ? '1' : '0');

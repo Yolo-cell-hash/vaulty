@@ -15,7 +15,6 @@ import '../widgets/nav_bar.dart';
 import '../widgets/password_prompt.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
-import 'backup_screen.dart';
 import 'memory_detail_screen.dart';
 import 'recovery_key_screen.dart';
 import 'web_sessions_screen.dart';
@@ -122,7 +121,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   /// Every item is sealed on this phone before it goes; photos stay here.
-  static String _backupLine(SyncStatus sync) {
+  static String _syncLine(SyncStatus sync) {
     if (sync.running) return 'Syncing…';
     if (sync.error != null) return sync.error!;
     if (sync.photoNote != null) return sync.photoNote!;
@@ -143,7 +142,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       ? 'Two phones changed one item at once. Pick a version'
       : 'Two phones changed $n items at once. Pick versions';
 
-  Future<void> _backUp() async {
+  Future<void> _syncNow() async {
     final toast = toaster(context);
     final result = await ref.read(itemSyncProvider.notifier).now();
     if (!mounted) return;
@@ -159,22 +158,17 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Future<void> _delete(Account account) async {
     final confirmWith = account.method == SignInMethod.email ? 'your password' : account.method.label;
-    // The backup is offered before the sign-in check, which may open a
-    // password prompt or Apple's or Google's own sheet.
-    final choice = await confirmWithBackupOffer(
+    // Asked before the sign-in check, which may open a password prompt or
+    // Apple's or Google's own sheet.
+    final confirmed = await confirmCannotUndo(
       context,
       title: 'Delete your account?',
       message:
           'This deletes your Vaulty account and everything in it, and erases your vault from this phone. '
-          'This can’t be undone. Make a .vault backup first if you might want your memories. '
-          'You’ll confirm with $confirmWith next.',
+          'This can’t be undone. You’ll confirm with $confirmWith next.',
       confirm: 'Delete account',
     );
-    if (choice == null || !mounted) return;
-    if (choice == BackupFirst.backUp) {
-      await Navigator.of(context).push(screenRoute<void>(AppScreen.backup, (_) => const BackupScreen()));
-      return;
-    }
+    if (!confirmed || !mounted) return;
     await _run(
       () => ref
           .read(accountProvider.notifier)
@@ -266,10 +260,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             children: [
               ListRow(
                 title: 'Sync now',
-                subtitle: _backupLine(ref.watch(itemSyncProvider)),
+                subtitle: _syncLine(ref.watch(itemSyncProvider)),
                 glyph: G.lock,
                 chevron: false,
-                onTap: _busy || ref.watch(itemSyncProvider).running ? null : _backUp,
+                onTap: _busy || ref.watch(itemSyncProvider).running ? null : _syncNow,
               ),
               if (_conflicts(ref).isNotEmpty)
                 ListRow(

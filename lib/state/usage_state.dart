@@ -79,7 +79,6 @@ Map<UsageProperty, String> usageProfile(AppSettings settings, List<Memory> items
     UsageProperty.calendarOnRadar: settings.showCalendarEvents,
     UsageProperty.appLock: settings.lockEnabled,
     UsageProperty.theme: settings.themeMode,
-    UsageProperty.backedUp: settings.lastBackup != null,
     UsageProperty.mainGoal: settings.goals.map(UsageEvent.goal).nonNulls.firstOrNull,
   }.entries)
     if (value != null) key: usageValue(value),
@@ -101,9 +100,6 @@ List<UsageEvent> settingsEvents(AppSettings was, AppSettings now) {
     if (was.reminders != now.reminders) UsageEvent.remindersChanged(),
     if (was.calendarSync != now.calendarSync) UsageEvent.calendarSync(on: now.calendarSync),
     if (was.showCalendarEvents != now.showCalendarEvents) UsageEvent.calendarOnRadar(on: now.showCalendarEvents),
-    if (was.lastBackup != now.lastBackup) UsageEvent.backupMade(),
-    if (was.backupSnoozedUntil != now.backupSnoozedUntil) UsageEvent.backupPutOff(),
-    if (was.backupEveryDays != now.backupEveryDays) UsageEvent.backupNudges(on: now.backupEveryDays > 0),
     if (was.updateSkippedAt != now.updateSkippedAt) UsageEvent.updatePutOff(),
   ];
 }

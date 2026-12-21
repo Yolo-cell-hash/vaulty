@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'screens/backup_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
 import 'screens/memory_detail_screen.dart';
@@ -51,8 +50,8 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
-    // Tapping a reminder opens the memory it's about (or Backup, for a backup
-    // nudge), whether the app was running (stream) or launched by the tap.
+    // Tapping a reminder opens the memory it's about, whether the app was
+    // running (stream) or launched by the tap.
     _taps = NotificationService.taps.listen(_openFromNotification);
     unawaited(_openLaunchNotification());
   }
@@ -76,19 +75,15 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
 
   void _openFromNotification(String payload) {
     if (!ref.read(settingsProvider).onboarded) return;
+    // An old backup reminder: there's no Backup screen any more.
+    if (payload == NotificationService.oldBackupPayload) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = rootNavigatorKey.currentState;
       if (nav == null) return;
       // Back from the item lands on home, not on whatever was open before.
       nav.popUntil((r) => r.isFirst);
-      final backup = payload == NotificationService.backupPayload;
-      nav.push(
-        screenRoute<void>(
-          backup ? AppScreen.backup : AppScreen.item,
-          (_) => backup ? const BackupScreen() : MemoryDetailScreen(memoryId: payload),
-        ),
-      );
-      Analytics.track(UsageEvent.notificationOpened(backup ? NudgeKind.backup : NudgeKind.item));
+      nav.push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: payload)));
+      Analytics.track(UsageEvent.notificationOpened(NudgeKind.item));
     });
   }
 

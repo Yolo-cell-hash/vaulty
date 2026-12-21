@@ -99,8 +99,8 @@ class AttachmentStore {
     return Attachment(id: id, filePath: storedName(id), mimeType: mimeType);
   }
 
-  /// Encrypts in-memory bytes (e.g. a photo from a restored backup). A photo
-  /// synced from another phone keeps its [id], which names it on every phone.
+  /// Encrypts in-memory bytes. A photo synced from another phone keeps its
+  /// [id], which names it on every phone.
   static Future<Attachment> importBytes(Uint8List bytes, {String mimeType = 'image/jpeg', String? id}) async {
     final box = await _algo.encrypt(bytes, secretKey: await _secret());
     id ??= const Uuid().v4();
@@ -113,8 +113,8 @@ class AttachmentStore {
   }
 
   /// The photo's bytes. [opened]: it's being shown to the person, which keeps
-  /// it on the phone longer. A backup, an upload or anything else reading it
-  /// leaves that alone, or a backup would make every photo look just opened.
+  /// it on the phone longer. An upload or anything else reading it leaves
+  /// that alone, or an upload would make every photo look just opened.
   static Future<Uint8List> read(Attachment a, {bool opened = false}) async {
     if (a.isPending) throw StateError('Photo ${a.id} hasn’t arrived on this phone yet');
     if (opened) _markOpened(a.id);

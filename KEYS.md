@@ -28,7 +28,7 @@ The local SQLCipher database and photo keys stay as they are, and never leave th
   `vaulty/v1/approval-salt`, info `vaulty/v1/approval/<request id>`), then XChaCha20-Poly1305.
 - **Website:** the same construction as device approval with its own labels: X25519, then HKDF-SHA256
   (salt `vaulty/v1/web-salt`, info `vaulty/v1/web/<link id>`), then XChaCha20-Poly1305.
-- **Library:** `package:cryptography` (Dart), already used for backups and photos. No home-made primitives.
+- **Library:** `package:cryptography` (Dart), already used for photos. No home-made primitives.
 - **Randomness:** the platform's secure random generator only.
 
 ## Formats
@@ -65,8 +65,8 @@ account reach only its own record, checks the shape and size, and shuts everythi
 time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
 sealed under the item key, at most 256 KiB). A delete keeps only `version`, `updated` and `deleted: true`. The item
 key is made when the item is first uploaded and kept across its later versions; an edit after a delete gets a new one.
-The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key", "size"}]}` as JSON: the same
-item shape as the `.vault` backup, plus each uploaded photo's id, type, key (base64) and sealed size. Phones from
+The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key", "size"}]}` as JSON: the memory's
+fields ([memory_json.dart](lib/services/memory_json.dart)), plus each uploaded photo's id, type, key (base64) and sealed size. Phones from
 before photo sync ignore `photos`. A conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was
 made>}` inside the box, so the server can't tell a copy from any other new item; phones that don't know the field
 ignore it. A person's profile (the item that holds their photo, added from the People row) has `"isProfile": true`
@@ -100,8 +100,7 @@ least recently opened photos leave the phone, and only ones safely in the accoun
 not too big to back up. People's photos and anything opened in the last ten minutes always stay. A photo that left
 keeps its item, title, details and place on the phone; opening it downloads it again, sealed as before, and opens it
 with the photo key from its item. A new phone downloads the newest items' photos first, up to the cap, and leaves the
-rest in the account until they're opened. A `.vault` backup fetches photos that are only in the account into memory,
-never onto the phone. The cache changes nothing on the server and no key: it only decides which sealed photos a phone
+rest in the account until they're opened. The cache changes nothing on the server and no key: it only decides which sealed photos a phone
 holds a copy of.
 
 **Storage count** at `usage/{uid}`: the bytes of sealed photos the account stores, kept by Cloud Functions

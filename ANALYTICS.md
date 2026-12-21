@@ -27,7 +27,7 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 
 ## What's reported
 
-**Screens**, as `screen_view`: the four tabs, adding and editing, an item, backup, calendar import and the rest of
+**Screens**, as `screen_view`: the four tabs, adding and editing, an item, calendar import and the rest of
 `AppScreen`. Each onboarding step is a screen, to show where people stop.
 
 **Events**
@@ -54,10 +54,9 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `calendar_sync_changed`, `calendar_radar_changed` | `turned_on` | Calendar linked or not |
 | `calendar_imported` | `picked` | |
 | `calendar_event_opened` | | |
-| `reminder_opened` | `kind`: item, backup | Whether reminders bring people back |
-| `reminders_changed`, `backup_reminder_changed` | `turned_on` (backup) | |
+| `reminder_opened` | `kind`: item | Whether reminders bring people back |
+| `reminders_changed` | | |
 | `app_lock_changed`, `theme_changed` | `turned_on`, `theme` | |
-| `backup_made`, `backup_put_off`, `backup_restored` | `restored` | |
 | `vault_deleted_all` | | Every memory deleted from You, on every phone and in the account |
 | `rate_tapped`, `update_check_tapped`, `update_put_off` | | |
 | `goal_picked` | `goal` | What people come for |
@@ -67,7 +66,7 @@ Google Analytics adds its own: `first_open`, `session_start`, `user_engagement`,
 
 **About the vault as a whole** (user properties, for comparing groups of people): `item_count`, `dated_count`,
 `repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`,
-`backed_up`, `main_goal`.
+`main_goal`.
 
 ## Seeing the details in reports
 
@@ -79,7 +78,7 @@ These were registered on 14 December 2026:
 
 | Scope | Names |
 |---|---|
-| User | `item_count`, `dated_count`, `repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`, `backed_up`, `main_goal` |
+| User | `item_count`, `dated_count`, `repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`, `main_goal` |
 | Event | `added_by`, `template`, `category`, `has_date`, `repeats`, `is_secret`, `has_photo`, `has_person_or_tag`, `is_new`, `result`, `found`, `granted`, `turned_on`, `picked`, `kind`, `goal` |
 
 Event data is kept for 2 months and user data for 14 (**Admin → Data retention**). PRIVACY.md quotes both, so change them

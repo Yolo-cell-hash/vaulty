@@ -13,7 +13,6 @@ import 'package:vaulty/data/photo_cache.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/attachment_store.dart';
-import 'package:vaulty/services/backup_service.dart';
 import 'package:vaulty/services/photo_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/sync_state.dart';
@@ -147,7 +146,7 @@ void main() {
 
       await AttachmentStore.read(a);
       await AttachmentStore.flushOpened();
-      expect(cache.rows['p1']!.lastOpened, longAgo, reason: 'a backup or an upload reading it');
+      expect(cache.rows['p1']!.lastOpened, longAgo, reason: 'an upload reading it');
 
       await AttachmentStore.read(a, opened: true);
       await AttachmentStore.flushOpened();
@@ -355,57 +354,6 @@ void main() {
         await vault.save(Memory(id: 'm', title: 'Passport', createdAt: now, updatedAt: now));
         expect(await vault.photoLeft(a), isFalse);
       });
-    });
-  });
-
-  group('backups', () {
-    Memory item(List<Attachment> photos) =>
-        Memory(id: 'm', title: 'Passport', createdAt: now, updatedAt: now, attachments: photos);
-
-    test('photos only in the account are fetched into the backup when online', () async {
-      final here = await AttachmentStore.importBytes(photo(1), id: 'here');
-      const away = Attachment(id: 'away', filePath: '', mimeType: 'image/jpeg');
-      final progress = <(int, int)>[];
-      final out = await VaultBackup.exportWithPhotos(
-        memories: [
-          item([here, away]),
-        ],
-        passphrase: 'correct horse',
-        iterations: 10000,
-        fromAccount: (a) async => photo(9),
-        onPhoto: (done, total) => progress.add((done, total)),
-      );
-      expect(out.leftOut, 0);
-      expect(progress, [(1, 1)]);
-      expect(cache.rows.containsKey('away'), isFalse, reason: 'fetched into memory, not onto the phone');
-      final back = await VaultBackup.open(out.bytes, 'correct horse');
-      expect(back.memories.single.attachments.map((a) => a.id), ['here', 'away']);
-      expect(back.photos['away'], photo(9));
-    });
-
-    test('offline, the backup finishes without them and says how many', () async {
-      final here = await AttachmentStore.importBytes(photo(1), id: 'here');
-      final out = await VaultBackup.exportWithPhotos(
-        memories: [
-          item([
-            here,
-            const Attachment(id: 'a1', filePath: '', mimeType: 'image/jpeg'),
-            const Attachment(id: 'a2', filePath: '', mimeType: 'image/jpeg'),
-          ]),
-        ],
-        passphrase: 'correct horse',
-        iterations: 10000,
-        fromAccount: (a) async => null,
-      );
-      expect(out.leftOut, 2);
-      final back = await VaultBackup.open(out.bytes, 'correct horse');
-      expect(back.memories.single.attachments.map((a) => a.id), ['here']);
-      expect(
-        VaultBackup.leftOutNote(2),
-        '2 photos are only in your account and weren’t included. '
-        'Connect to the internet and back up again to include them.',
-      );
-      expect(VaultBackup.leftOutNote(1), startsWith('1 photo is only in your account and wasn’t included.'));
     });
   });
 

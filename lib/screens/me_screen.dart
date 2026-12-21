@@ -26,7 +26,6 @@ import '../widgets/nav_bar.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/update_prompt.dart';
 import 'account_screen.dart';
-import 'backup_screen.dart';
 import 'calendar_import_screen.dart';
 import 'tag_screen.dart';
 
@@ -119,12 +118,6 @@ class MeScreen extends ConsumerWidget {
                   if (v) ref.read(unlockedProvider.notifier).set(true);
                 },
               ),
-            ),
-            ListRow(
-              title: 'Backup',
-              subtitle: settings.lastBackup == null ? 'No backup yet' : 'Last one ${_since(settings.lastBackup!)}',
-              glyph: G.upload,
-              onTap: () => push(AppScreen.backup, const BackupScreen()),
             ),
           ],
         ),
@@ -299,11 +292,6 @@ class MeScreen extends ConsumerWidget {
     );
   }
 
-  static String _since(DateTime d) {
-    final days = DateUtils.dateOnly(DateTime.now()).difference(DateUtils.dateOnly(d)).inDays;
-    return days <= 0 ? 'today' : (days == 1 ? 'yesterday' : '$days days ago');
-  }
-
   /// Turning on asks for calendar access, says where the calendar will sync
   /// if it isn't kept on the phone, then fills it. Turning off deletes it.
   Future<void> _setCalendarSync(BuildContext context, WidgetRef ref, bool on) async {
@@ -423,27 +411,22 @@ class MeScreen extends ConsumerWidget {
   }
 
   /// Deletes every memory here, on the other phones and in the account, after
-  /// the confirm sheet (with a backup offered first) and the phone's own
-  /// unlock. The account, keys and settings stay.
+  /// the confirm sheet and the phone's own unlock. The account, keys and
+  /// settings stay.
   Future<void> _deleteAll(BuildContext context, WidgetRef ref) async {
     if (blockedWhileReadOnly(context)) return;
     final signedIn = ref.read(accountProvider).value != null;
-    final choice = await confirmWithBackupOffer(
+    final confirmed = await confirmCannotUndo(
       context,
       title: 'Delete all memories?',
       message: signedIn
           ? 'Every memory, photo, person and group will be deleted here, on your other phones and from your '
-                'account. Your account, recovery key and settings stay. This can’t be undone. Make a .vault backup '
-                'first if you might want them.'
+                'account. Your account, recovery key and settings stay. This can’t be undone.'
           : 'Every memory, photo, person and group will be deleted from this phone. Your settings stay. '
-                'This can’t be undone. Make a .vault backup first if you might want them.',
+                'This can’t be undone.',
       confirm: 'Delete all',
     );
-    if (choice == null || !context.mounted) return;
-    if (choice == BackupFirst.backUp) {
-      await Navigator.of(context).push(screenRoute<void>(AppScreen.backup, (_) => const BackupScreen()));
-      return;
-    }
+    if (!confirmed || !context.mounted) return;
     final toast = toaster(context);
     if (!await AuthService.authenticate('Confirm deleting all memories')) return;
     final bool reached;
