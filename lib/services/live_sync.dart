@@ -69,7 +69,7 @@ class SyncStatus {
 /// when the connection comes back.
 ///
 /// The feed only says something changed; the pass in [ItemSync] decides what,
-/// with the same rules as a manual backup. A reading from the feed saves the
+/// with the same rules as a manual sync. A reading from the feed saves the
 /// pass reading every item again, but only a reading from the server is used:
 /// the offline cache can be stale, and stale looks like a delete.
 ///
@@ -179,7 +179,7 @@ class LiveSync {
       return running;
     }
     // A pass now would have nothing to do for the deleted item: sync counts it
-    // as here until its undo window ends. A manual backup still runs, and
+    // as here until its undo window ends. A manual sync still runs, and
     // sends the delete on the pass after the window, like any other.
     if (!manual && deletesPending()) {
       if (_wanted) _schedule(localDelay);

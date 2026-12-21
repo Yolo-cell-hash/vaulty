@@ -75,8 +75,6 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
 
   void _openFromNotification(String payload) {
     if (!ref.read(settingsProvider).onboarded) return;
-    // An old backup reminder: there's no Backup screen any more.
-    if (payload == NotificationService.oldBackupPayload) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = rootNavigatorKey.currentState;
       if (nav == null) return;

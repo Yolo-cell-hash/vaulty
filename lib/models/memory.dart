@@ -75,7 +75,7 @@ class Tag {
   final String name;
   final TagKind kind;
 
-  /// Legacy per-tag emoji (kept for old backups; the UI uses monograms).
+  /// Legacy per-tag emoji (kept for older items; the UI uses monograms).
   final String? emoji;
 
   /// Number of memories using it (only filled when listing tags).

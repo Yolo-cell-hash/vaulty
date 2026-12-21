@@ -321,7 +321,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     } catch (e) {
       debugPrint('finishing delete failed (will retry on next open): $e');
     }
-    // Sync held the delete back during its undo window. A manual backup in
+    // Sync held the delete back during its undo window. A manual sync in
     // that window cancels the pass the delete scheduled, so ask for one now
     // or the delete waits for the next unrelated change.
     if (ref.mounted) ref.read(itemSyncProvider.notifier).soon();

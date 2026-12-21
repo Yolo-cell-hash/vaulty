@@ -72,9 +72,14 @@ class NotificationService {
   static const _maxPending = 60;
 
   /// The payload of the old backup reminder, which older builds scheduled.
-  /// [rescheduleAll] cancels any still pending; one already shown is
-  /// ignored when tapped.
+  /// [rescheduleAll] cancels any still pending, and [memoryIdFrom] drops a
+  /// tap on one that was already shown.
   static const oldBackupPayload = 'vaulty:backup';
+
+  /// The memory a tapped notification is about, or null when it's about none:
+  /// no payload, or an old backup reminder.
+  static String? memoryIdFrom(String? payload) =>
+      payload == null || payload.isEmpty || payload == oldBackupPayload ? null : payload;
 
   /// The Android channel the old backup reminder used, removed on start so
   /// it no longer shows in the phone's notification settings.
@@ -114,18 +119,18 @@ class NotificationService {
         ),
       ),
       onDidReceiveNotificationResponse: (r) {
-        final id = r.payload;
-        if (id != null && id.isNotEmpty) _taps.add(id);
+        final id = memoryIdFrom(r.payload);
+        if (id != null) _taps.add(id);
       },
     );
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
-      final id = launch?.notificationResponse?.payload;
-      if ((launch?.didNotificationLaunchApp ?? false) && id != null && id.isNotEmpty) _launchPayload = id;
+      final id = memoryIdFrom(launch?.notificationResponse?.payload);
+      if ((launch?.didNotificationLaunchApp ?? false) && id != null) _launchPayload = id;
     } catch (e) {
       debugPrint('launch details unavailable: $e');
     }
-    if (Platform.isAndroid) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
       try {
         await _plugin
             .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
