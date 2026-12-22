@@ -33,9 +33,12 @@ const renewOptions = [
 ];
 
 /// Most renewals continue from the old expiry date (insurance, subscriptions),
-/// but if that would still be in the past, count from today instead.
-DateTime renewBase(DateTime oldExpiry, DateTime today) {
-  final old = DateTime(oldExpiry.year, oldExpiry.month, oldExpiry.day);
+/// but if that would still be in the past, count from today instead. So does
+/// a passport, which runs from the day it's issued: renewed six months early,
+/// it doesn't get those months back.
+DateTime renewBase(Memory m, DateTime today) {
+  if (m.travelDoc == TravelDoc.passport) return today;
+  final e = m.expiryDate!, old = DateTime(e.year, e.month, e.day);
   return old.isBefore(DateTime(today.year - 1, today.month, today.day)) ? today : old;
 }
 
@@ -67,7 +70,7 @@ class _RenewSheet extends StatefulWidget {
 }
 
 class _RenewSheetState extends State<_RenewSheet> {
-  late final DateTime _base = renewBase(widget.memory.expiryDate!, DateUtils.dateOnly(DateTime.now()));
+  late final DateTime _base = renewBase(widget.memory, DateUtils.dateOnly(DateTime.now()));
   late RenewOption? _option = suggestedRenewal(widget.memory);
   DateTime? _custom;
 

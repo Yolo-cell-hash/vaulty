@@ -124,6 +124,11 @@ DateTime _clampedDay(int year, int month, int day) {
   return DateTime(year, month, day > last ? last : day);
 }
 
+/// Whole calendar days from [from] to [to], whatever their times of day.
+/// Counted in UTC: where the clocks change, a local day can be 23 hours long.
+int daysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
 /// First occurrence of [anchor] repeating by [r] that falls on or after [from].
 DateTime occurrenceOnOrAfter(DateTime anchor, Recurrence r, DateTime from) {
   final a = DateTime(anchor.year, anchor.month, anchor.day);
@@ -150,7 +155,12 @@ class ReminderDefaults {
   static const standardOffsets = [90, 30, 7, 1, 0];
 
   /// The lead times people can pick from, in days.
-  static const choices = [0, 1, 3, 7, 14, 30, 90];
+  static const choices = [0, 1, 3, 7, 14, 30, 90, sixMonths, nineMonths];
+
+  /// Months differ in length, so these are the longest six and nine months
+  /// get: a "6 months" reminder never comes after the day itself.
+  static const sixMonths = 184;
+  static const nineMonths = 276;
 
   @override
   bool operator ==(Object other) =>
@@ -168,6 +178,8 @@ String offsetLabel(int days) => switch (days) {
   14 => '2 weeks before',
   30 => '1 month before',
   90 => '3 months before',
+  ReminderDefaults.sixMonths => '6 months before',
+  ReminderDefaults.nineMonths => '9 months before',
   _ => '$days days before',
 };
 
@@ -178,12 +190,64 @@ String offsetShort(int days) => switch (days) {
   14 => '2 weeks',
   30 => '1 month',
   90 => '3 months',
+  ReminderDefaults.sixMonths => '6 months',
+  ReminderDefaults.nineMonths => '9 months',
   _ => '$days days',
 };
 
 String timeLabel(int minutes) {
   final h = minutes ~/ 60, m = minutes % 60;
   return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+}
+
+/// Documents that stop being useful well before the date printed on them, so
+/// they need renewing early.
+enum TravelDoc {
+  passport,
+  visa;
+
+  /// Which one an item is, going by its title: its notes may only mention one
+  /// ("Flight to Rome. Bring passport"). Null for anything else.
+  ///
+  /// A bank card can be "Visa" too, so [details] (its notes and detail names)
+  /// rule that out.
+  static TravelDoc? of(String title, {String details = ''}) {
+    if (_aboutTravelDocRe.hasMatch(title)) return null;
+    if (_passportRe.hasMatch(title)) return passport;
+    if (_visaRe.hasMatch(title) && !_bankCardRe.hasMatch(title) && !_bankCardRe.hasMatch(details)) return visa;
+    return null;
+  }
+
+  static final _passportRe = RegExp(r'\bpassports?\b', caseSensitive: false);
+  static final _visaRe = RegExp(r'\be?-?visas?\b', caseSensitive: false);
+
+  /// Something to do with one, or a pet's: not the document itself.
+  static final _aboutTravelDocRe = RegExp(
+    r'\b(appointments?|interviews?|applications?|apply|slots?|photos?|pictures?|fees?|payments?|office|cent(?:re|er)|'
+    r'pick\s?-?up|collect(?:ion)?|renew(?:al|als|ed|ing)?|cover|holder|wallet|pets?|dogs?|cats?|puppy|kitten)\b',
+    caseSensitive: false,
+  );
+  static final _bankCardRe = RegExp(
+    r'\b(cards?|credit|debit|prepaid|cvv|cvc|bank|valid\s+thru)\b|\b(?:\d{4}[ -]?){3}\d{4}\b',
+    caseSensitive: false,
+  );
+
+  /// The day to have it renewed by.
+  ///
+  /// Many countries turn away a passport with under six months left, counted
+  /// in calendar months. A visa has no such rule, but offices take weeks, and
+  /// most take applications about three months ahead.
+  DateTime renewBy(DateTime expiry) => switch (this) {
+    passport => _clampedDay(expiry.year, expiry.month - 6, expiry.day),
+    visa => DateTime(expiry.year, expiry.month, expiry.day - 90),
+  };
+
+  /// Reminders it gets on top of the usual ones: one with time to get it
+  /// done, and one as [renewBy] arrives.
+  List<int> get earlyOffsets => switch (this) {
+    passport => const [ReminderDefaults.nineMonths, ReminderDefaults.sixMonths],
+    visa => const [ReminderDefaults.sixMonths, 90],
+  };
 }
 
 final _occasionRe = RegExp(r"\b(birthday|bday|b'day|anniversary)\b", caseSensitive: false);
@@ -260,6 +324,46 @@ class Memory {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// Whether this is a passport or a visa. Null when it repeats, or has no date.
+  TravelDoc? get travelDoc => !hasExpiry || isRecurring
+      ? null
+      : TravelDoc.of(title, details: [rawContent, for (final e in metadata) e.key].join(' '));
+
+  /// The day a passport or visa should be renewed by, ahead of its expiry.
+  DateTime? get renewBy {
+    final doc = travelDoc;
+    if (doc == null) return null;
+    final by = doc.renewBy(expiryDate!);
+    // A visa for one trip starts with less than that. It's never renewed.
+    if (doc == TravelDoc.visa && daysBetween(createdAt, by) <= 0) return null;
+    return by;
+  }
+
+  /// [renewBy] is still ahead, so it's the date to count down to.
+  bool get isRenewalAhead {
+    final by = renewBy;
+    return by != null && !by.isBefore(_today);
+  }
+
+  /// [renewBy] has gone by and the document hasn't run out yet.
+  bool get isRenewalLate {
+    final by = renewBy;
+    return by != null && by.isBefore(_today) && (daysLeft ?? -1) >= 0;
+  }
+
+  /// Late for a renewal while the expiry still looks far off. Once that's
+  /// close, its own countdown says enough.
+  bool get needsRenewalNow => isRenewalLate && urgencyFor(daysLeft!) == Urgency.chill;
+
+  /// The date to act on next: [renewBy] while it's ahead, else [nextDate].
+  DateTime? get dueDate => isRenewalAhead ? renewBy : nextDate;
+
+  /// Whole days until [dueDate].
+  int? get dueIn {
+    final d = dueDate;
+    return d == null ? null : daysBetween(_today, d);
+  }
+
   /// The date to count down to: the expiry itself, or the next repeat.
   DateTime? get nextDate {
     final e = expiryDate;
@@ -282,10 +386,13 @@ class Memory {
     return out;
   }
 
+  /// Lead times a passport or visa gets on top of the app defaults.
+  List<int> get earlyOffsets => renewBy == null ? const [] : travelDoc!.earlyOffsets;
+
   /// The lead times that actually apply, given the app defaults.
   List<int> effectiveOffsets(ReminderDefaults d) {
     if (!remind || !hasExpiry) return const [];
-    final list = reminderOffsets ?? (isRecurring ? recurrence.reminderOffsets : d.offsets);
+    final list = reminderOffsets ?? (isRecurring ? recurrence.reminderOffsets : [...earlyOffsets, ...d.offsets]);
     return (list.toSet().toList()..sort((a, b) => b.compareTo(a)));
   }
 
@@ -302,11 +409,20 @@ class Memory {
   }
 
   /// Whole days until [nextDate], relative to the local calendar day.
-  int? get daysLeft => nextDate?.difference(_today).inDays;
+  int? get daysLeft {
+    final d = nextDate;
+    return d == null ? null : daysBetween(_today, d);
+  }
 
   Urgency? get urgency {
     final d = daysLeft;
-    return d == null ? null : urgencyFor(d, recurring: isRecurring);
+    if (d == null) return null;
+    final u = urgencyFor(d, recurring: isRecurring);
+    // A renewal asks for attention, but only the expiry itself is ever red.
+    if (u == Urgency.chill && (isRenewalLate || (isRenewalAhead && urgencyFor(dueIn!) != Urgency.chill))) {
+      return Urgency.soon;
+    }
+    return u;
   }
 
   /// "turns 28" / "8 years" when a yearly date has a real starting year.
@@ -386,12 +502,23 @@ String countdownLabel(int days, {bool recurring = false}) {
 }
 
 extension MemoryCountdown on Memory {
-  /// e.g. "In 5 days", "Tomorrow!", "12 days left", "Expired 3d ago".
-  String get countdownText => daysLeft == null ? '' : countdownLabel(daysLeft!, recurring: isRecurring);
+  /// e.g. "In 5 days", "Tomorrow!", "12 days left", "Expired 3d ago", and
+  /// "20 days to renew" for a passport.
+  String get countdownText {
+    if (daysLeft == null) return '';
+    if (needsRenewalNow) return 'Renew now';
+    if (!isRenewalAhead) return countdownLabel(daysLeft!, recurring: isRecurring);
+    final d = dueIn!;
+    return d == 0 ? 'Renew today!' : '$d ${d == 1 ? 'day' : 'days'} to renew';
+  }
 
-  /// Words under a big countdown number.
+  /// [countdownText] for a list row, where the title needs the room.
+  String get countdownShort => isRenewalAhead && dueIn! > 0 ? '${dueIn}d to renew' : countdownText;
+
+  /// Words under a big countdown number, which counts [dueIn].
   String get countdownUnit {
-    final d = daysLeft ?? 0;
+    final d = dueIn ?? 0;
+    if (isRenewalAhead) return d == 1 ? 'day to renew' : 'days to renew';
     if (d < 0) return 'days ago';
     if (isRecurring) return d == 1 ? 'day to go' : 'days to go';
     return d == 1 ? 'day left' : 'days left';
@@ -401,6 +528,14 @@ extension MemoryCountdown on Memory {
   String get spokenCountdown {
     final d = daysLeft;
     if (d == null) return '';
+    if (isRenewalAhead) {
+      return switch (dueIn!) {
+        0 => 'renew by today',
+        1 => 'renew by tomorrow',
+        final n => '$n days to renew',
+      };
+    }
+    if (needsRenewalNow) return 'renew now, expires in $d days';
     if (d < -1) return 'expired ${-d} days ago';
     if (d == -1) return 'expired yesterday';
     final verb = isOccasion ? '' : (isRecurring ? 'renews ' : 'expires ');
@@ -409,8 +544,41 @@ extension MemoryCountdown on Memory {
     return '${verb}in $d days';
   }
 
-  /// e.g. "Expires 5 Oct 2026", "Renews 5 Oct 2026" or "24 Sep 2026" (birthdays).
-  String dateCaption(String Function(DateTime) format) {
+  /// e.g. "Expires 5 Oct 2026", "Renews 5 Oct 2026" or "24 Sep 2026"
+  /// (birthdays). For a passport, "Renew by 5 Apr 2026" while that's ahead.
+  String dateCaption(String Function(DateTime) format) =>
+      isRenewalAhead ? 'Renew by ${format(renewBy!)}' : _expiryCaption(format);
+
+  /// The expiry of a passport or visa, for beside [dateCaption] or a tag that
+  /// says when to renew. Null for everything else, and once it has expired.
+  String? renewalExpiry(String Function(DateTime) format) =>
+      isRenewalAhead || isRenewalLate ? _expiryCaption(format) : null;
+
+  /// Every date worth showing, the one to act on first.
+  List<String> dateCaptions(String Function(DateTime) format) => [
+    dateCaption(format),
+    if (isRenewalAhead) _expiryCaption(format),
+  ];
+
+  /// Why it's worth renewing before it expires. Null when it isn't, or when
+  /// it has already expired.
+  String? get renewalNote => !isRenewalAhead && !isRenewalLate
+      ? null
+      : switch ((travelDoc!, isRenewalLate)) {
+          (TravelDoc.passport, false) => 'Many countries want 6 months left on a passport.',
+          (TravelDoc.passport, true) => 'Less than 6 months left. Many countries want more than that on a passport.',
+          (TravelDoc.visa, false) => 'Visas can take weeks to renew, so start early.',
+          (TravelDoc.visa, true) => 'Less than 3 months left. Visas can take weeks to renew.',
+        };
+
+  /// [renewalNote] with the day itself, while that's ahead: "Renew by 5 Apr
+  /// 2026. Many countries want 6 months left on a passport."
+  String? renewalText(String Function(DateTime) format) {
+    final note = renewalNote;
+    return note == null || !isRenewalAhead ? note : '${dateCaption(format)}. $note';
+  }
+
+  String _expiryCaption(String Function(DateTime) format) {
     final d = nextDate;
     if (d == null) return '';
     if (isOccasion) return format(d);

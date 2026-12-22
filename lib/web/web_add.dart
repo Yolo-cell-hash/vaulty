@@ -333,15 +333,27 @@ class _Understood extends StatelessWidget {
     final c = context.vc;
     final p = parsed;
     final empty = p.rawText.isEmpty;
-    String? next;
+    String? next, renewal;
     if (p.expiry case final d?) {
-      final days = d.difference(DateUtils.dateOnly(DateTime.now())).inDays;
+      final now = DateTime.now();
+      final days = daysBetween(now, d);
+      final m = Memory(
+        id: '',
+        title: p.title,
+        rawContent: p.rawText,
+        expiryDate: d,
+        recurrence: p.recurrence,
+        createdAt: now,
+        updatedAt: now,
+      );
+      renewal = m.renewalText(webDate);
       final due = dueText(days);
       next = '${webDate(d)}, ${due[0].toLowerCase()}${due.substring(1)}';
     }
     final rows = <(String, String, bool)>[
       ('Kind', p.kindLabel, false),
       if (next != null) ('Next date', next, false),
+      if (renewal != null) ('Renewal', renewal, false),
       if (p.recurrence != Recurrence.none) ('Repeats', p.recurrence.label, false),
       for (final (k, v) in p.fields) (k, p.isSensitive ? kMask : v, true),
       if (p.people.isNotEmpty) ('People', p.people.join(', '), false),

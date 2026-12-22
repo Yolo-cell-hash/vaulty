@@ -239,12 +239,22 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        [dateFmt.format(draft.nextDate!), ?draft.milestone].join('  ·  '),
+                        [
+                          if (draft.renewBy == null)
+                            dateFmt.format(draft.nextDate!)
+                          else
+                            ...draft.dateCaptions(dateFmt.format),
+                          ?draft.milestone,
+                        ].join('  ·  '),
                         style: context.type.caption,
                       ),
                     ),
                   ],
                 ),
+                if (draft.renewalNote case final note?) ...[
+                  const SizedBox(height: 6),
+                  Text(note, style: context.type.caption),
+                ],
                 const SizedBox(height: 6),
                 Text(
                   draft.reminderSummary(ref.watch(settingsProvider).reminders),

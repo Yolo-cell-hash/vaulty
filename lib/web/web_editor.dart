@@ -122,6 +122,17 @@ class _WebEditorState extends State<WebEditor> {
     super.dispose();
   }
 
+  /// When a passport or visa needs renewing, as typed so far.
+  String? get _renewal => widget.memory
+      .copyWith(
+        title: _title.text,
+        rawContent: _notes.text,
+        expiryDate: _date,
+        clearExpiry: _date == null,
+        recurrence: _recurrence,
+      )
+      .renewalText(webDate);
+
   void _change(VoidCallback fn) => setState(() {
     fn();
     _dirty = true;
@@ -416,6 +427,10 @@ class _WebEditorState extends State<WebEditor> {
             );
           },
         ),
+        if (_renewal case final text?) ...[
+          const SizedBox(height: 10),
+          Text(text, style: webText(context, 13.5, color: c.inkSoft, height: 1.4)),
+        ],
         const SizedBox(height: 22),
         const FieldLabel('Details'),
         for (final d in _details)

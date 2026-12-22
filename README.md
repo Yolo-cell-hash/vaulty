@@ -19,6 +19,11 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   and how much warning) and can be changed under You → Reminders. Each item can pick its own days and
   time, or switch reminders off. Repeating dates default to 30/7/1 days before yearly dates and 3/1 before
   monthly ones. Tapping a reminder opens its item, whether or not the app was already running.
+- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew
+  it by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
+  earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
+  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. Nothing extra
+  is stored: `TravelDoc` in `lib/models/memory.dart` works it out from the title and the expiry date.
 - **Repeating dates**: birthdays and anniversaries repeat yearly, and subscriptions can repeat monthly or
   yearly. They count down to the next occurrence and never show as "expired". With a birth year, the app
   shows "turns 28". A subscription with a date and no stated cadence is assumed to repeat monthly.
@@ -176,7 +181,8 @@ flutter test
 
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
-`test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
+`test/renew_by_test.dart` covers passports and visas: which items count, their renew-by dates, countdowns and
+reminders. `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
 database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, the sync

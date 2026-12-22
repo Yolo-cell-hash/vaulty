@@ -455,7 +455,7 @@ class CountdownTag extends StatelessWidget {
           VIcon(memory.dateGlyph, size: compact ? 12 : 13.5, color: fg, stroke: 2),
           const SizedBox(width: 5),
           Text(
-            memory.countdownText,
+            compact ? memory.countdownShort : memory.countdownText,
             style: context.type.caption.copyWith(
               color: fg,
               fontWeight: FontWeight.w600,

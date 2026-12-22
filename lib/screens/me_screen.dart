@@ -37,7 +37,7 @@ class MeScreen extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final items = ref.watch(vaultProvider).value ?? const [];
-    final soon = ref.watch(radarProvider).where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 30).length;
+    final soon = ref.watch(radarProvider).where((m) => m.dueIn! >= 0 && m.dueIn! <= 30).length;
     final people = ref.watch(peopleProvider).length;
     final notifier = ref.read(settingsProvider.notifier);
     final name = settings.name.trim();

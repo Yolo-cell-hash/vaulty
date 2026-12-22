@@ -1,0 +1,495 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/memory_detail_screen.dart';
+import 'package:vaulty/screens/radar_screen.dart';
+import 'package:vaulty/services/auth_service.dart';
+import 'package:vaulty/services/notification_service.dart';
+import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/state/calendar_state.dart';
+import 'package:vaulty/state/vault_state.dart';
+import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/web/vault_view.dart' show dueSummary, itemDueText, vaultOrder, webRenewBase;
+import 'package:vaulty/widgets/memory_cards.dart';
+import 'package:vaulty/widgets/reminder_sheet.dart';
+import 'package:vaulty/widgets/renew_sheet.dart';
+
+/// Passports and visas count down to the day they should be renewed by, and
+/// warn earlier than everything else.
+void main() {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  DateTime inDays(int n) => DateTime(today.year, today.month, today.day + n);
+  String fmt(DateTime d) => DateFormat('d MMM yyyy').format(d);
+
+  Memory item(
+    String title,
+    DateTime? expiry, {
+    MemoryCategory category = MemoryCategory.expiryDoc,
+    String notes = '',
+    List<MetaEntry> metadata = const [],
+    Recurrence recurrence = Recurrence.none,
+    List<int>? offsets,
+    bool remind = true,
+    DateTime? added,
+  }) => Memory(
+    id: title,
+    title: title,
+    rawContent: notes,
+    category: category,
+    expiryDate: expiry,
+    recurrence: recurrence,
+    reminderOffsets: offsets,
+    remind: remind,
+    metadata: metadata,
+    createdAt: added ?? DateTime(today.year - 1, today.month, 1),
+    updatedAt: today,
+  );
+
+  /// A passport that should be renewed [n] days from now: its expiry is the
+  /// day six calendar months on.
+  DateTime expiryForRenewalIn(int n) {
+    final by = inDays(n);
+    for (var d = 181; d <= 184; d++) {
+      final e = DateTime(by.year, by.month, by.day + d);
+      if (TravelDoc.passport.renewBy(e) == by) return e;
+    }
+    // The month six on is shorter: its last day has the same renew-by day.
+    fail('no expiry gives $by');
+  }
+
+  // Layouts are checked with the app's own font: the test font is far wider.
+  setUpAll(() async {
+    final font = FontLoader('InstrumentSans');
+    for (final weight in [400, 500, 600, 700]) {
+      final bytes = File('assets/fonts/InstrumentSans-$weight.ttf').readAsBytesSync();
+      font.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await font.load();
+    final mono = FontLoader('DMMono')
+      ..addFont(Future.value(ByteData.sublistView(File('assets/fonts/DMMono-Regular.ttf').readAsBytesSync())));
+    await mono.load();
+  });
+
+  group('which items are one', () {
+    void expectDoc(String title, TravelDoc? doc, {String details = ''}) =>
+        expect(TravelDoc.of(title, details: details), doc, reason: title);
+
+    test('passports and visas, whoever they belong to', () {
+      for (final t in ['Passport', 'passport', "Mom's passport", 'Indian Passport number', 'Passports']) {
+        expectDoc(t, TravelDoc.passport);
+      }
+      for (final t in ['Visa', 'Schengen visa', 'US B1/B2 Visa', 'Japan e-visa', 'eVisa for Vietnam', 'Work visa']) {
+        expectDoc(t, TravelDoc.visa);
+      }
+    });
+
+    test('not things about one, or a pet’s', () {
+      for (final t in [
+        'Passport appointment',
+        'Passport renewal',
+        'Passport photos',
+        'Visa application fee',
+        'Visa interview',
+        'Dog passport',
+        'Pet passport',
+        'Passport office',
+        'Car insurance',
+        'Password',
+        'Televisa',
+        'Advisable',
+      ]) {
+        expectDoc(t, null);
+      }
+    });
+
+    test('not a Visa bank card', () {
+      expectDoc('HDFC Visa card', null);
+      expectDoc('Visa credit', null);
+      expectDoc('My Visa', null, details: 'CVV');
+      expectDoc('My Visa', null, details: 'VALID THRU 05/28');
+      expectDoc('Visa', null, details: '4111 1111 1111 1111');
+      expectDoc('Visa', TravelDoc.visa, details: 'Number of entries MULT. Passport K8812447');
+    });
+
+    test('goes by the title, not by notes that mention one', () {
+      final flight = item('Flight to Rome', inDays(200), notes: 'Bring passport and visa');
+      expect(flight.travelDoc, isNull);
+      expect(flight.renewBy, isNull);
+    });
+
+    test('not when it repeats, or has no date', () {
+      expect(item('Passport', inDays(300), recurrence: Recurrence.yearly).travelDoc, isNull);
+      expect(item('Passport', null).travelDoc, isNull);
+      expect(item('Passport', null).renewBy, isNull);
+      expect(item('Passport', null).dueDate, isNull);
+      expect(item('Passport', null).dueIn, isNull);
+    });
+  });
+
+  group('the renew-by day', () {
+    test('is six calendar months before a passport expires', () {
+      expect(TravelDoc.passport.renewBy(DateTime(2027, 10, 5)), DateTime(2027, 4, 5));
+      expect(TravelDoc.passport.renewBy(DateTime(2027, 3, 15)), DateTime(2026, 9, 15), reason: 'across a year');
+      expect(TravelDoc.passport.renewBy(DateTime(2027, 6, 1)), DateTime(2026, 12, 1), reason: 'to December');
+    });
+
+    test('stays inside a shorter month', () {
+      expect(TravelDoc.passport.renewBy(DateTime(2027, 8, 31)), DateTime(2027, 2, 28));
+      expect(TravelDoc.passport.renewBy(DateTime(2028, 8, 30)), DateTime(2028, 2, 29), reason: 'a leap year');
+      expect(TravelDoc.passport.renewBy(DateTime(2027, 5, 31)), DateTime(2026, 11, 30));
+    });
+
+    test('is 90 days before a visa expires', () {
+      expect(TravelDoc.visa.renewBy(DateTime(2027, 10, 5)), DateTime(2027, 7, 7));
+    });
+
+    test('is never set for a visa that started with less time than that', () {
+      final trip = item('Vietnam e-visa', inDays(30), added: now);
+      expect(trip.renewBy, isNull);
+      expect(trip.earlyOffsets, isEmpty);
+      expect(trip.countdownText, '30 days left');
+      final lived = item('Work visa', inDays(30));
+      expect(lived.renewBy, inDays(-60));
+    });
+
+    test('still applies to a passport added too late', () {
+      final p = item('Passport', inDays(100), added: now);
+      expect(p.isRenewalLate, isTrue);
+      expect(p.needsRenewalNow, isTrue);
+    });
+
+    test('the 6 and 9 month reminders never come after those days, in any year', () {
+      for (var d = DateTime(2024); d.year < 2033; d = DateTime(d.year, d.month, d.day + 1)) {
+        final by = TravelDoc.passport.renewBy(d);
+        final six = DateTime(d.year, d.month, d.day - ReminderDefaults.sixMonths);
+        expect(six.isAfter(by), isFalse, reason: '$d');
+        expect(daysBetween(six, by), lessThanOrEqualTo(3), reason: '$d');
+        final nine = DateTime(d.year, d.month, d.day - ReminderDefaults.nineMonths);
+        final day = DateTime(d.year, d.month - 9, 1);
+        expect(nine.isAfter(DateTime(day.year, day.month, d.day)), isFalse, reason: '$d');
+      }
+    });
+  });
+
+  group('the countdown', () {
+    test('runs to the renew-by day while that’s ahead', () {
+      final e = expiryForRenewalIn(20);
+      final p = item('Passport', e);
+      expect(p.isRenewalAhead, isTrue);
+      expect(p.dueDate, inDays(20));
+      expect(p.dueIn, 20);
+      expect(p.daysLeft, daysBetween(today, e), reason: 'the expiry itself is still there');
+      expect(p.countdownText, '20 days to renew');
+      expect(p.countdownShort, '20d to renew');
+      expect(p.countdownUnit, 'days to renew');
+      expect(p.spokenCountdown, '20 days to renew');
+      expect(p.dateCaption(fmt), 'Renew by ${fmt(inDays(20))}');
+      expect(p.dateCaptions(fmt), ['Renew by ${fmt(inDays(20))}', 'Expires ${fmt(e)}']);
+      expect(p.renewalText(fmt), 'Renew by ${fmt(inDays(20))}. Many countries want 6 months left on a passport.');
+    });
+
+    test('has its own words for the last days', () {
+      final last = item('Work visa', inDays(90)), tomorrow = item('Work visa', inDays(91));
+      expect(last.dueIn, 0);
+      expect(last.countdownText, 'Renew today!');
+      expect(last.countdownShort, 'Renew today!');
+      expect(last.spokenCountdown, 'renew by today');
+      expect(tomorrow.countdownText, '1 day to renew');
+      expect(tomorrow.countdownUnit, 'day to renew');
+      expect(tomorrow.spokenCountdown, 'renew by tomorrow');
+    });
+
+    test('says to renew now once that day has gone by', () {
+      final p = item('Passport', inDays(170));
+      expect(p.isRenewalAhead, isFalse);
+      expect(p.needsRenewalNow, isTrue);
+      expect(p.dueDate, inDays(170));
+      expect(p.countdownText, 'Renew now');
+      expect(p.countdownUnit, 'days left');
+      expect(p.spokenCountdown, 'renew now, expires in 170 days');
+      expect(p.dateCaptions(fmt), ['Expires ${fmt(inDays(170))}']);
+      expect(p.renewalNote, startsWith('Less than 6 months left.'));
+    });
+
+    test('goes back to the expiry in the last two months, and after it', () {
+      final close = item('Passport', inDays(12));
+      expect(close.isRenewalLate, isTrue);
+      expect(close.needsRenewalNow, isFalse);
+      expect(close.countdownText, '12 days left');
+      expect(close.renewalNote, isNotNull);
+      final gone = item('Passport', inDays(-3));
+      expect(gone.isRenewalLate, isFalse);
+      expect(gone.countdownText, 'Expired 3d ago');
+      expect(gone.renewalNote, isNull);
+      expect(gone.renewalExpiry(fmt), isNull);
+    });
+
+    test('only the expiry itself is ever red', () {
+      expect(item('Work visa', inDays(90 + 200)).urgency, Urgency.chill);
+      expect(item('Work visa', inDays(90 + 61)).urgency, Urgency.chill);
+      expect(item('Work visa', inDays(90 + 60)).urgency, Urgency.soon);
+      expect(item('Work visa', inDays(90)).urgency, Urgency.soon);
+      expect(item('Work visa', inDays(89)).urgency, Urgency.soon, reason: 'late');
+      expect(item('Work visa', inDays(14)).urgency, Urgency.urgent);
+      expect(item('Work visa', inDays(-1)).urgency, Urgency.expired);
+    });
+
+    test('everything else is as it was', () {
+      final car = item('Car insurance', inDays(40));
+      expect(car.dueDate, inDays(40));
+      expect(car.dueIn, 40);
+      expect(car.countdownText, '40 days left');
+      expect(car.dateCaptions(fmt), ['Expires ${fmt(inDays(40))}']);
+      expect(car.renewalNote, isNull);
+      expect(car.renewalText(fmt), isNull);
+      final gym = item('Gym', inDays(40), recurrence: Recurrence.monthly);
+      expect(gym.dueDate, gym.nextDate);
+    });
+  });
+
+  group('reminders', () {
+    const defaults = ReminderDefaults();
+
+    test('a passport gets nine and six months on top of the defaults', () {
+      final p = item('Passport', inDays(400));
+      expect(p.effectiveOffsets(defaults), [276, 184, 90, 30, 7, 1, 0]);
+      expect(
+        p.reminderSummary(defaults),
+        '9 months, 6 months, 3 months, 1 month, 1 week, 1 day & on the day · 09:00',
+      );
+      final plan = planReminders([p], defaults, now);
+      expect(plan.first.offsetDays, 276);
+      expect(plan.first.at, DateTime(today.year, today.month, today.day + 400 - 276, 9));
+    });
+
+    test('a visa gets six and three months, even with shorter defaults', () {
+      final v = item('Work visa', inDays(400));
+      expect(v.effectiveOffsets(const ReminderDefaults(offsets: [7])), [184, 90, 7]);
+      expect(v.effectiveOffsets(defaults), [184, 90, 30, 7, 1, 0], reason: 'three months only once');
+    });
+
+    test('its own choice wins, and off means off', () {
+      expect(item('Passport', inDays(400), offsets: [30]).effectiveOffsets(defaults), [30]);
+      expect(item('Passport', inDays(400), offsets: []).effectiveOffsets(defaults), isEmpty);
+      expect(item('Passport', inDays(400), remind: false).effectiveOffsets(defaults), isEmpty);
+    });
+
+    test('other documents keep the defaults', () {
+      expect(item('Driving licence', inDays(400)).effectiveOffsets(defaults), [90, 30, 7, 1, 0]);
+    });
+
+    test('the longer choices have names', () {
+      expect(ReminderDefaults.choices, containsAll([ReminderDefaults.sixMonths, ReminderDefaults.nineMonths]));
+      expect(offsetShort(184), '6 months');
+      expect(offsetLabel(276), '9 months before');
+    });
+
+    test('say when to renew by, then why it matters, then the usual', () {
+      final due = DateTime(2027, 10, 5);
+      final (early, why) = renewalWords('Passport', TravelDoc.passport, due, 276)!;
+      expect(early, 'Passport: renew by 5 Apr 2027');
+      expect(why, 'It expires 5 Oct 2027, and many countries want 6 months left on a passport.');
+      expect(renewalWords('Passport', TravelDoc.passport, due, 184)!.$1, 'Passport: renew by 5 Apr 2027');
+      final (late, _) = renewalWords('Passport', TravelDoc.passport, due, 90)!;
+      expect(late, 'Passport expires in 90 days');
+      expect(renewalWords('Work visa', TravelDoc.visa, due, 90)!.$1, 'Work visa: renew by 7 Jul 2027');
+      expect(renewalWords('Work visa', TravelDoc.visa, due, 30)!.$1, 'Work visa expires in 30 days');
+      expect(renewalWords('Passport', TravelDoc.passport, due, 7), isNull);
+      expect(renewalWords('Car insurance', null, due, 90), isNull);
+    });
+  });
+
+  test('days are counted right where the clocks change', () {
+    // 23-hour days: a plain difference would lose one.
+    expect(daysBetween(DateTime(2027, 3, 1), DateTime(2027, 4, 1)), 31);
+    expect(daysBetween(DateTime(2027, 3, 1, 23, 59), DateTime(2027, 3, 2)), 1);
+    expect(daysBetween(DateTime(2027, 3, 2), DateTime(2027, 3, 1)), -1);
+  });
+
+  group('renewing', () {
+    test('a passport counts from today, since it runs from the day it’s issued', () {
+      final p = item('Passport', inDays(200));
+      expect(renewBase(p, today), today);
+      expect(webRenewBase(p, today), today);
+    });
+
+    test('anything else carries on from its old date', () {
+      final car = item('Car insurance', inDays(20));
+      expect(renewBase(car, today), inDays(20));
+      expect(webRenewBase(car, today), inDays(20));
+      final visa = item('Work visa', inDays(20));
+      expect(renewBase(visa, today), inDays(20));
+    });
+  });
+
+  group('home, radar and the website', () {
+    test('home shows a passport by its renew-by day, and while it’s late', () {
+      expect(showsOnHome(item('Passport', expiryForRenewalIn(homeDocumentDays))), isTrue);
+      expect(showsOnHome(item('Passport', expiryForRenewalIn(homeDocumentDays + 5))), isFalse);
+      expect(showsOnHome(item('Passport', inDays(178))), isTrue, reason: 'late');
+      expect(showsOnHome(item('Passport', inDays(178), category: MemoryCategory.other)), isTrue);
+      expect(showsOnHome(item('Licence', inDays(178))), isFalse);
+    });
+
+    test('the website lists it by the same day', () {
+      final p = item('Passport', expiryForRenewalIn(10));
+      final car = item('Car insurance', inDays(40));
+      expect(vaultOrder([car, p]).map((m) => m.title), ['Passport', 'Car insurance']);
+      expect(itemDueText(p), '10d to renew');
+      expect(itemDueText(car), 'In 40 days');
+      expect(itemDueText(item('Passport', inDays(170))), 'Renew now');
+      expect(dueSummary([p, car]), 'One thing is due in the next two weeks.');
+    });
+  });
+
+  Widget app(Widget home, List<Memory> items) => ProviderScope(
+    overrides: [
+      settingsProvider.overrideWith(() => _Settings(const AppSettings(onboarded: true))),
+      vaultProvider.overrideWith(() => _Vault(items)),
+      tagsProvider.overrideWith((ref) async => const <Tag>[]),
+      archivedProvider.overrideWith((ref) async => const <Memory>[]),
+      remindersProvider.overrideWith((ref, id) async => const <Reminder>[]),
+      upcomingEventsProvider.overrideWith((ref) async => const []),
+      biometricProvider.overrideWith((ref) async => Biometric.faceId),
+    ],
+    child: MaterialApp(theme: AppTheme.build(Brightness.light), home: home),
+  );
+
+  void window(WidgetTester tester, {double textScale = 1}) {
+    tester.view.physicalSize = const Size(320, 2400);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+
+  Future<void> show(WidgetTester tester, Widget home, List<Memory> items) async {
+    await tester.pumpWidget(app(home, items));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  testWidgets('radar has a Renew now group, and puts a renewal among what’s close', (tester) async {
+    window(tester);
+    await show(tester, const Scaffold(body: RadarScreen()), [
+      item('Late passport', inDays(170)),
+      item('Passport', expiryForRenewalIn(10)),
+      item('Car insurance', inDays(40)),
+      item('Licence', inDays(170)),
+    ]);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(find.text('NEXT 2 WEEKS  ·  1'), findsOneWidget);
+    expect(find.text('RENEW NOW  ·  1'), findsOneWidget);
+    expect(top('Passport'), lessThan(top('Late passport')));
+    expect(top('Late passport'), lessThan(top('Car insurance')));
+    expect(top('Car insurance'), lessThan(top('Licence')));
+    expect(find.text('10d to renew'), findsOneWidget);
+    expect(find.text('Renew now'), findsOneWidget);
+    expect(find.text('Expires ${fmt(inDays(170))}'), findsOneWidget, reason: 'the late one says when it runs out');
+    expect(find.text('2'), findsOneWidget, reason: 'Soon counts the late one and the insurance');
+    await finish(tester);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('an item’s page says when and why, on a narrow phone at ${scale}x text', (tester) async {
+      window(tester, textScale: scale);
+      final e = expiryForRenewalIn(20);
+      await show(tester, const MemoryDetailScreen(memoryId: 'Passport'), [item('Passport', e)]);
+      final long = DateFormat('EEEE, d MMMM yyyy').format(inDays(20));
+      expect(find.text('Renew by $long'), findsOneWidget);
+      expect(
+        find.text(
+          'Expires ${DateFormat('d MMMM yyyy').format(e)}. Many countries want 6 months left on a passport.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('20'), findsOneWidget);
+      expect(find.text('days to renew'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+
+    testWidgets('the Up next card and a row fit at ${scale}x text', (tester) async {
+      window(tester, textScale: scale);
+      final p = item('Passport', expiryForRenewalIn(20));
+      await show(
+        tester,
+        Scaffold(
+          body: ListView(
+            children: [
+              HeroCard(memory: p),
+              MemoryList(items: [p, item('Work visa', inDays(3000))]),
+            ],
+          ),
+        ),
+        [p],
+      );
+      expect(find.text('20d to renew'), findsOneWidget);
+      expect(find.text('2910d to renew'), findsOneWidget);
+      expect(tester.getSize(find.text('Work visa')).width, greaterThan(30), reason: 'the title keeps some room');
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+  }
+
+  testWidgets('the reminder sheet shows the earlier ones, and saves only a change', (tester) async {
+    window(tester);
+    ReminderChoice? choice;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.build(Brightness.light),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => choice = await showReminderSheet(
+              context,
+              defaults: const ReminderDefaults(offsets: [7, 0]),
+              early: TravelDoc.passport.earlyOffsets,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your defaults, plus earlier'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(choice!.offsets, isNull, reason: 'still following the defaults');
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('9 months'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(choice!.offsets, [184, 7, 0], reason: 'one taken off, the rest kept');
+  });
+}
+
+class _Settings extends SettingsNotifier {
+  _Settings(this._initial);
+  final AppSettings _initial;
+
+  @override
+  AppSettings build() => _initial;
+}
+
+class _Vault extends VaultNotifier {
+  _Vault(this._seed);
+  final List<Memory> _seed;
+
+  @override
+  Future<List<Memory>> build() async => _seed;
+}

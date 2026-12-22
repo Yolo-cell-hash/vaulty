@@ -788,10 +788,11 @@ final archivedProvider = FutureProvider<List<Memory>>((ref) async {
   return repository.loadAll(archived: true);
 });
 
-/// Items with an expiry date, most urgent first.
+/// Items with an expiry date, most urgent first. A passport or visa takes its
+/// place by when to renew it, not by when it expires.
 final radarProvider = Provider<List<Memory>>((ref) {
   final items = ref.watch(vaultProvider).value ?? const <Memory>[];
-  return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
+  return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
 });
 
 /// How many days ahead the home screen shows a document (passport, licence,
@@ -803,11 +804,13 @@ const homeDocumentDays = 150;
 const homeOtherDays = 60;
 
 /// Whether [m] is close enough to show on the home screen. Overdue items
-/// always are.
+/// always are, and so is a passport or visa that should be renewed by now.
 bool showsOnHome(Memory m) {
-  final days = m.daysLeft;
+  final days = m.dueIn;
   if (days == null) return false;
-  return days <= (m.category == MemoryCategory.expiryDoc ? homeDocumentDays : homeOtherDays);
+  if (m.isRenewalLate) return true;
+  final document = m.category == MemoryCategory.expiryDoc || m.renewBy != null;
+  return days <= (document ? homeDocumentDays : homeOtherDays);
 }
 
 /// The Radar's items that are close enough for the home screen, most urgent

@@ -6,6 +6,7 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:intl/intl.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
@@ -46,6 +47,34 @@ List<PlannedReminder> planReminders(List<Memory> memories, ReminderDefaults defa
   }
   planned.sort((a, b) => a.at.compareTo(b.at));
   return planned.take(limit).toList();
+}
+
+/// What a reminder says about a passport or visa: when to renew it by, and why
+/// that's before it expires. Null in the last weeks, when the expiry itself is
+/// the news, and for everything else.
+(String, String)? renewalWords(String title, TravelDoc? doc, DateTime due, int days) {
+  if (doc == null || days < 30) return null;
+  final fmt = DateFormat('d MMM yyyy');
+  final by = doc.renewBy(due);
+  final late = daysBetween(by, due) > days;
+  return switch ((doc, late)) {
+    (TravelDoc.passport, false) => (
+      '$title: renew by ${fmt.format(by)}',
+      'It expires ${fmt.format(due)}, and many countries want 6 months left on a passport.',
+    ),
+    (TravelDoc.visa, false) => (
+      '$title: renew by ${fmt.format(by)}',
+      'It expires ${fmt.format(due)}, and visas can take weeks to renew.',
+    ),
+    (TravelDoc.passport, true) => (
+      '$title expires in $days days',
+      'Many countries want 6 months left on a passport. Renew it before your next trip.',
+    ),
+    (TravelDoc.visa, true) => (
+      '$title expires in $days days',
+      'Visas can take weeks to renew. Not started yet? Now’s the time.',
+    ),
+  };
 }
 
 /// Schedules reminders with the OS alarm/notification queue only.
@@ -196,6 +225,8 @@ class NotificationService {
 
   static (String, String) _copy(Memory m, DateTime occurrence, int days) {
     final t = m.title;
+    final renewal = renewalWords(t, m.renewBy == null ? null : m.travelDoc, occurrence, days);
+    if (renewal != null) return renewal;
     String inDays(String verb) => switch (days) {
       0 => '$verb today',
       1 => '$verb tomorrow',

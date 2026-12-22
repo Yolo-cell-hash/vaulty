@@ -466,12 +466,16 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
               style: context.type.caption,
             ),
           ],
+          if (preview!.renewalText(dateFmt.format) case final text?) ...[
+            const SizedBox(height: 8),
+            Text(text, style: context.type.caption),
+          ],
           const SizedBox(height: 12),
           VCard(
             padding: EdgeInsets.zero,
             child: ListRow(
               title: 'Reminders',
-              subtitle: preview!.reminderSummary(defaults),
+              subtitle: preview.reminderSummary(defaults),
               glyph: _remind ? G.bell : G.eyeOff,
               onTap: () async {
                 final choice = await showReminderSheet(
@@ -481,6 +485,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                   minutes: _reminderMinutes,
                   remind: _remind,
                   recurrence: _recurrence,
+                  early: preview.earlyOffsets,
                 );
                 if (choice == null) return;
                 setState(() {
