@@ -121,13 +121,16 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   /// Back in an account that already has a vault: it restores from there,
   /// and the questions are skipped. This phone's own settings stay as they are.
   Future<void> _finishReturning() async {
+    // First, or a phone with the lock on would ask for it here.
+    ref.read(unlockedProvider.notifier).set(true);
     await ref
         .read(settingsProvider.notifier)
         .change((s) => s.copyWith(onboarded: true, signedOut: false).withStreakTick(DateTime.now()));
-    ref.read(unlockedProvider.notifier).set(true);
   }
 
   Future<void> _finish() async {
+    // First, or a lock turned on here would ask again right away.
+    ref.read(unlockedProvider.notifier).set(true);
     await ref
         .read(settingsProvider.notifier)
         .change(
@@ -148,7 +151,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               )
               .withStreakTick(DateTime.now()),
         );
-    ref.read(unlockedProvider.notifier).set(true);
   }
 
   @override

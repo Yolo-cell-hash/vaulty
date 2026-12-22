@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -7,23 +6,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'screens/home_shell.dart';
-import 'screens/lock_screen.dart';
 import 'screens/memory_detail_screen.dart';
 import 'screens/onboarding/onboarding_flow.dart';
 import 'screens/sign_in_gate_screen.dart';
 import 'services/account_service.dart';
 import 'services/analytics.dart';
-import 'services/attachment_store.dart';
-import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 import 'services/settings.dart';
 import 'state/account_state.dart';
 import 'state/calendar_state.dart';
 import 'state/sync_state.dart';
 import 'state/usage_state.dart';
-import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
-import 'widgets/common.dart';
+import 'widgets/app_lock.dart';
 import 'widgets/splash_intro.dart';
 
 class VaultyApp extends ConsumerStatefulWidget {
@@ -40,11 +35,6 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   late final AppLifecycleListener _lifecycle;
   final _screens = ScreenObserver();
   StreamSubscription<String>? _taps;
-  bool _obscured = false;
-  DateTime? _hiddenAt;
-
-  /// How long the app may sit in the background before it re-locks.
-  static const _grace = Duration(seconds: 20);
 
   @override
   void initState() {
@@ -91,37 +81,11 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     // Item sync listens only while the app is open (does nothing with accounts off).
     if (s == AppLifecycleState.resumed) ref.read(itemSyncProvider.notifier).resumed();
     if (s == AppLifecycleState.paused) ref.read(itemSyncProvider.notifier).paused();
-    final settings = ref.read(settingsProvider);
-    if (!settings.lockEnabled || AuthService.externalFlowActive) {
-      if (_obscured) setState(() => _obscured = false);
-      return;
-    }
-    switch (s) {
-      case AppLifecycleState.inactive:
-        setState(() => _obscured = true);
-      case AppLifecycleState.hidden || AppLifecycleState.paused:
-        _hiddenAt ??= DateTime.now();
-        setState(() => _obscured = true);
-      case AppLifecycleState.resumed:
-        // Face ID may have been set up in Settings while we were away.
-        ref.invalidate(biometricProvider);
-        final away = _hiddenAt == null ? Duration.zero : DateTime.now().difference(_hiddenAt!);
-        _hiddenAt = null;
-        if (away >= _grace) {
-          ref.read(unlockedProvider.notifier).set(false);
-          AttachmentStore.clearCache();
-        }
-        setState(() => _obscured = false);
-      case AppLifecycleState.detached:
-        break;
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
-    final unlocked = ref.watch(unlockedProvider);
-    final locked = settings.onboarded && settings.lockEnabled && !unlocked;
     final introDone = ref.watch(splashDoneProvider);
     ref.watch(usageProvider);
 
@@ -150,9 +114,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
           maxScaleFactor: 2,
           child: Stack(
             children: [
-              ?child,
-              if (locked) const Positioned.fill(child: LockScreen()),
-              if (_obscured && !locked) const Positioned.fill(child: _PrivacyCover()),
+              AppLock(child: child ?? const SizedBox.shrink()),
               // Launch intro sits above everything and hands off from the native splash.
               if (!introDone)
                 Positioned.fill(child: SplashIntro(onDone: () => ref.read(splashDoneProvider.notifier).finish())),
@@ -215,24 +177,5 @@ class _ScrollBehavior extends MaterialScrollBehavior {
       return CupertinoScrollbar(controller: details.controller, child: child);
     }
     return super.buildScrollbar(context, child, details);
-  }
-}
-
-/// Hides vault contents in the OS app switcher.
-class _PrivacyCover extends StatelessWidget {
-  const _PrivacyCover();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.vc;
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-      // Material (not ColoredBox) so the wordmark gets default text styling;
-      // this overlay sits above the Navigator.
-      child: Material(
-        color: c.bg.withValues(alpha: .9),
-        child: const Center(child: Wordmark(size: 40)),
-      ),
-    );
   }
 }
