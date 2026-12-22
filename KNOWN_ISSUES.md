@@ -12,6 +12,18 @@ medium, low.
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
+| [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) | Import from calendar: the Import button fills the whole screen and hides the list of dates | UI | high | Open | Round 15, Android + iOS |
+| [#79](https://github.com/Yolo-cell-hash/vaulty/issues/79) | iPhone calendar sync: a double tap, or on and off quickly, leaves a Vaulty calendar the app forgets. Its titles and dates stay after turning sync off or signing out, and import brings them back as duplicates | functional | high | Open | Round 15, iOS |
+| [#80](https://github.com/Yolo-cell-hash/vaulty/issues/80) | Prices with thousands separators are saved wrong (₹2,500 becomes ₹2,50; ₹1,00,000 becomes ₹1,00) | functional | high | Open | Round 15, Android |
+| [#81](https://github.com/Yolo-cell-hash/vaulty/issues/81) | Card numbers and some lock codes aren't recognised as private, so they show in titles and notes; Aadhaar numbers are labelled Phone | functional | high | Open | Round 15, Android |
+| [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) | Onboarding: a double tap on Turn on reminders skips the account step | functional | medium | Open | Round 15, Android |
+| [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) | Quick capture misses weekdays ("next Tuesday") and some dates ("renews 5th"), and says appointments expire | functional | medium | Open | Round 15, Android + iOS |
+| [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) | Emoji cut in half ("�") at the end of long group names and titles | UI | low | Open | Round 15, Android + iOS |
+| [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) | Recovery key screen: the Close button does nothing | UI | low | Open | Round 15, Android |
+| [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) | Search: "wifi" doesn't find "Wi-Fi" | functional | low | Open | Round 15, Android |
+| [#87](https://github.com/Yolo-cell-hash/vaulty/issues/87) | Templates save their blank details, shown as dots on private items | functional | low | Open | Round 15, iOS |
+| [#88](https://github.com/Yolo-cell-hash/vaulty/issues/88) | People & tags: people's photos are squashed into ovals | UI | low | Open | Round 15, iOS |
+| [#89](https://github.com/Yolo-cell-hash/vaulty/issues/89) | Small UI, wording and accessibility fixes (list in the issue) | UI | low | Open | Round 15, Android + iOS |
 
 Fixed:
 
