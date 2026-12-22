@@ -35,6 +35,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 |---|---|---|
 | Memories: titles, notes, details, dates, people and tags | An SQLCipher database in the app's private storage | AES-256. The key is generated on the device and held in the Android Keystore or iOS Keychain. |
 | Photos you attach or scan | Files in the app's private storage. Once there are more than about 150 MB of them, photos you haven't opened for a while may leave the phone if they're already in your account, and come back from your account when you open them. | AES-256-GCM, with a key held in the Keystore or Keychain |
+| Things you share to Vaulty from another app, until you save them or turn them down | A separate folder in the app's private storage | Encrypted as soon as they arrive, with a key held in the Keystore or Keychain. Left out of backups, and erased when you sign out. |
 | Preferences: your first name (optional), onboarding goals, reminder time, theme, app-lock setting | Android Keystore-backed storage or the iOS Keychain | Encrypted by the operating system |
 | Scheduled reminders | Your phone's notification scheduler | Local only |
 | Your account: account ID, email address, name if shared, sign-in provider | Firebase Authentication (Google) | Encrypted in transit and at rest by Google |
@@ -48,6 +49,7 @@ Your preferences and reminders stay on your phone. What goes to your account is 
 |---|---|---|
 | Camera | To scan a document, card or label | Only when you tap **Scan a document** |
 | Photos | To read text from a picture you pick | Only when you pick one |
+| Share sheet | To add photos, files or text you send to Vaulty from another app | Only when you pick **Vaulty** there. Vaulty gets what you shared and nothing else from that app. |
 | Face ID, fingerprint or device PIN | To lock the app | Only if you turn on app lock. Vaulty gets a yes or no from the system and never sees your biometrics. |
 | Notifications | Reminders before something is due | You can turn them off in the app or in system settings |
 | Calendars | To import dates, to show your events on the Radar, and to keep the optional Vaulty calendar | Only when you tap **Import from calendar**, or turn on **Show events on the Radar** or **Show dates in my calendar** |
