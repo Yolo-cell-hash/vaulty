@@ -302,8 +302,15 @@ class MeScreen extends ConsumerWidget {
     final settings = ref.read(settingsProvider.notifier);
     if (!on) {
       try {
-        await vault.stopCalendarSync();
-        toast('Removed the Vaulty calendar', icon: G.calendar);
+        if (await vault.stopCalendarSync()) {
+          toast('Removed the Vaulty calendar', icon: G.calendar);
+        } else {
+          toast(
+            'Turned off. Allow calendar access so Vaulty can remove its calendar',
+            icon: G.calendar,
+            action: const ToastAction('Settings', CalendarService.openSettings),
+          );
+        }
       } catch (e) {
         toast('Couldn’t remove the calendar: $e', icon: G.warning);
       }
@@ -345,7 +352,11 @@ class MeScreen extends ConsumerWidget {
       );
     } catch (e) {
       // Nothing half-made stays behind.
-      await vault.stopCalendarSync().catchError((Object e) => debugPrint('calendar removal failed: $e'));
+      try {
+        await vault.stopCalendarSync();
+      } catch (e) {
+        debugPrint('calendar removal failed: $e');
+      }
       toast('Couldn’t set up the calendar: $e', icon: G.warning);
     }
   }

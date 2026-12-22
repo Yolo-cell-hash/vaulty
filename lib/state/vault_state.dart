@@ -42,6 +42,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       }
     });
     _schedule(items);
+    unawaited(_clearLeftCalendar().catchError((Object e) => debugPrint('clearing an old calendar failed: $e')));
     return items;
   }
 
@@ -115,14 +116,24 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   /// Turns calendar sync off and deletes Vaulty's calendar with it, once a
-  /// sync that's already writing to it is done.
-  Future<void> stopCalendarSync() async {
-    final settings = ref.read(settingsProvider.notifier);
-    await settings.change((s) => s.copyWith(calendarSync: false));
-    await _calendarSerial(() async {
-      await CalendarService.removeCalendar(ref.read(settingsProvider).calendarId);
-      await settings.change((s) => s.copyWith(calendarId: ''));
-    });
+  /// sync that's already writing to it is done. Returns whether it's gone:
+  /// without calendar access it stays until [_clearLeftCalendar].
+  Future<bool> stopCalendarSync() async {
+    await ref.read(settingsProvider.notifier).change((s) => s.copyWith(calendarSync: false));
+    return _calendarSerial(_removeCalendar);
+  }
+
+  /// Deletes a calendar that couldn't be when sync was turned off, once
+  /// Vaulty may use the phone's calendars again.
+  Future<void> _clearLeftCalendar() => _calendarSerial(() async {
+    if (ref.read(settingsProvider).calendarSync) return;
+    if (await CalendarService.leftBehind() && await CalendarService.hasAccess()) await _removeCalendar();
+  });
+
+  Future<bool> _removeCalendar() async {
+    await CalendarService.removeCalendar(ref.read(settingsProvider).calendarId);
+    await ref.read(settingsProvider.notifier).change((s) => s.copyWith(calendarId: ''));
+    return !await CalendarService.leftBehind();
   }
 
   /// Re-plans every reminder (e.g. after the default time changes).

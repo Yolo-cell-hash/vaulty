@@ -144,6 +144,47 @@ void main() {
       expect(phone.calendars, isEmpty);
     });
 
+    test('turning it off says whether the calendar is gone', () async {
+      await turnOn();
+      expect(await vault().stopCalendarSync(), isTrue);
+      await turnOn();
+      phone.access = false;
+      expect(await vault().stopCalendarSync(), isFalse);
+      expect(phone.calendars, hasLength(1));
+    });
+
+    test('a calendar that couldn’t be deleted goes when Vaulty next opens with access', () async {
+      await turnOn();
+      phone.access = false;
+      await vault().stopCalendarSync();
+
+      Future<void> reopen() async {
+        initialSettings = settings();
+        container.dispose();
+        container = ProviderContainer();
+        await container.read(vaultProvider.future);
+        await pumpEventQueue();
+      }
+
+      await reopen();
+      expect(phone.calendars, hasLength(1), reason: 'still no access');
+      phone.access = true;
+      await reopen();
+      expect(phone.calendars, isEmpty);
+      expect(await CalendarService.leftBehind(), isFalse);
+    });
+
+    test('opening Vaulty with sync on keeps its calendar', () async {
+      await turnOn();
+      initialSettings = settings();
+      container.dispose();
+      container = ProviderContainer();
+      await container.read(vaultProvider.future);
+      await pumpEventQueue();
+      expect(phone.titles.single, hasLength(2));
+      expect(phone.made, 1);
+    });
+
     test('turning it off without calendar access keeps the calendar in mind', () async {
       await turnOn();
       phone.access = false;

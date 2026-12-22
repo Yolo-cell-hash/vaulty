@@ -313,7 +313,7 @@ abstract final class CalendarService {
   }
 
   /// Whether a calendar Vaulty made may still be on this phone.
-  static Future<bool> leftBehind() async => (await _madeIds()).isNotEmpty;
+  static Future<bool> leftBehind() async => supported && (await _madeIds()).isNotEmpty;
 
   /// The ids of the calendars Vaulty made on this phone and hasn't deleted.
   static Future<Set<String>> _madeIds() async =>
