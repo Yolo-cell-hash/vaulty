@@ -24,6 +24,7 @@ medium, low.
 | [#87](https://github.com/Yolo-cell-hash/vaulty/issues/87) | Templates save their blank details, shown as dots on private items | functional | low | Open | Round 15, iOS |
 | [#88](https://github.com/Yolo-cell-hash/vaulty/issues/88) | People & tags: people's photos are squashed into ovals | UI | low | Open | Round 15, iOS |
 | [#89](https://github.com/Yolo-cell-hash/vaulty/issues/89) | Small UI, wording and accessibility fixes (list in the issue) | UI | low | Open | Round 15, Android + iOS |
+| [#92](https://github.com/Yolo-cell-hash/vaulty/issues/92) | Turning on App lock asks twice, and the app doesn't lock while a prompt is unanswered | functional | medium | Open | Testing renew-by dates, iOS |
 
 Fixed:
 
