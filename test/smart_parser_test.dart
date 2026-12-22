@@ -105,6 +105,127 @@ void main() {
     expect(p.category, MemoryCategory.subscription);
   });
 
+  group('prices keep every digit (#80)', () {
+    const prices = {
+      'Rent ₹2,500': '₹2,500',
+      'Laptop ₹12,500': '₹12,500',
+      'Loan ₹1,00,000': '₹1,00,000',
+      'Bonus ₹12,34,567.50': '₹12,34,567.50',
+      r'Laptop $1,250.50': r'$1,250.50',
+      'Sofa €1.250,50': '€1.250,50',
+      'Lunch €15,49': '€15,49',
+      'Lunch ₹500, 20 Jan': '₹500',
+      'Deposit ₹15000': '₹15000',
+      r'Netflix $15.49/mo': r'$15.49/mo',
+      'Netflix ₹1,499 per month': '₹1,499/mo',
+      'Rent 2,500 INR': '2,500 INR',
+      'Fees 1,20,000 per year': '1,20,000/yr',
+    };
+    for (final MapEntry(key: text, value: price) in prices.entries) {
+      test(text, () => expect(field(parser.parseText(text), 'Price'), price));
+    }
+
+    test('in a labelled value, typed or scanned', () {
+      expect(field(parser.parseText('Policy no 9812, premium: 12,500'), 'Premium'), '12,500');
+      final scan = parser.parseOcr('CAR INSURANCE\nValid until: 14 Mar 2027\nPremium: Rs 12,500\nName: SAMPLE PERSON');
+      expect(field(scan, 'Premium'), 'Rs 12,500');
+      expect(field(scan, 'Name'), 'SAMPLE PERSON');
+    });
+
+    test('a comma outside a number still ends the value', () {
+      expect(field(parser.parseText('Paint: Chantilly Lace OC-65, matte'), 'Paint'), 'Chantilly Lace OC-65');
+      expect(field(parser.parseText('Sizes: 12, 13'), 'Sizes'), '12');
+    });
+  });
+
+  group('private numbers are masked (#81)', () {
+    // The usual test numbers for cards; none is a real account.
+    const cards = {
+      'Credit card 4111 1111 1111 1111 expires 08/29': '4111 1111 1111 1111',
+      'Card number is 5555555555554444': '5555555555554444',
+      'Card: 4111 1111 1111 1111': '4111 1111 1111 1111',
+      'Amex 3782 822463 10005': '3782 822463 10005',
+      'Visa 4111-1111-1111-1111': '4111-1111-1111-1111',
+      '4111 1111 1111 1111': '4111 1111 1111 1111',
+      'Library card 1234 5678 9012 3456': '1234 5678 9012 3456',
+    };
+    for (final MapEntry(key: text, value: number) in cards.entries) {
+      test('card: $text', () {
+        final p = parser.parseText(text);
+        expect(field(p, 'Card #'), number);
+        expect(p.isSensitive, isTrue);
+        expect(p.title, isNot(matches(r'\d{4}')));
+      });
+    }
+
+    test('a card keeps its name and expiry', () {
+      final p = parser.parseText('Credit card 4111 1111 1111 1111 expires 08/29');
+      expect(p.title, 'Credit Card');
+      expect(p.expiry, DateTime(2029, 8, 31));
+    });
+
+    test('a scanned card is private too', () {
+      final p = parser.parseOcr('SAMPLE BANQUE\n4111 1111 1111 1111\nSAMPLE PERSON');
+      expect(field(p, 'Card #'), '4111 1111 1111 1111');
+      expect(p.isSensitive, isTrue);
+    });
+
+    test('other long numbers aren’t taken for cards', () {
+      expect(field(parser.parseText('IMEI 490154203237518'), 'IMEI'), '490154203237518');
+      expect(field(parser.parseText('Tracking # 512345678901234'), 'Tracking #'), '512345678901234');
+      expect(field(parser.parseText('Joe +91 98765 43210'), 'Phone'), '+91 98765 43210');
+      for (final text in ['Call 9876543210 9876543211', 'Phone 0091 98765 43210', 'Parcel 4111 1111 1111 1112']) {
+        expect(field(parser.parseText(text), 'Card #'), isNull, reason: text);
+      }
+    });
+
+    test('the last four of a card are not a secret', () {
+      expect(parser.parseText('Visa card 4412 renews on the 5th').isSensitive, isFalse);
+    });
+
+    test('Aadhaar numbers are labelled as such', () {
+      for (final text in [
+        'Aadhaar 1234 5678 9012',
+        'My Aadhaar card number is 1234 5678 9012',
+        'Aadhar: 1234 5678 9012',
+        'adhaar no. 123456789012',
+      ]) {
+        final p = parser.parseText(text);
+        expect(field(p, 'Aadhaar #')?.replaceAll(' ', ''), '123456789012', reason: text);
+        expect(field(p, 'Phone'), isNull, reason: text);
+        expect(p.isSensitive, isTrue, reason: text);
+        expect(p.title, isNot(matches(r'\d{4}')), reason: text);
+      }
+    });
+
+    const codes = {
+      'Bike lock, code 4471': ('Bike Lock Code', '4471'),
+      'Locker 12 code 0042': ('Locker 12 Code', '0042'),
+      'Locker 12, code 0042': ('Locker 12 Code', '0042'),
+      'Locker #12 code: 0042': ('Locker #12 Code', '0042'),
+      'Building 5 door code 1234#': ('Building 5 Door Code', '1234#'),
+      'gym locker code for joe 4412': ('Gym Locker Code For Joe', '4412'),
+      'Gate code at the farm is 7788': ('Gate Code At The Farm', '7788'),
+      'Code for the bike lock is 4471': ('Code For The Bike Lock', '4471'),
+      'Code for locker 12: 0042': ('Code For Locker 12', '0042'),
+    };
+    for (final MapEntry(key: text, value: (title, code)) in codes.entries) {
+      test('lock: $text', () {
+        final p = parser.parseText(text);
+        expect(p.title, title);
+        expect(field(p, 'Code'), code);
+        expect(p.isSensitive, isTrue);
+        expect(p.category, MemoryCategory.staticFact);
+      });
+    }
+
+    test('codes that open nothing stay as they were', () {
+      for (final text in ['Zip code 560001', 'Promo code 1234', 'Building 5 has 12 floors']) {
+        expect(parser.parseText(text).isSensitive, isFalse, reason: text);
+      }
+    });
+  });
+
   group('parser fixes (#38)', () {
     test('a price with no currency sign goes in the details, not the title', () {
       final p = parser.parseText('Netflix 15.49 per month renews on the 5th');
