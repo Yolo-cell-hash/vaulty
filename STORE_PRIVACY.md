@@ -121,7 +121,7 @@ Other Play Console items:
 | Data | Leaves the device? |
 |---|---|
 | Account: ID, email, name if shared, provider | To Firebase Authentication |
-| Vault items | Only sealed on the phone (each under its own key, locked by the vault key), to Firestore, with a version, a change time and a deleted flag. Also a user-initiated `.vault` export, protected by a password. |
+| Vault items | Only sealed on the phone (each under its own key, locked by the vault key), to Firestore, with a version, a change time and a deleted flag. |
 | Photos | Only sealed on the phone, to Cloud Storage for Firebase |
 | Vault key | Only sealed under the recovery key, to Firestore; also to iCloud Keychain (iPhone) or Block Store (Android), in the user's own account |
 | Device approval request | To Firestore: a public key, "An iPhone"/"An Android phone", a time; deleted after use |

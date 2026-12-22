@@ -279,33 +279,24 @@ Future<T?> showActionSheet<T>(BuildContext context, List<(String label, T value)
   );
 }
 
-/// What was picked on [confirmWithBackupOffer].
-enum BackupFirst { backUp, confirm }
-
-/// Asks before deleting something that can't be undone, with a way to make a
-/// .vault backup first. iOS: an action sheet. Android: a bottom sheet. Null
-/// when cancelled.
-Future<BackupFirst?> confirmWithBackupOffer(
+/// Asks before deleting something that can't be undone. iOS: an action
+/// sheet. Android: a bottom sheet. True only when [confirm] was picked.
+Future<bool> confirmCannotUndo(
   BuildContext context, {
   required String title,
   required String message,
   required String confirm,
-}) {
-  const backUpLabel = 'Make a backup first';
+}) async {
   if (context.isCupertino) {
-    return showCupertinoModalPopup<BackupFirst>(
+    final picked = await showCupertinoModalPopup<bool>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
         title: Text(title),
         message: Text(message),
         actions: [
           CupertinoActionSheetAction(
-            onPressed: () => Navigator.pop(ctx, BackupFirst.backUp),
-            child: const Text(backUpLabel),
-          ),
-          CupertinoActionSheetAction(
             isDestructiveAction: true,
-            onPressed: () => Navigator.pop(ctx, BackupFirst.confirm),
+            onPressed: () => Navigator.pop(ctx, true),
             child: Text(confirm),
           ),
         ],
@@ -316,8 +307,9 @@ Future<BackupFirst?> confirmWithBackupOffer(
         ),
       ),
     );
+    return picked ?? false;
   }
-  return showVSheet<BackupFirst>(
+  final picked = await showVSheet<bool>(
     context,
     (ctx) => SafeArea(
       child: Padding(
@@ -330,14 +322,6 @@ Future<BackupFirst?> confirmWithBackupOffer(
             const SizedBox(height: 10),
             Text(message, style: ctx.type.bodySoft),
             const SizedBox(height: 20),
-            VButton(
-              label: backUpLabel,
-              icon: G.download,
-              kind: ButtonStyleKind.outline,
-              height: 48,
-              onPressed: () => Navigator.pop(ctx, BackupFirst.backUp),
-            ),
-            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
@@ -354,7 +338,7 @@ Future<BackupFirst?> confirmWithBackupOffer(
                     label: confirm,
                     kind: ButtonStyleKind.danger,
                     height: 48,
-                    onPressed: () => Navigator.pop(ctx, BackupFirst.confirm),
+                    onPressed: () => Navigator.pop(ctx, true),
                   ),
                 ),
               ],
@@ -365,6 +349,7 @@ Future<BackupFirst?> confirmWithBackupOffer(
     ),
     isScrollControlled: true,
   );
+  return picked ?? false;
 }
 
 // ------------------------------------------------------------------- menus --

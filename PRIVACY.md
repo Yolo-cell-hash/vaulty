@@ -40,7 +40,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 | Your account: account ID, email address, name if shared, sign-in provider | Firebase Authentication (Google) | Encrypted in transit and at rest by Google |
 | The encrypted copy of your vault: each item, its photos, and your vault key | Firestore (Google Cloud, India) and Cloud Storage for Firebase | Encrypted on your phone first, with keys we never have. See [Accounts](#accounts). |
 
-Your preferences and reminders stay on your phone. What goes to your account is either needed to sign you in, or encrypted so that only your phones can read it. The other exception is [usage data](#usage-data), which includes a few preferences, namely your theme, which features are switched on and the goals you picked. Never your name. On Android, the vault on the phone is excluded from Google cloud backup and from device-to-device transfer; to move phones, sign in on the new one. You can also use **You → Backup → Create backup**. That file is encrypted with a password you choose (AES-256-GCM, with the key derived through PBKDF2-SHA256 over 600,000 iterations). You decide where the file goes, and without the password it cannot be read, including by us.
+Your preferences and reminders stay on your phone. What goes to your account is either needed to sign you in, or encrypted so that only your phones can read it. The other exception is [usage data](#usage-data), which includes a few preferences, namely your theme, which features are switched on and the goals you picked. Never your name. On Android, the vault on the phone is excluded from Google cloud backup and from device-to-device transfer; to move phones, sign in on the new one.
 
 ## Permissions
 
@@ -49,7 +49,7 @@ Your preferences and reminders stay on your phone. What goes to your account is 
 | Camera | To scan a document, card or label | Only when you tap **Scan a document** |
 | Photos | To read text from a picture you pick | Only when you pick one |
 | Face ID, fingerprint or device PIN | To lock the app | Only if you turn on app lock. Vaulty gets a yes or no from the system and never sees your biometrics. |
-| Notifications | Reminders before something is due, and backup reminders | You can turn them off in the app or in system settings |
+| Notifications | Reminders before something is due | You can turn them off in the app or in system settings |
 | Calendars | To import dates, to show your events on the Radar, and to keep the optional Vaulty calendar | Only when you tap **Import from calendar**, or turn on **Show events on the Radar** or **Show dates in my calendar** |
 | Run at startup (Android) | To restore scheduled reminders after a reboot | Automatic |
 
@@ -85,7 +85,7 @@ We use these only to run your account: to sign you in, to show you which account
 
 **Signing out** sends any last changes to your account, then erases the vault from that phone: items, photos and reminders. If something hasn't reached your account yet, Vaulty warns you first. Sign in again and it comes back. A phone that holds one account's vault never hands it to another account: signing in with a different account asks to erase the phone first.
 
-**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. It also erases your vault from that phone; before you confirm, Vaulty offers to make a .vault backup first. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
+**Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. It also erases your vault from that phone. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
 
 ## The website
 
@@ -111,8 +111,8 @@ Vaulty uses **Google Analytics for Firebase** to show us how the app is used, so
 
 **What is sent**
 
-- Which screens you open, and which actions you take: adding, editing, searching, importing, backing up.
-- Which features are on: calendar, app lock, theme, reminders, backups, and the goals you picked when you started.
+- Which screens you open, and which actions you take: adding, editing, searching, importing.
+- Which features are on: calendar, app lock, theme, reminders, and the goals you picked when you started.
 - Rough numbers, always as a range. "4-10 items" or "1-3 found", never an exact count.
 - For an item you add: its category, how it was added, and whether it has a date, a repeat, a photo, a person or a tag, or is marked secret. Nothing of what it says.
 - What Google Analytics adds: phone model, operating system and app version, language, time zone, which store the app came from, when you first opened it, and how long you use it. Google works out your approximate location from your internet address. Vaulty never asks for your location.
@@ -207,7 +207,7 @@ Wherever you live, you can ask us to:
 - **See your data**: a summary of what we hold about you and how we use it, and who we've shared it with.
 - **Correct it**: fix or complete details that are wrong. You can change most of them in the app.
 - **Delete it**: see [Delete your data](/delete-account/).
-- **Export it**: your vault, from the app, with **You → Backup**. We can't read the copy on our servers, so we can't export it for you; we can send you your account details.
+- **Export it**: we can't read the copy of your vault on our servers, so we can't export it for you; we can send you your account details.
 - **Withdraw consent**: for usage data, under **You → Share usage data**.
 - **Object or restrict** how we use your data, where the GDPR gives you that right.
 - **Nominate someone** to act for you if you die or can't act yourself (DPDP Act, Section 14).
@@ -237,7 +237,7 @@ Vaulty is for adults. You must be 18 or older to use it. We don't knowingly hold
 - Delete your account and its encrypted copy: **You → Account → Delete account** (see [Accounts](#accounts)).
 - Uninstalling the app deletes the vault on that phone. On iOS the system can keep the orphaned key in the Keychain; Vaulty wipes it the next time it is installed, and without the deleted database it unlocks nothing.
 
-We can't read the encrypted copy of your vault, so we can't export it for you; Vaulty on your phone can, with **You → Backup**. Deleting your account deletes it from our servers. To ask instead, follow [Delete your data](/delete-account/).
+We can't read the encrypted copy of your vault, so we can't export it for you. Deleting your account deletes it from our servers. To ask instead, follow [Delete your data](/delete-account/).
 
 Usage data can't be traced to you by name. To stop it and reset the ID it's counted under, turn off **You → Share usage data**. Google Analytics deletes the details of what was done after 2 months, and what it keeps about the ID 14 months after it was last seen. Totals that aren't tied to any ID, such as how many people opened a screen, are kept longer.
 

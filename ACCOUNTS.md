@@ -44,7 +44,7 @@ them off with `AccountService.enabledForTesting`.
     protection gives), email already used, weak password, too many tries, no connection, provider not turned on.
 - **Firebase starts only when needed**: at sign-in, or at launch for someone who already has
   ([firebase_app.dart](lib/services/firebase_app.dart)). Onboarding reaches it only at the account step.
-- **Deleting an account** offers a .vault backup first, then asks the person to confirm with Apple, Google or their
+- **Deleting an account** asks the person to confirm with Apple, Google or their
   password, as Firebase requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks. Once the
   account is gone, the phone is erased as at sign-out and the app returns to onboarding's sign-in. A delete that fails
   or is cancelled erases nothing.

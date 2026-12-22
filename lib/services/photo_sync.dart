@@ -285,8 +285,8 @@ class PhotoSync {
     return next.whenComplete(() => _fetching.remove(a.id));
   }
 
-  /// One photo's bytes from the account, kept in memory only: for a backup,
-  /// which shouldn't fill the phone with photos nobody opened.
+  /// One photo's bytes from the account, kept in memory only. [fetchOne]
+  /// saves them on the phone.
   Future<({Uint8List? bytes, PhotoFetch result})> fetchBytes(String uid, Attachment a) async {
     final record = (await ledger.entries(uid))[a.id];
     if (record == null) return (bytes: null, result: PhotoFetch.missing);

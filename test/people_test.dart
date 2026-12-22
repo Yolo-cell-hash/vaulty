@@ -11,7 +11,7 @@ import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/tag_screen.dart';
 import 'package:vaulty/services/attachment_store.dart';
-import 'package:vaulty/services/backup_service.dart';
+import 'package:vaulty/services/memory_json.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/services/vault_keys.dart';
@@ -27,7 +27,7 @@ import 'support/sync_fakes.dart';
 /// adds a birthday, a date, a fact, a size or a photo for them in place.
 ///
 /// A person's photo lives on a hidden profile item, so it is encrypted,
-/// synced, backed up and restored like any photo, and nothing lists it.
+/// synced and restored on a new phone like any photo, and nothing lists it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -96,7 +96,7 @@ void main() {
       expect(await container.read(vaultProvider.future), isEmpty);
       expect((await container.read(tagsProvider.future)).single.uses, 0);
       expect(await repository.search('Khushboo'), isEmpty);
-      // But it is in the vault, so sync and backups carry it.
+      // But it is in the vault, so sync carries it.
       final profile = (await profiles(vault)).single;
       expect(profile.people.single.id, person.id);
     });
@@ -172,31 +172,9 @@ void main() {
       expect(left.attachments.single.id, 'p1');
       expect((await people()).map((t) => t.name), ['Mom']);
     });
-
-    test('a profile comes back from a backup as a profile, with its photo', () async {
-      await container.read(vaultProvider.future);
-      final vault = container.read(vaultProvider.notifier);
-      final photo = await AttachmentStore.importBytes(photoBytes, id: 'p1');
-      await vault.addPerson('Mom', photo: photo);
-      final backup = await VaultBackup.export(
-        memories: await vault.snapshot(),
-        passphrase: 'correct horse battery',
-        iterations: 10000,
-      );
-      // Lost from this phone, then restored from the file.
-      await vault.deleteTag((await people()).single.id);
-      expect(await people(), isEmpty);
-      expect(fileExists('p1'), isFalse);
-      await vault.restore(await VaultBackup.open(backup, 'correct horse battery'));
-
-      final person = (await people()).single;
-      expect(person.name, 'Mom');
-      expect(await AttachmentStore.read(container.read(personPhotoProvider(person.id))!), photoBytes);
-      expect(await container.read(vaultProvider.future), isEmpty);
-    });
   });
 
-  group('sync and backups', () {
+  group('sync', () {
     Memory profile({String id = 'prof', DateTime? updated, String title = 'Mom'}) => Memory(
       id: id,
       title: title,
@@ -206,12 +184,12 @@ void main() {
       tags: const [Tag(id: 't1', name: 'Mom', kind: TagKind.person)],
     );
 
-    test('the profile mark travels in an item and in a backup; other items don\'t carry it', () {
-      final json = VaultBackup.memoryToJson(profile(), const {});
+    test('the profile mark travels in an item; other items don\'t carry it', () {
+      final json = MemoryJson.toJson(profile(), const {});
       expect(json['isProfile'], isTrue);
-      expect(VaultBackup.memoryFromJson(json).isProfile, isTrue);
-      expect(VaultBackup.memoryToJson(memory('a'), const {}).containsKey('isProfile'), isFalse);
-      expect(VaultBackup.memoryFromJson(VaultBackup.memoryToJson(memory('a'), const {})).isProfile, isFalse);
+      expect(MemoryJson.fromJson(json).isProfile, isTrue);
+      expect(MemoryJson.toJson(memory('a'), const {}).containsKey('isProfile'), isFalse);
+      expect(MemoryJson.fromJson(MemoryJson.toJson(memory('a'), const {})).isProfile, isFalse);
       expect(ItemSync.decode(ItemSync.encode(profile()))!.isProfile, isTrue);
     });
 

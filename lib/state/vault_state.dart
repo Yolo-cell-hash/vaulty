@@ -12,8 +12,6 @@ import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
-import '../services/backup_reminder.dart';
-import '../services/backup_service.dart';
 import '../services/calendar_service.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
@@ -38,8 +36,6 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     // Repeating dates roll forward, so refresh the OS queue on every launch,
     // and again whenever the reminder defaults change.
     ref.listen(settingsProvider.select((s) => s.reminders), (_, _) => reschedule());
-    // A backup, or a new nudge interval, moves the next backup nudge.
-    ref.listen(settingsProvider.select((s) => (s.lastBackup, s.backupEveryDays)), (_, _) => reschedule());
     ref.onDispose(() {
       for (final t in _pendingDeletes.values) {
         t.cancel();
@@ -83,19 +79,11 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
   void _schedule(List<Memory> items) {
     final settings = ref.read(settingsProvider);
-    final nudge = nextBackupNudge(
-      items: items,
-      lastBackup: settings.lastBackup,
-      everyDays: settings.backupEveryDays,
-      minutes: settings.reminderMinutes,
-      now: DateTime.now(),
-    );
     // Reminders are derived data; a failure here must never block saving.
     pendingReschedule = NotificationService.rescheduleAll(
       items,
       repository,
       settings.reminders,
-      backup: nudge == null ? null : BackupNudge(nudge, firstTime: settings.lastBackup == null, memories: items.length),
     ).catchError((Object e) => debugPrint('reschedule failed: $e'));
     if (settings.calendarSync) {
       unawaited(syncCalendar(items).then<void>((_) {}, onError: (Object e) => debugPrint('calendar sync failed: $e')));
@@ -125,8 +113,8 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   void reschedule() => _schedule(_items);
 
   /// What the vault lists: everything but people's profiles and groups, which
-  /// only [profilesProvider] and [groupsProvider] show. Sync and backups see
-  /// them ([snapshot]).
+  /// only [profilesProvider] and [groupsProvider] show. Sync sees them
+  /// ([snapshot]).
   static List<Memory> _listed(List<Memory> all) => all.where((m) => !m.isProfile).toList();
 
   /// The hidden items as of the last load: people's profiles, and the groups'
@@ -333,7 +321,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     } catch (e) {
       debugPrint('finishing delete failed (will retry on next open): $e');
     }
-    // Sync held the delete back during its undo window. A manual backup in
+    // Sync held the delete back during its undo window. A manual sync in
     // that window cancels the pass the delete scheduled, so ask for one now
     // or the delete waits for the next unrelated change.
     if (ref.mounted) ref.read(itemSyncProvider.notifier).soon();
@@ -552,40 +540,8 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
   }
 
-  /// Everything in the vault, archived items included, for backups.
+  /// Everything in the vault, archived items included, for sync.
   Future<List<Memory>> snapshot() async => [...await repository.loadAll(), ...await repository.loadAll(archived: true)];
-
-  /// Merges a decrypted backup. For ids that already exist, the copy that
-  /// was edited most recently wins, so an old backup never clobbers new edits.
-  Future<RestoreSummary> restore(BackupContents backup) => _serial(() async {
-    _writable();
-    final existing = {for (final m in await snapshot()) m.id: m};
-    var added = 0, updated = 0, skipped = 0;
-    for (final incoming in backup.memories) {
-      final current = existing[incoming.id];
-      if (current != null && !incoming.updatedAt.isAfter(current.updatedAt)) {
-        skipped++;
-        continue;
-      }
-      final attachments = <Attachment>[];
-      for (final a in incoming.attachments) {
-        final bytes = backup.photos[a.id];
-        if (bytes != null) attachments.add(await AttachmentStore.importBytes(bytes, mimeType: a.mimeType));
-      }
-      await repository.save(incoming.copyWith(attachments: attachments));
-      if (current != null) {
-        for (final a in current.attachments) {
-          await AttachmentStore.remove(a);
-        }
-        updated++;
-      } else {
-        added++;
-      }
-    }
-    await _reload();
-    Analytics.track(UsageEvent.backupRestored(restored: added + updated));
-    return RestoreSummary(added: added, updated: updated, skipped: skipped);
-  });
 
   /// Deletes every memory, photo, person and group: archived ones, people's
   /// profiles, groups and those still in their undo window included. Through
@@ -677,14 +633,6 @@ class ReadOnlyVault implements Exception {
 
   @override
   String toString() => 'The vault is open read-only until you sign in';
-}
-
-class RestoreSummary {
-  const RestoreSummary({required this.added, required this.updated, required this.skipped});
-
-  final int added;
-  final int updated;
-  final int skipped;
 }
 
 final remindersProvider = FutureProvider.family<List<Reminder>, String>((ref, memoryId) async {

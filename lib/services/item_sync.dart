@@ -4,12 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/memory.dart';
-import 'backup_service.dart';
 import 'item_server.dart';
+import 'memory_json.dart';
 import 'photo_sync.dart';
 import 'vault_keys.dart';
 
-/// Encrypted backup and restore of items (phase 1 of the online plan).
+/// Encrypted sync of items to the account (phase 1 of the online plan).
 ///
 /// Every item is sealed on the phone before it leaves (KEYS.md): its content
 /// under its own random item key, with the item id and version in the
@@ -424,7 +424,7 @@ class ItemSync {
     tags: m.tags,
   );
 
-  /// An item's content before sealing: the backup file's JSON for one memory
+  /// An item's content before sealing: the JSON for one memory
   /// (its photos left out), the uploaded photos it names, each with its own
   /// key, and its conflict mark when it's a conflict copy. Phones from before
   /// conflict copies read the memory and ignore the mark. The website seals
@@ -432,7 +432,7 @@ class ItemSync {
   static Uint8List encode(Memory m, {ConflictMark? conflict, List<PhotoRef> photos = const []}) => utf8.encode(
     jsonEncode({
       'format': contentFormat,
-      'memory': VaultBackup.memoryToJson(m, const {}),
+      'memory': MemoryJson.toJson(m, const {}),
       if (photos.isNotEmpty) 'photos': [for (final p in photos) p.toJson()],
       if (conflict != null) 'conflict': conflict.toJson(),
     }),
@@ -447,7 +447,7 @@ class ItemSync {
     try {
       final root = jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
       if (root['format'] != contentFormat) return null;
-      final memory = VaultBackup.memoryFromJson(root['memory'] as Map<String, dynamic>);
+      final memory = MemoryJson.fromJson(root['memory'] as Map<String, dynamic>);
       final photos = <PhotoRef>[];
       final seen = <String>{};
       for (final raw in root['photos'] as List<dynamic>? ?? const []) {

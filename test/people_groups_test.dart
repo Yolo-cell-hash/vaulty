@@ -13,7 +13,6 @@ import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/screens/tag_screen.dart';
 import 'package:vaulty/screens/vault_home_screen.dart';
 import 'package:vaulty/services/attachment_store.dart';
-import 'package:vaulty/services/backup_service.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/services/vault_keys.dart';
@@ -28,7 +27,7 @@ import 'support/sync_fakes.dart';
 /// People can be put in groups (Family, Work, Friends, or anything else), and
 /// the home screen's chips narrow the People row, Coming up and the Radar to
 /// one group. A group is a hidden item and a membership is a detail on the
-/// person's profile, so both are encrypted, synced, backed up and restored
+/// person's profile, so both are encrypted and synced
 /// like everything else, and the database needs no new table.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -270,25 +269,6 @@ void main() {
       expect(container.read(groupsProvider).map((g) => g.name), ['Family']);
       expect(container.read(membershipsProvider), isEmpty);
     });
-
-    test('groups and who is in them come back from a backup', () async {
-      final family = await vault.addGroup('Family');
-      await vault.addPerson('Mom', groups: {family.id});
-      final backup = await VaultBackup.export(
-        memories: await vault.snapshot(),
-        passphrase: 'correct horse battery',
-        iterations: 10000,
-      );
-      await vault.deleteTag((await person('Mom')).id);
-      await vault.deleteGroup(container.read(groupsProvider).single);
-      expect(container.read(groupsProvider), isEmpty);
-
-      await vault.restore(await VaultBackup.open(backup, 'correct horse battery'));
-
-      expect(container.read(groupsProvider).map((g) => g.name), ['Family']);
-      expect(groupsOf(await person('Mom')), ['Family']);
-      expect(await container.read(vaultProvider.future), isEmpty);
-    });
   });
 
   group('sync', () {
@@ -428,7 +408,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            settingsProvider.overrideWith(() => _Settings(AppSettings(onboarded: true, lastBackup: now))),
+            settingsProvider.overrideWith(() => _Settings(const AppSettings(onboarded: true))),
             vaultProvider.overrideWith(() => vault),
             tagsProvider.overrideWith((ref) async => const [mom, priya]),
             archivedProvider.overrideWith((ref) async => const []),

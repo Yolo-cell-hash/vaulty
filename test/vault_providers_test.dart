@@ -131,7 +131,7 @@ void main() {
     await vault.delete((await vault.snapshot()).single);
     final before = sync.asked;
 
-    // A manual backup in the window cancels the pass the delete scheduled,
+    // A manual sync in the window cancels the pass the delete scheduled,
     // so the end of the window has to ask again.
     await Future<void>.delayed(VaultDatabase.undoWindow + const Duration(milliseconds: 500));
     expect(vault.deletesPending, isFalse);

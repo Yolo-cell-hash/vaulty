@@ -109,10 +109,6 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.remindersChanged(),
   UsageEvent.appLock(on: true),
   for (final t in ThemeMode.values) UsageEvent.themeChanged(t),
-  UsageEvent.backupMade(),
-  UsageEvent.backupPutOff(),
-  UsageEvent.backupNudges(on: false),
-  UsageEvent.backupRestored(restored: 200),
   UsageEvent.vaultDeletedAll(),
   for (final m in SignInMethod.values) UsageEvent.signedIn(m),
   UsageEvent.signedOut(),
@@ -136,7 +132,7 @@ void main() {
     test('never includes anything from the vault', () {
       final vault = [item(expiry: DateTime(2031, 3, 15)), item(secret: true)];
       final profile = usageProfile(
-        AppSettings(name: 'PRIVATE name', goals: Goals.all, lastBackup: DateTime(2026)),
+        AppSettings(name: 'PRIVATE name', goals: Goals.all),
         vault,
         people: 1,
       );
@@ -206,7 +202,6 @@ void main() {
       expect(profile[UsageProperty.peopleCount], '0');
       expect(profile[UsageProperty.calendarSync], 'yes');
       expect(profile[UsageProperty.calendarOnRadar], 'no');
-      expect(profile[UsageProperty.backedUp], 'no');
       expect(profile[UsageProperty.mainGoal], 'people');
     });
 
@@ -385,7 +380,6 @@ void main() {
     test('a switch is one event', () {
       expect(names(base, base.copyWith(calendarSync: true)), ['calendar_sync_changed {turned_on: yes}']);
       expect(names(base.copyWith(showCalendarEvents: true), base), ['calendar_radar_changed {turned_on: no}']);
-      expect(names(base, base.copyWith(lastBackup: DateTime(2026))), ['backup_made {}']);
     });
 
     test('bookkeeping isn’t', () {
