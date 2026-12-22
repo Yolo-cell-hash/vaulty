@@ -185,6 +185,22 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('passing it as the app comes back is enough, with no second prompt', (tester) async {
+      await leaveMidPrompt(tester);
+      now = now.add(longAway);
+      // The answer lands before the lock screen is even drawn.
+      const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await answer(tester, passed: true);
+      expect(prompts.asked, ['Reveal this secret']);
+      expect(locked, findsNothing);
+      expect(await revealed, isFalse);
+      await finish(tester);
+    });
+
     testWidgets('carries on after a short time away', (tester) async {
       await leaveMidPrompt(tester);
       await comeBack(tester, after: shortAway);

@@ -84,6 +84,11 @@ class _AppLockState extends ConsumerState<AppLock> {
     AuthService.locked();
     ref.read(unlockedProvider.notifier).set(false);
     AttachmentStore.clearCache();
+    // Passing the prompt that's still up is enough to open it again, even if
+    // that comes before the lock screen has been drawn and can wait for it.
+    AuthService.prompt?.then((passed) {
+      if (passed && mounted) ref.read(unlockedProvider.notifier).set(true);
+    });
   }
 
   @override
