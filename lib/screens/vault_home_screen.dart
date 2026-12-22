@@ -103,8 +103,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
           SliverToBoxAdapter(child: PeopleStrip(people: people)),
           if (group != null && people.isEmpty) SliverToBoxAdapter(child: EmptyGroupNote(group: group)),
           const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault()),
-        ]
-        else ...[
+        ] else ...[
           const SliverToBoxAdapter(child: GroupChips()),
           if (group != null && comingUp.isEmpty)
             SliverToBoxAdapter(
@@ -209,8 +208,9 @@ class _Header extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final name = settings.name.trim();
-    final week = radar.where((m) => m.daysLeft! <= 7).length;
-    final month = radar.where((m) => m.daysLeft! <= 30).length;
+    // A renewal that's late needs you now, however far off the expiry is.
+    final week = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 7).length;
+    final month = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 30).length;
     final hour = DateTime.now().hour;
     final greeting = hour < 5
         ? 'Up late'

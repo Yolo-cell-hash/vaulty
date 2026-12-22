@@ -264,7 +264,7 @@ class NotificationPreview extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text('Passport expires in 1 week', style: context.type.item),
+                Text('Car insurance expires in 1 week', style: context.type.item),
                 const SizedBox(height: 2),
                 Text('Plenty of time to renew. Details are in your vault.', style: context.type.caption),
               ],

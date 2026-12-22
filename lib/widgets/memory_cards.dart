@@ -97,10 +97,7 @@ class HeroCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        [
-                          memory.dateCaptions(dateFmt.format).join('\n'),
-                          ?memory.milestone,
-                        ].join('  ·  '),
+                        [memory.dateCaptions(dateFmt.format).join('\n'), ?memory.milestone].join('  ·  '),
                         style: context.type.caption.copyWith(color: fgSoft),
                       ),
                     ],
@@ -169,15 +166,18 @@ class MemoryRow extends ConsumerWidget {
     final hideAll = valuesHidden(ref);
     final next = memory.dueDate;
     final head = memory.headline;
+    // First, and on a line of its own: cut short, it would lose its year.
+    final expiry = next == null || memory.milestone != null ? null : memory.renewalExpiry(dateFmt.format);
     final meta =
         subtitle ??
         [
+          ?expiry,
           if (memory.people.isNotEmpty) memory.people.map((p) => p.name).join(', '),
           if (next == null && head != null) '${head.key} ${maskedValue(memory, head.value, hideAll: hideAll)}',
           if (next != null && memory.milestone != null) memory.milestone!,
-          if (next != null && memory.milestone == null) memory.renewalExpiry(dateFmt.format) ?? memory.kindLabel,
+          if (next != null && memory.milestone == null && expiry == null) memory.kindLabel,
           if (next == null && head == null) memory.kindLabel,
-        ].join('  ·  ');
+        ].join(expiry == null ? '  ·  ' : '\n');
     return Pressable(
       onTap: () => openMemory(context, memory),
       scale: .99,
@@ -202,7 +202,12 @@ class MemoryRow extends ConsumerWidget {
                 children: [
                   Text(memory.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.item),
                   const SizedBox(height: 3),
-                  Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption),
+                  Text(
+                    meta,
+                    maxLines: expiry == null ? 1 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.caption,
+                  ),
                 ],
               ),
             ),

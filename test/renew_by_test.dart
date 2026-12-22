@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
 import 'package:vaulty/screens/radar_screen.dart';
+import 'package:vaulty/screens/vault_home_screen.dart';
 import 'package:vaulty/services/auth_service.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/settings.dart';
@@ -259,10 +261,7 @@ void main() {
     test('a passport gets nine and six months on top of the defaults', () {
       final p = item('Passport', inDays(400));
       expect(p.effectiveOffsets(defaults), [276, 184, 90, 30, 7, 1, 0]);
-      expect(
-        p.reminderSummary(defaults),
-        '9 months, 6 months, 3 months, 1 month, 1 week, 1 day & on the day · 09:00',
-      );
+      expect(p.reminderSummary(defaults), '9 months, 6 months, 3 months, 1 month, 1 week, 1 day & on the day · 09:00');
       final plan = planReminders([p], defaults, now);
       expect(plan.first.offsetDays, 276);
       expect(plan.first.at, DateTime(today.year, today.month, today.day + 400 - 276, 9));
@@ -401,6 +400,56 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('the greeting counts the day to renew by, not only the expiry', (tester) async {
+    window(tester);
+    final home = Scaffold(
+      body: VaultHomeScreen(onOpenRadar: () {}, onOpenSearch: () {}, onOpenMe: () {}),
+    );
+    for (final (items, says) in [
+      ([item('Visa', inDays(19 + 90))], 'Quiet week. 1 coming up this month.'),
+      ([item('Visa', inDays(5 + 90))], '1 thing needs you this week.'),
+      ([item('Passport', inDays(109))], '1 thing needs you this week.'),
+      ([item('Passport', expiryForRenewalIn(60))], 'All clear. Nothing due this month.'),
+      ([item('Licence', inDays(109))], 'All clear. Nothing due this month.'),
+    ]) {
+      await show(tester, home, items);
+      expect(find.text(says), findsOneWidget, reason: '${items.single.title}, ${items.single.dueIn} days');
+      await finish(tester);
+    }
+  });
+
+  for (final width in [320.0, 360.0, 393.0]) {
+    testWidgets('a row keeps the whole expiry date beside a name, $width wide', (tester) async {
+      window(tester);
+      tester.view.physicalSize = Size(width, 2400);
+      final p = item('Passport', expiryForRenewalIn(799));
+      final m = p.copyWith(
+        tags: const [Tag(id: 'l', name: 'Lina', kind: TagKind.person)],
+      );
+      await show(
+        tester,
+        Scaffold(
+          body: ListView(
+            children: [
+              MemoryList(items: [m]),
+            ],
+          ),
+        ),
+        [m],
+      );
+      final line = find.text('Expires ${fmt(p.expiryDate!)}\nLina');
+      expect(line, findsOneWidget);
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.descendant(of: line, matching: find.byType(RichText)))
+            .didExceedMaxLines,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+  }
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('an item’s page says when and why, on a narrow phone at ${scale}x text', (tester) async {
       window(tester, textScale: scale);
@@ -409,9 +458,7 @@ void main() {
       final long = DateFormat('EEEE, d MMMM yyyy').format(inDays(20));
       expect(find.text('Renew by $long'), findsOneWidget);
       expect(
-        find.text(
-          'Expires ${DateFormat('d MMMM yyyy').format(e)}. Many countries want 6 months left on a passport.',
-        ),
+        find.text('Expires ${DateFormat('d MMMM yyyy').format(e)}. Many countries want 6 months left on a passport.'),
         findsOneWidget,
       );
       expect(find.text('20'), findsOneWidget);
