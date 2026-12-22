@@ -129,14 +129,43 @@ class SmartParser {
     return _oneOffKw.hasMatch(text) ? Recurrence.none : Recurrence.monthly;
   }
 
-  /// A code that opens something: a locker, a door, a gate, a safe.
+  /// A code that opens something: a locker, a door, a gate, a safe. The lock
+  /// can have a number of its own, and a comma ("Locker 12, code 0042"), and
+  /// the code can be for someone ("locker code for Joe 4412").
+  static const _locks = '(?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)';
+  static const _lockNumber = r'(?:\s+(?:no\.?\s*|number\s+|#\s*)?\d{1,4})?';
   static final _lockCodeRe = RegExp(
-    r'\b((?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b\s*(?:is\b|:|=|-)?\s*([0-9][0-9A-Za-z#*-]{2,11})(?![0-9A-Za-z#*-])',
+    '\\b($_locks$_lockNumber'
+    r'\s*(?:,\s*|\s)code(?:\s+(?:for|at|to|of|in|on)\s+(?:(?:the|my|our)\s+)?[a-z]+(?:\s+(?!is\b)[a-z]+)?)?'
+    '|code\\s+(?:for|to|of|on)\\s+(?:(?:the|my|our)\\s+)?(?:[a-z]+\\s+){0,2}?$_locks$_lockNumber)\\b'
+    r'\s*(?:is\b|:|=|-)?\s*([0-9][0-9A-Za-z#*-]{2,11})(?![0-9A-Za-z#*-])',
     caseSensitive: false,
   );
 
+  /// A payment card's number: 13 to 19 digits, on their own or in groups.
+  static final _cardNumberRe = RegExp(r'(?<![\w+#-])(?<!\d )\d(?:[ -]?\d){12,18}(?![ -]?\d)(?!\w)');
+  static final _cardWord = RegExp(r'\bcard\b', caseSensitive: false);
+
+  /// An Aadhaar number: 12 digits, usually in three groups of four.
+  static final _aadhaarRe = RegExp(
+    r'\b(a?adha+r)(?:\s+card)?\s*(?:no\.?|number|#)?\s*(?:is\b|[:=-])?\s*(\d{4}[ -]?\d{4}[ -]?\d{4})(?![ -]?\d)',
+    caseSensitive: false,
+  );
+
+  /// Details that are private whatever the words around them.
+  static const _privateKeys = {cardNumberKey, aadhaarKey};
+  static const cardNumberKey = 'Card #';
+  static const aadhaarKey = 'Aadhaar #';
+
+  /// Whether what's written should be masked: it names something private, or
+  /// holds a number that is.
+  static bool _isPrivate(String text, List<_Field> fields) =>
+      _sensitiveKw.hasMatch(text) ||
+      _lockCodeRe.hasMatch(text) ||
+      fields.any((f) => _privateKeys.contains(f.key) && f.value.length > 9);
+
   static final _sensitiveKw = RegExp(
-    r'\b(password|passcode|pin|cvv|ssn|social\s+security|passport|aadhaar|pan|bank|account|acct|iban|routing|ifsc|seed|recovery|secret|wi-?fi|card\s+(?:no|number|#)|(?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b',
+    r'\b(password|passcode|pin|cvv|ssn|social\s+security|passport|a?adha+r|pan|bank|account|acct|iban|routing|ifsc|seed|recovery|secret|wi-?fi|card\s+(?:no|number|#)|(?:locker|door|gate|alarm|garage|safe|lock|padlock|access|entry|building|bike|keypad)\s+code)\b',
     caseSensitive: false,
   );
 
@@ -168,7 +197,10 @@ class SmartParser {
       title = colonKey ?? _fallbackTitle(text, [...dates, ...fields, ...kwSpans]);
     }
 
-    final isSensitive = _sensitiveKw.hasMatch(text);
+    // "Bike lock, code 4471" is the bike lock code.
+    title = title.replaceFirstMapped(RegExp(r',\s*(code)$', caseSensitive: false), (m) => ' ${m[1]}');
+
+    final isSensitive = _isPrivate(text, fields);
     if (isSensitive) {
       final split = _splitSecret(title, fields);
       if (split != null) {
@@ -221,7 +253,7 @@ class SmartParser {
       expiry: expiry,
       fields: fields.map((f) => (f.key, f.value)).toList(),
       rawText: text,
-      isSensitive: _sensitiveKw.hasMatch(text),
+      isSensitive: _isPrivate(text, fields),
       people: findPeople(text),
       tags: findHashtags(text),
       recurrence: expiry == null ? Recurrence.none : recurrenceFor(text, category),
@@ -580,6 +612,33 @@ class SmartParser {
     'date of expiry',
   };
 
+  /// An amount of money, with every digit: "2,500", "1,00,000", "1,250.50",
+  /// "1.250,50", "15.49", "15,49". Thousands come first, so their comma isn't
+  /// read as a decimal one.
+  static const _amount =
+      r'(?:\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?!\d)';
+
+  /// A label that says the number after it isn't a card's: "IMEI", "Account".
+  static final _otherIdBefore = RegExp(
+    '\\b(?:${_idKeys.keys.where((k) => k != 'card').map(RegExp.escape).join('|')})'
+    r'\.?\s*(?:#|no\.?|number|num|nr|id)?\s*(?:is\b|[:#=-])?\s*$',
+    caseSensitive: false,
+  );
+
+  /// The check digit every payment card number ends with (Luhn), and a first
+  /// digit cards use.
+  static bool _passesCardCheck(String number) {
+    final digits = number.replaceAll(RegExp(r'\D'), '');
+    if (!RegExp(r'^[2-6]').hasMatch(digits)) return false;
+    var sum = 0;
+    for (var i = 0; i < digits.length; i++) {
+      final d = int.parse(digits[digits.length - 1 - i]);
+      final v = i.isOdd ? d * 2 : d;
+      sum += v > 9 ? v - 9 : v;
+    }
+    return sum % 10 == 0;
+  }
+
   List<_Field> _findFields(String text, List<_DateHit> dates, {bool ocr = false}) {
     final out = <_Field>[];
     bool free(_Span s) => !out.any((f) => f.overlaps(s)) && !dates.any((d) => d.overlaps(s));
@@ -603,15 +662,31 @@ class SmartParser {
       add(_Field(vStart, m.end, label, _trimValue(m[2]!), cut: vStart));
     }
 
+    // Card numbers, before anything reads them as shorter numbers: "Visa card
+    // 4111 1111 1111 1111". Without the word "card" the check digit decides.
+    for (final m in _cardNumberRe.allMatches(text)) {
+      final before = text.substring(0, m.start);
+      if (_otherIdBefore.hasMatch(before)) continue;
+      if (!_cardWord.hasMatch(text) && !_passesCardCheck(m[0]!)) continue;
+      add(_Field(m.start, m.end, cardNumberKey, m[0]!, cut: m.start));
+    }
+
+    // Aadhaar numbers: "Aadhaar 1234 5678 9012".
+    for (final m in _aadhaarRe.allMatches(text)) {
+      final vStart = m.start + m[0]!.lastIndexOf(m[2]!);
+      add(_Field(vStart, m.end, aadhaarKey, m[2]!, cut: vStart));
+    }
+
     // Lock codes: "gym locker code 4271", "gate code is 1234#".
     for (final m in _lockCodeRe.allMatches(text)) {
       final vStart = m.start + m[0]!.lastIndexOf(m[2]!);
       add(_Field(vStart, m.end, 'Code', m[2]!, cut: vStart));
     }
 
-    // Colon / equals pairs: "Paint: Chantilly Lace OC-65"
+    // Colon / equals pairs: "Paint: Chantilly Lace OC-65". A comma ends the
+    // value unless it's inside a number: "Premium: 12,499.50", "5,00,000".
     for (final m in RegExp(
-      r"(?:^|(?<=[,;\n]))\s*([A-Za-z][A-Za-z0-9 #'’./()&-]{0,30}?)\s*[:=]\s*([^,;\n]+)",
+      r"(?:^|(?<=[,;\n]))\s*([A-Za-z][A-Za-z0-9 #'’./()&-]{0,30}?)\s*[:=]\s*((?:[^,;\n]|(?<=\d),(?=(?:\d{2,3},)*\d{3}(?!\d)))+)",
     ).allMatches(text)) {
       final key = m[1]!.trim();
       final keyStart = m.start + m[0]!.indexOf(key);
@@ -691,9 +766,10 @@ class SmartParser {
       add(_Field(m.start, m.end, 'Color', m[0]!.toUpperCase(), cut: m.start));
     }
 
-    // Prices: "$15.49/mo", "₹499 per month", "299 INR"
+    // Prices: "$15.49/mo", "₹499 per month", "₹1,00,000", "299 INR"
     for (final m in RegExp(
-      r'([$₹€£¥])\s?(\d+(?:[.,]\d{1,2})?)(?:\s*(?:/|per\s+)(mo|month|yr|year|wk|week))?|\b(\d+(?:\.\d{1,2})?)\s?(rs\.?|inr|usd|eur|gbp)\b',
+      '([\$₹€£¥])\\s?($_amount)(?:\\s*(?:/|per\\s+)(mo|month|yr|year|wk|week))?'
+      '|(?<![\\d.,])($_amount)\\s?(rs\\.?|inr|usd|eur|gbp)\\b',
       caseSensitive: false,
     ).allMatches(text)) {
       final value = m[1] != null
@@ -704,7 +780,7 @@ class SmartParser {
 
     // Prices with no currency sign, only before a cadence: "15.49 per month".
     for (final m in RegExp(
-      r'(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:/\s*|per\s+|a\s+)(mo|month|yr|year|wk|week)\b',
+      '(?<![\\d.,])($_amount)\\s*(?:/\\s*|per\\s+|a\\s+)(mo|month|yr|year|wk|week)\\b',
       caseSensitive: false,
     ).allMatches(text)) {
       final unit = m[2]!.toLowerCase();

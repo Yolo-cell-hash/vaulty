@@ -230,24 +230,28 @@ class VButton extends StatelessWidget {
                     ? [BoxShadow(color: bg.withValues(alpha: .28), blurRadius: 22, offset: const Offset(0, 8))]
                     : null,
               ),
-        alignment: Alignment.center,
-        child: busy
-            ? Spinner(color: fg)
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[VIcon(icon!, size: 19, color: fg), const SizedBox(width: 9)],
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: context.type.button.copyWith(color: fg),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+        // As tall as the label, not as the space offered: pinned to the bottom
+        // of a screen, that space is the whole screen (#78).
+        child: Center(
+          heightFactor: 1,
+          child: busy
+              ? Spinner(color: fg)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon != null) ...[VIcon(icon!, size: 19, color: fg), const SizedBox(width: 9)],
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: context.type.button.copyWith(color: fg),
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
   }
