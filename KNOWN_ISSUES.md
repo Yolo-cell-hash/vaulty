@@ -23,6 +23,7 @@ medium, low.
 
 Fixed:
 
+- [#92](https://github.com/Yolo-cell-hash/vaulty/issues/92) Turning on App lock asked twice, and the vault stayed open while a prompt was unanswered (medium): it's asked once, and always locks after 20 seconds away.
 - High, from Round 15: [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) the Import button covering the dates,
   [#79](https://github.com/Yolo-cell-hash/vaulty/issues/79) calendars left behind by iPhone calendar sync,
   [#80](https://github.com/Yolo-cell-hash/vaulty/issues/80) prices with thousands separators and
