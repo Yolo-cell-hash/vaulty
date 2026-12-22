@@ -11,6 +11,7 @@ import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kHeroAlert, kHeroSoon, kMask;
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
+import 'page_files.dart';
 import 'viewer_controller.dart';
 import 'web_add.dart';
 import 'web_editor.dart';
@@ -193,8 +194,17 @@ class _VaultViewState extends State<VaultView> {
     }
   });
 
-  Future<void> _add() async {
-    final result = await showSayIt(context, controller: _ctrl, pick: widget.pick, known: _knownTags);
+  /// Files let go over the vault, or pasted: a new item with them on it.
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    if (refused != null) toaster(context)(refused, icon: G.close);
+    if (photos.isNotEmpty && (ModalRoute.of(context)?.isCurrent ?? true)) await _add(photos);
+  }
+
+  Future<void> _add([List<NewPhoto> photos = const []]) async {
+    final result = await showSayIt(context, controller: _ctrl, pick: widget.pick, known: _knownTags, photos: photos);
     if (!mounted || result == null) return;
     if (result.saved != null) {
       setState(() {
@@ -288,8 +298,12 @@ class _VaultViewState extends State<VaultView> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) => box.maxWidth >= VaultView.wide ? _wide(context) : _narrow(context, box.maxWidth),
+    return TakesFiles(
+      onFiles: _takeFiles,
+      label: 'Drop to add to your vault',
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= VaultView.wide ? _wide(context) : _narrow(context, box.maxWidth),
+      ),
     );
   }
 

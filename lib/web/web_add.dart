@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kMask;
 import '../widgets/glyphs.dart';
+import 'page_files.dart';
 import 'vault_view.dart' show dueText, webDate;
 import 'viewer_controller.dart';
 import 'web_editor.dart';
@@ -61,18 +62,22 @@ Future<SayItResult?> showSayIt(
   required ViewerController controller,
   PhotoPicker? pick,
   List<Tag> known = const [],
+  List<NewPhoto> photos = const [],
 }) => showDialog<SayItResult>(
   context: context,
   barrierColor: context.web.scrim,
-  builder: (_) => _SayIt(controller: controller, pick: pick, known: known),
+  builder: (_) => _SayIt(controller: controller, pick: pick, known: known, photos: photos),
 );
 
 class _SayIt extends StatefulWidget {
-  const _SayIt({required this.controller, required this.known, this.pick});
+  const _SayIt({required this.controller, required this.known, required this.photos, this.pick});
 
   final ViewerController controller;
   final PhotoPicker? pick;
   final List<Tag> known;
+
+  /// Dropped or pasted on the vault before this opened.
+  final List<NewPhoto> photos;
 
   @override
   State<_SayIt> createState() => _SayItState();
@@ -80,7 +85,7 @@ class _SayIt extends StatefulWidget {
 
 class _SayItState extends State<_SayIt> {
   final _text = TextEditingController();
-  final _photos = <NewPhoto>[];
+  late final _photos = <NewPhoto>[...widget.photos];
   late final SmartParser _parser = SmartParser(
     dayFirst: webDayFirst(),
     knownPeople: [
@@ -125,6 +130,14 @@ class _SayItState extends State<_SayIt> {
         icon: G.close,
       );
     }
+  }
+
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (_saving) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    setState(() => _photos.addAll(photos));
+    if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
   Future<void> _save() async {
@@ -229,7 +242,10 @@ class _SayItState extends State<_SayIt> {
                             : '${_photos.length} ${_photos.length == 1 ? 'photo' : 'photos'} added',
                         style: webText(context, 15, weight: FontWeight.w600),
                       ),
-                      Text('JPG, PNG, WebP or GIF, up to 10 MB each.', style: webText(context, 13, color: c.inkSoft)),
+                      Text(
+                        'Drop or paste them here. JPG, PNG, WebP or GIF, up to 10 MB each.',
+                        style: webText(context, 13, color: c.inkSoft),
+                      ),
                     ],
                   ),
                 ),
@@ -285,37 +301,43 @@ class _SayItState extends State<_SayIt> {
       backgroundColor: w.sheet,
       insetPadding: EdgeInsets.all(narrow ? 12 : 32),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(36)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1000),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(pad),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: accentTitle(context, 'Just say it.', webHeading(context, narrow ? 30 : 40))),
-                  WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).pop()),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (narrow) ...[
-                input,
-                const SizedBox(height: 18),
-                _Understood(parsed: _parsed),
-              ] else
+      clipBehavior: Clip.antiAlias,
+      child: TakesFiles(
+        onFiles: _takeFiles,
+        label: 'Drop to add to this item',
+        radius: 36,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 11, child: input),
-                    const SizedBox(width: 24),
-                    Expanded(flex: 8, child: _Understood(parsed: _parsed)),
+                    Expanded(child: accentTitle(context, 'Just say it.', webHeading(context, narrow ? 30 : 40))),
+                    WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).pop()),
                   ],
                 ),
-              const SizedBox(height: 22),
-              footer,
-            ],
+                const SizedBox(height: 18),
+                if (narrow) ...[
+                  input,
+                  const SizedBox(height: 18),
+                  _Understood(parsed: _parsed),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 11, child: input),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 8, child: _Understood(parsed: _parsed)),
+                    ],
+                  ),
+                const SizedBox(height: 22),
+                footer,
+              ],
+            ),
           ),
         ),
       ),

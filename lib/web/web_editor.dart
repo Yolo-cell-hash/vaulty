@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
 import 'vault_view.dart' show webDate;
+import 'page_files.dart';
 import 'viewer_controller.dart';
 import 'web_look.dart';
 
@@ -31,6 +32,33 @@ Future<List<NewPhoto>> pickWebPhotos() async {
       if (webPhotoTypes[f.extension?.toLowerCase()] case final mime?)
         NewPhoto(bytes: await f.readAsBytes(), mimeType: mime),
   ];
+}
+
+/// Reads files dropped or pasted into the page. Ones that can't be kept aren't
+/// read at all; [refused] says why.
+Future<({List<NewPhoto> photos, String? refused})> readPageFiles(List<PageFile> files) async {
+  final photos = <NewPhoto>[];
+  var tooBig = 0, other = 0;
+  for (final f in files) {
+    final mime = webPhotoTypes[f.name.split('.').last.toLowerCase()];
+    if (mime == null) {
+      other++;
+    } else if (f.size > PhotoSync.maxPhotoBytes) {
+      tooBig++;
+    } else {
+      try {
+        photos.add(NewPhoto(bytes: await f.read(), mimeType: mime));
+      } on Object {
+        other++;
+      }
+    }
+  }
+  final said = [
+    if (tooBig == 1) 'One photo is over 10 MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig photos are over 10 MB, so they weren’t added.',
+    if (other > 0) 'Only JPG, PNG, WebP and GIF photos can be added.',
+  ];
+  return (photos: photos, refused: said.isEmpty ? null : said.join(' '));
 }
 
 /// Adds or changes one item, in the page, the way the phone's editor does.
@@ -171,6 +199,14 @@ class _WebEditorState extends State<WebEditor> {
         icon: G.close,
       );
     }
+  }
+
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (_saving) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    if (photos.isNotEmpty) _change(() => _add.addAll(photos));
+    if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
   Future<void> _cancel() async {
@@ -591,36 +627,41 @@ class _WebEditorState extends State<WebEditor> {
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true): _save,
         const SingleActivator(LogicalKeyboardKey.escape): _cancel,
       },
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final narrow = box.maxWidth < 760;
-          final body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(context, narrow),
-              const SizedBox(height: 22),
-              Container(
-                decoration: webGlass(context, radius: 28),
-                padding: EdgeInsets.all(narrow ? 18 : 26),
-                child: narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_left(context), const SizedBox(height: 26), _right(context)],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 3, child: _left(context)),
-                          const SizedBox(width: 28),
-                          Expanded(flex: 2, child: _right(context)),
-                        ],
-                      ),
-              ),
-            ],
-          );
-          if (!box.hasBoundedHeight) return body;
-          return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
-        },
+      child: TakesFiles(
+        onFiles: _takeFiles,
+        label: 'Drop to add to this item',
+        radius: 28,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final narrow = box.maxWidth < 760;
+            final body = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, narrow),
+                const SizedBox(height: 22),
+                Container(
+                  decoration: webGlass(context, radius: 28),
+                  padding: EdgeInsets.all(narrow ? 18 : 26),
+                  child: narrow
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_left(context), const SizedBox(height: 26), _right(context)],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: _left(context)),
+                            const SizedBox(width: 28),
+                            Expanded(flex: 2, child: _right(context)),
+                          ],
+                        ),
+                ),
+              ],
+            );
+            if (!box.hasBoundedHeight) return body;
+            return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
+          },
+        ),
       ),
     );
   }
