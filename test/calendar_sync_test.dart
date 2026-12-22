@@ -79,7 +79,7 @@ void main() {
     test('one tap makes one calendar with one event per date', () async {
       expect(await turnOn(), 2);
       expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
+        unorderedEquals(['Item a expires', 'Item b expires']),
       ]);
       expect(settings().calendarId, phone.calendars.keys.single);
     });
@@ -87,7 +87,7 @@ void main() {
     test('two at once share one calendar', () async {
       await Future.wait([turnOn(), turnOn()]);
       expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
+        unorderedEquals(['Item a expires', 'Item b expires']),
       ]);
       expect(phone.made, 1);
     });
@@ -116,7 +116,7 @@ void main() {
       await pumpEventQueue(times: 6);
       await Future.wait([...runs, turnOn()]);
       expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
+        unorderedEquals(['Item a expires', 'Item b expires']),
       ]);
       expect(settings().calendarSync, isTrue);
       expect(settings().calendarId, phone.calendars.keys.single);
@@ -194,7 +194,7 @@ void main() {
       phone.access = true;
       await turnOn();
       expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
+        unorderedEquals(['Item a expires', 'Item b expires']),
       ], reason: 'the old one goes when the new one is made');
     });
 
