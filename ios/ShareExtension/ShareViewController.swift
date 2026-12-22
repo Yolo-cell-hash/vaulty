@@ -11,20 +11,21 @@ final class ShareViewController: UIViewController {
   private let heading = UILabel()
   private let detail = UILabel()
   private let button = UIButton(type: .system)
+  private var adding: Task<Void, Never>?
 
   override func viewDidLoad() {
     super.viewDidLoad()
     layOut()
     say("Adding to Vaulty…", nil)
-    Task { @MainActor in
-      let things = await SharedThings((extensionContext?.inputItems as? [NSExtensionItem]) ?? [])
-      finish(things)
+    adding = Task { @MainActor [weak self] in
+      let things = await SharedThings((self?.extensionContext?.inputItems as? [NSExtensionItem]) ?? [])
+      if !Task.isCancelled { self?.finish(things) }
     }
   }
 
   @MainActor private func finish(_ things: SharedThings) {
     spinner.stopAnimating()
-    button.isHidden = false
+    button.configuration = Self.look("Done", background: ink, words: onInk)
     if things.isEmpty {
       return say(
         "Couldn’t add that",
@@ -45,7 +46,11 @@ final class ShareViewController: UIViewController {
     }
   }
 
-  @objc private func close() { extensionContext?.completeRequest(returningItems: nil) }
+  /// Done, or Cancel while it's still adding: then nothing is kept.
+  @objc private func close() {
+    adding?.cancel()
+    extensionContext?.completeRequest(returningItems: nil)
+  }
 
   private func say(_ title: String, _ more: String?) {
     heading.text = title
@@ -71,6 +76,16 @@ final class ShareViewController: UIViewController {
   private let inkSoft = color(0x45424D, 0xBDB9C6)
   private let onInk = color(0xF6F4EF, 0x111114)
 
+  private static func look(_ title: String, background: UIColor, words: UIColor) -> UIButton.Configuration {
+    var look = UIButton.Configuration.filled()
+    look.title = title
+    look.cornerStyle = .capsule
+    look.baseBackgroundColor = background
+    look.baseForegroundColor = words
+    look.contentInsets = .init(top: 14, leading: 24, bottom: 14, trailing: 24)
+    return look
+  }
+
   /// A card at the bottom, over the app something is shared from.
   private func layOut() {
     view.backgroundColor = .clear
@@ -89,14 +104,7 @@ final class ShareViewController: UIViewController {
     spinner.color = ink
     spinner.startAnimating()
 
-    var look = UIButton.Configuration.filled()
-    look.title = "Done"
-    look.cornerStyle = .capsule
-    look.baseBackgroundColor = ink
-    look.baseForegroundColor = onInk
-    look.contentInsets = .init(top: 14, leading: 24, bottom: 14, trailing: 24)
-    button.configuration = look
-    button.isHidden = true
+    button.configuration = Self.look("Cancel", background: .clear, words: ink)
     button.addTarget(self, action: #selector(close), for: .touchUpInside)
 
     let stack = UIStackView(arrangedSubviews: [spinner, heading, detail, button])
