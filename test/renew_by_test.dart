@@ -53,17 +53,22 @@ void main() {
     updatedAt: today,
   );
 
-  /// A passport that should be renewed [n] days from now: its expiry is the
-  /// day six calendar months on.
-  DateTime expiryForRenewalIn(int n) {
-    final by = inDays(n);
-    for (var d = 181; d <= 184; d++) {
-      final e = DateTime(by.year, by.month, by.day + d);
-      if (TravelDoc.passport.renewBy(e) == by) return e;
+  /// The expiry of a passport to renew by [by]: six calendar months on.
+  DateTime? expiryForRenewalOn(DateTime by) => [
+    for (var d = 181; d <= 184; d++) DateTime(by.year, by.month, by.day + d),
+  ].where((e) => TravelDoc.passport.renewBy(e) == by).firstOrNull;
+
+  /// The day closest to [n] days from now, going by [step], that a passport can
+  /// have to be renewed by. Some never are: none expires six months after
+  /// 31 March, because September is a day shorter.
+  int renewalNear(int n, {int step = 1}) {
+    while (expiryForRenewalOn(inDays(n)) == null) {
+      n += step;
     }
-    // The month six on is shorter: its last day has the same renew-by day.
-    fail('no expiry gives $by');
+    return n;
   }
+
+  DateTime expiryForRenewalIn(int n) => expiryForRenewalOn(inDays(n))!;
 
   // Layouts are checked with the app's own font: the test font is far wider.
   setUpAll(() async {
@@ -181,19 +186,20 @@ void main() {
 
   group('the countdown', () {
     test('runs to the renew-by day while that’s ahead', () {
-      final e = expiryForRenewalIn(20);
+      final n = renewalNear(20);
+      final e = expiryForRenewalIn(n);
       final p = item('Passport', e);
       expect(p.isRenewalAhead, isTrue);
-      expect(p.dueDate, inDays(20));
-      expect(p.dueIn, 20);
+      expect(p.dueDate, inDays(n));
+      expect(p.dueIn, n);
       expect(p.daysLeft, daysBetween(today, e), reason: 'the expiry itself is still there');
-      expect(p.countdownText, '20 days to renew');
-      expect(p.countdownShort, '20d to renew');
+      expect(p.countdownText, '$n days to renew');
+      expect(p.countdownShort, '${n}d to renew');
       expect(p.countdownUnit, 'days to renew');
-      expect(p.spokenCountdown, '20 days to renew');
-      expect(p.dateCaption(fmt), 'Renew by ${fmt(inDays(20))}');
-      expect(p.dateCaptions(fmt), ['Renew by ${fmt(inDays(20))}', 'Expires ${fmt(e)}']);
-      expect(p.renewalText(fmt), 'Renew by ${fmt(inDays(20))}. Many countries want 6 months left on a passport.');
+      expect(p.spokenCountdown, '$n days to renew');
+      expect(p.dateCaption(fmt), 'Renew by ${fmt(inDays(n))}');
+      expect(p.dateCaptions(fmt), ['Renew by ${fmt(inDays(n))}', 'Expires ${fmt(e)}']);
+      expect(p.renewalText(fmt), 'Renew by ${fmt(inDays(n))}. Many countries want 6 months left on a passport.');
     });
 
     test('has its own words for the last days', () {
@@ -329,18 +335,21 @@ void main() {
 
   group('home, radar and the website', () {
     test('home shows a passport by its renew-by day, and while it’s late', () {
-      expect(showsOnHome(item('Passport', expiryForRenewalIn(homeDocumentDays))), isTrue);
-      expect(showsOnHome(item('Passport', expiryForRenewalIn(homeDocumentDays + 5))), isFalse);
+      final last = renewalNear(homeDocumentDays, step: -1);
+      final after = renewalNear(homeDocumentDays + 1);
+      expect(showsOnHome(item('Passport', expiryForRenewalIn(last))), isTrue);
+      expect(showsOnHome(item('Passport', expiryForRenewalIn(after))), isFalse);
       expect(showsOnHome(item('Passport', inDays(178))), isTrue, reason: 'late');
       expect(showsOnHome(item('Passport', inDays(178), category: MemoryCategory.other)), isTrue);
       expect(showsOnHome(item('Licence', inDays(178))), isFalse);
     });
 
     test('the website lists it by the same day', () {
-      final p = item('Passport', expiryForRenewalIn(10));
+      final n = renewalNear(10);
+      final p = item('Passport', expiryForRenewalIn(n));
       final car = item('Car insurance', inDays(40));
       expect(vaultOrder([car, p]).map((m) => m.title), ['Passport', 'Car insurance']);
-      expect(itemDueText(p), '10d to renew');
+      expect(itemDueText(p), '${n}d to renew');
       expect(itemDueText(car), 'In 40 days');
       expect(itemDueText(item('Passport', inDays(170))), 'Renew now');
       expect(dueSummary([p, car]), 'One thing is due in the next two weeks.');
@@ -381,9 +390,10 @@ void main() {
 
   testWidgets('radar has a Renew now group, and puts a renewal among what’s close', (tester) async {
     window(tester);
+    final n = renewalNear(10);
     await show(tester, const Scaffold(body: RadarScreen()), [
       item('Late passport', inDays(170)),
-      item('Passport', expiryForRenewalIn(10)),
+      item('Passport', expiryForRenewalIn(n)),
       item('Car insurance', inDays(40)),
       item('Licence', inDays(170)),
     ]);
@@ -393,10 +403,16 @@ void main() {
     expect(top('Passport'), lessThan(top('Late passport')));
     expect(top('Late passport'), lessThan(top('Car insurance')));
     expect(top('Car insurance'), lessThan(top('Licence')));
-    expect(find.text('10d to renew'), findsOneWidget);
+    expect(find.text('${n}d to renew'), findsOneWidget);
     expect(find.text('Renew now'), findsOneWidget);
     expect(find.text('Expires ${fmt(inDays(170))}'), findsOneWidget, reason: 'the late one says when it runs out');
-    expect(find.text('2'), findsOneWidget, reason: 'Soon counts the late one and the insurance');
+    // Beside its label: a date tile can show a 2 as well.
+    final soon = find.ancestor(of: find.text('SOON'), matching: find.byType(Column)).first;
+    expect(
+      find.descendant(of: soon, matching: find.text('2')),
+      findsOneWidget,
+      reason: 'Soon counts the late one and the insurance',
+    );
     await finish(tester);
   });
 
@@ -409,7 +425,7 @@ void main() {
       ([item('Visa', inDays(19 + 90))], 'Quiet week. 1 coming up this month.'),
       ([item('Visa', inDays(5 + 90))], '1 thing needs you this week.'),
       ([item('Passport', inDays(109))], '1 thing needs you this week.'),
-      ([item('Passport', expiryForRenewalIn(60))], 'All clear. Nothing due this month.'),
+      ([item('Passport', expiryForRenewalIn(renewalNear(60)))], 'All clear. Nothing due this month.'),
       ([item('Licence', inDays(109))], 'All clear. Nothing due this month.'),
     ]) {
       await show(tester, home, items);
@@ -422,7 +438,7 @@ void main() {
     testWidgets('a row keeps the whole expiry date beside a name, $width wide', (tester) async {
       window(tester);
       tester.view.physicalSize = Size(width, 2400);
-      final p = item('Passport', expiryForRenewalIn(799));
+      final p = item('Passport', expiryForRenewalIn(renewalNear(799)));
       final m = p.copyWith(
         tags: const [Tag(id: 'l', name: 'Lina', kind: TagKind.person)],
       );
@@ -453,15 +469,16 @@ void main() {
   for (final scale in [1.0, 2.0]) {
     testWidgets('an item’s page says when and why, on a narrow phone at ${scale}x text', (tester) async {
       window(tester, textScale: scale);
-      final e = expiryForRenewalIn(20);
+      final n = renewalNear(20);
+      final e = expiryForRenewalIn(n);
       await show(tester, const MemoryDetailScreen(memoryId: 'Passport'), [item('Passport', e)]);
-      final long = DateFormat('EEEE, d MMMM yyyy').format(inDays(20));
+      final long = DateFormat('EEEE, d MMMM yyyy').format(inDays(n));
       expect(find.text('Renew by $long'), findsOneWidget);
       expect(
         find.text('Expires ${DateFormat('d MMMM yyyy').format(e)}. Many countries want 6 months left on a passport.'),
         findsOneWidget,
       );
-      expect(find.text('20'), findsOneWidget);
+      expect(find.text('$n'), findsOneWidget);
       expect(find.text('days to renew'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await finish(tester);
@@ -469,7 +486,8 @@ void main() {
 
     testWidgets('the Up next card and a row fit at ${scale}x text', (tester) async {
       window(tester, textScale: scale);
-      final p = item('Passport', expiryForRenewalIn(20));
+      final n = renewalNear(20);
+      final p = item('Passport', expiryForRenewalIn(n));
       await show(
         tester,
         Scaffold(
@@ -482,7 +500,7 @@ void main() {
         ),
         [p],
       );
-      expect(find.text('20d to renew'), findsOneWidget);
+      expect(find.text('${n}d to renew'), findsOneWidget);
       expect(find.text('2910d to renew'), findsOneWidget);
       expect(tester.getSize(find.text('Work visa')).width, greaterThan(30), reason: 'the title keeps some room');
       expect(tester.takeException(), isNull);
