@@ -51,7 +51,8 @@ List<PlannedReminder> planReminders(List<Memory> memories, ReminderDefaults defa
 
 /// What a reminder says about a passport or visa: when to renew it by, and why
 /// that's before it expires. Null in the last weeks, when the expiry itself is
-/// the news, and for everything else.
+/// the news, and for everything else. The date goes in the body: phones cut a
+/// long title short.
 (String, String)? renewalWords(String title, TravelDoc? doc, DateTime due, int days) {
   if (doc == null || days < 30) return null;
   final fmt = DateFormat('d MMM yyyy');
@@ -59,12 +60,12 @@ List<PlannedReminder> planReminders(List<Memory> memories, ReminderDefaults defa
   final late = daysBetween(by, due) > days;
   return switch ((doc, late)) {
     (TravelDoc.passport, false) => (
-      '$title: renew by ${fmt.format(by)}',
-      'It expires ${fmt.format(due)}, and many countries want 6 months left on a passport.',
+      '$title: time to renew',
+      'Renew by ${fmt.format(by)}. It expires ${fmt.format(due)}, and many countries want 6 months left on a passport.',
     ),
     (TravelDoc.visa, false) => (
-      '$title: renew by ${fmt.format(by)}',
-      'It expires ${fmt.format(due)}, and visas can take weeks to renew.',
+      '$title: time to renew',
+      'Renew by ${fmt.format(by)}. It expires ${fmt.format(due)}, and visas can take weeks to renew.',
     ),
     (TravelDoc.passport, true) => (
       '$title expires in $days days',

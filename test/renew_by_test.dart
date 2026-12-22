@@ -292,12 +292,12 @@ void main() {
     test('say when to renew by, then why it matters, then the usual', () {
       final due = DateTime(2027, 10, 5);
       final (early, why) = renewalWords('Passport', TravelDoc.passport, due, 276)!;
-      expect(early, 'Passport: renew by 5 Apr 2027');
-      expect(why, 'It expires 5 Oct 2027, and many countries want 6 months left on a passport.');
-      expect(renewalWords('Passport', TravelDoc.passport, due, 184)!.$1, 'Passport: renew by 5 Apr 2027');
+      expect(early, 'Passport: time to renew');
+      expect(why, 'Renew by 5 Apr 2027. It expires 5 Oct 2027, and many countries want 6 months left on a passport.');
+      expect(renewalWords('Passport', TravelDoc.passport, due, 184)!, (early, why), reason: 'both say the same');
       final (late, _) = renewalWords('Passport', TravelDoc.passport, due, 90)!;
       expect(late, 'Passport expires in 90 days');
-      expect(renewalWords('Work visa', TravelDoc.visa, due, 90)!.$1, 'Work visa: renew by 7 Jul 2027');
+      expect(renewalWords('Work visa', TravelDoc.visa, due, 90)!.$2, startsWith('Renew by 7 Jul 2027. '));
       expect(renewalWords('Work visa', TravelDoc.visa, due, 30)!.$1, 'Work visa expires in 30 days');
       expect(renewalWords('Passport', TravelDoc.passport, due, 7), isNull);
       expect(renewalWords('Car insurance', null, due, 90), isNull);
