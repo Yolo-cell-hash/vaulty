@@ -2,4 +2,6 @@
 <resources>
     <color name="ic_launcher_background">#E9E2FF</color>
     <color name="vaulty_window">#F6F4EF</color>
+    <color name="vaulty_ink">#151419</color>
+    <color name="vaulty_accent">#5039E0</color>
 </resources>

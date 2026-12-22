@@ -16,6 +16,7 @@ import '../widgets/splash_intro.dart';
 import '../widgets/update_prompt.dart';
 import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
+import 'capture/shared_items.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
 import 'search_screen.dart';
@@ -38,6 +39,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final _scrolls = List.generate(4, (_) => ScrollController());
 
   bool _settledIn = false;
+  final _shared = GlobalKey<SharedItemsState>();
 
   /// True while the close question is up, so a second back doesn't stack another.
   bool _askingToClose = false;
@@ -61,6 +63,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (!ref.read(splashDoneProvider) || locked) return;
     _settledIn = true;
     Future<void>.delayed(const Duration(seconds: 2), () async {
+      // Something shared from another app opens first, and is seen through.
+      await _shared.currentState?.settled;
       if (mounted) await askAboutUsage(context, ref);
       if (mounted) await checkForUpdate(context, ref);
     });
@@ -128,21 +132,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmClose();
       },
-      child: PrimaryScrollController(
-        controller: _scrolls[_tab],
-        child: Scaffold(
-          extendBody: true,
-          body: IndexedStack(
-            index: _tab,
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                PrimaryScrollController(
-                  controller: _scrolls[i],
-                  child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
-                ),
-            ],
+      child: SharedItems(
+        key: _shared,
+        child: PrimaryScrollController(
+          controller: _scrolls[_tab],
+          child: Scaffold(
+            extendBody: true,
+            body: IndexedStack(
+              index: _tab,
+              children: [
+                for (var i = 0; i < tabs.length; i++)
+                  PrimaryScrollController(
+                    controller: _scrolls[i],
+                    child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
+                  ),
+              ],
+            ),
+            bottomNavigationBar: _FloatingNav(
+              index: _tab,
+              onSelect: _select,
+              onCapture: () => showCaptureSheet(context),
+            ),
           ),
-          bottomNavigationBar: _FloatingNav(index: _tab, onSelect: _select, onCapture: () => showCaptureSheet(context)),
         ),
       ),
     );
