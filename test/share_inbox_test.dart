@@ -318,6 +318,17 @@ void main() {
       expect(find.text('home'), findsOneWidget);
     });
 
+    testWidgets('keeps offering one that was only left open when the app closed', (tester) async {
+      inbox.put('1', layOut(text: 'Gym locker 42'));
+      for (var launch = 1; launch <= 4; launch++) {
+        await pump(tester);
+        expect(find.byType(QuickCaptureScreen), findsOneWidget, reason: 'launch $launch');
+        await tester.pump(const Duration(seconds: 11));
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(inbox.shares, isNotEmpty);
+    });
+
     testWidgets('gives up on one that keeps closing the app', (tester) async {
       inbox.put('1', layOut(text: 'Crashes the app'));
       for (var launch = 1; launch <= 2; launch++) {

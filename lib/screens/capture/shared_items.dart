@@ -33,6 +33,7 @@ class SharedItems extends ConsumerStatefulWidget {
 class SharedItemsState extends ConsumerState<SharedItems> {
   late final AppLifecycleListener _lifecycle;
   final _tries = _Tries();
+  Timer? _survived;
   Future<void>? _running;
   bool _again = false;
   bool _saidReadOnly = false;
@@ -54,6 +55,7 @@ class SharedItemsState extends ConsumerState<SharedItems> {
 
   @override
   void dispose() {
+    _survived?.cancel();
     _lifecycle.dispose();
     ShareInbox.instance.listen(null);
     super.dispose();
@@ -94,7 +96,10 @@ class SharedItemsState extends ConsumerState<SharedItems> {
         continue;
       }
       if (!_open) return;
+      // Whatever closes the app from here on, it wasn't opening the share.
+      _survived = Timer(const Duration(seconds: 10), _tries.done);
       await _add(share);
+      _survived?.cancel();
       // Saved, or turned down. If the app is closed instead, it's still here
       // the next time.
       await ShareInbox.instance.remove(share.id);
@@ -134,9 +139,9 @@ class SharedItemsState extends ConsumerState<SharedItems> {
   }
 }
 
-/// How often the share being added has been opened. A file that crashes the
-/// app would otherwise crash it again at every launch, so a share that was
-/// still open twice when the app closed isn't opened a third time.
+/// How often opening the same share closed the app. A file that crashes it
+/// would otherwise do so again at every launch, so it isn't opened a third
+/// time.
 class _Tries {
   static const _key = 'share_opened';
   static const _most = 2;

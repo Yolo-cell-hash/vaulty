@@ -67,8 +67,8 @@ Closing it without saving throws the share away.
 
 Up to 10 files and 20 MB per share, 10 MB per PDF, and 20 shares waiting. Photos are made as small as the app makes its
 own, and lose the place and time they carry. Android only takes files the other app offers it, never a path, which could
-point at Vaulty's own. A share that was open both times the app last closed isn't opened a third time. Signing out clears
-the inbox. The layout they share with [share_inbox.dart](lib/services/share_inbox.dart) is described there.
+point at Vaulty's own. A share that closes the app twice, within seconds of opening, isn't opened again. Signing out
+clears the inbox. The layout they share with [share_inbox.dart](lib/services/share_inbox.dart) is described there.
 
 **Before a build for a real iPhone:** the App Group `group.com.apex.vaulty.vaulty` has to be registered with Apple and
 switched on for `com.apex.vaulty.vaulty` and `com.apex.vaulty.vaulty.ShareExtension`. Xcode does it once a team is picked
