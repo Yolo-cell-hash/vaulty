@@ -11,8 +11,9 @@ import '../data/photo_cache.dart';
 import '../models/memory.dart';
 import 'secure_keys.dart';
 
-/// Photos are stored AES-256-GCM encrypted inside the app sandbox and only
-/// ever decrypted into memory for display.
+/// Photos and PDFs are stored AES-256-GCM encrypted inside the app sandbox
+/// and only ever decrypted into memory for display. Everything here called a
+/// photo is either.
 ///
 /// Each photo is `vault_media/<id>.vault` and the database keeps only that
 /// file name. iOS gives the app a new folder on every install or update, so
@@ -29,7 +30,36 @@ class AttachmentStore {
 
   static final _algo = AesGcm.with256bits();
   static SecretKey? _key;
+
+  /// Decrypted files kept in memory, least recently used first.
   static final Map<String, Uint8List> _cache = {};
+  static int _cachedBytes = 0;
+
+  /// Most decrypted bytes kept at once. Photos are a few hundred KB, but a
+  /// PDF can be 10 MB, so a count alone would let a handful fill the memory.
+  @visibleForTesting
+  static int maxCachedBytes = 32 * 1024 * 1024;
+  static const _maxCached = 24;
+
+  @visibleForTesting
+  static int get cachedBytes => _cachedBytes;
+
+  static void _remember(String name, Uint8List bytes) {
+    _drop(name);
+    if (bytes.length > maxCachedBytes) return;
+    while (_cache.isNotEmpty && (_cache.length >= _maxCached || _cachedBytes + bytes.length > maxCachedBytes)) {
+      _drop(_cache.keys.first);
+    }
+    _cache[name] = bytes;
+    _cachedBytes += bytes.length;
+  }
+
+  static void _drop(String name) => _cachedBytes -= _cache.remove(name)?.length ?? 0;
+
+  static void _dropAll() {
+    _cache.clear();
+    _cachedBytes = 0;
+  }
 
   /// Each photo's size, when it was last opened, and whether it's on this
   /// phone or only in the account. Tests swap in a [MemoryPhotoCache].
@@ -44,6 +74,34 @@ class AttachmentStore {
 
   static Future<SecretKey> _secret() async => _key ??= SecretKey(await SecureKeys.mediaKey());
 
+  /// Files from this size are encrypted and decrypted off the main isolate: a
+  /// 10 MB PDF takes a couple of seconds, which would freeze the screen.
+  static const _inBackground = 1024 * 1024;
+
+  static Future<Uint8List> _seal(Uint8List bytes) async {
+    final key = await _secret();
+    if (bytes.length < _inBackground) return _sealWith((bytes, key));
+    return compute(_sealWith, (bytes, SecretKeyData(await key.extractBytes())));
+  }
+
+  static Future<Uint8List> _open(Uint8List sealed) async {
+    final key = await _secret();
+    if (sealed.length < _inBackground) return _openWith((sealed, key));
+    return compute(_openWith, (sealed, SecretKeyData(await key.extractBytes())));
+  }
+
+  static Future<Uint8List> _sealWith((Uint8List, SecretKey) job) async =>
+      (await _algo.encrypt(job.$1, secretKey: job.$2)).concatenation();
+
+  static Future<Uint8List> _openWith((Uint8List, SecretKey) job) async {
+    final box = SecretBox.fromConcatenation(
+      job.$1,
+      nonceLength: _algo.nonceLength,
+      macLength: _algo.macAlgorithm.macLength,
+    );
+    return Uint8List.fromList(await _algo.decrypt(box, secretKey: job.$2));
+  }
+
   /// Where the app keeps its private files. Swapped in tests.
   @visibleForTesting
   static Future<Directory> Function() supportDirectory = getApplicationSupportDirectory;
@@ -52,7 +110,7 @@ class AttachmentStore {
   @visibleForTesting
   static void useKeyForTesting(SecretKey? key) {
     _key = key;
-    _cache.clear();
+    _dropAll();
     _opened.clear();
     _lastFlush = null;
   }
@@ -82,34 +140,37 @@ class AttachmentStore {
   static Future<File> fileOf(String stored) async => File(p.join((await _dir()).path, p.basename(stored)));
 
   /// Encrypts [source] into the vault and deletes the plaintext original.
-  static Future<Attachment> importFile(File source, {String mimeType = 'image/jpeg'}) async {
+  static Future<Attachment> importFile(File source, {String mimeType = 'image/jpeg', String? name}) async {
     final bytes = await source.readAsBytes();
-    final box = await _algo.encrypt(bytes, secretKey: await _secret());
+    final sealed = await _seal(bytes);
     final id = const Uuid().v4();
     final out = await fileOf(storedName(id));
-    final sealed = box.concatenation();
     await out.writeAsBytes(sealed, flush: true);
-    _cache[storedName(id)] = bytes;
+    _remember(storedName(id), bytes);
     await _note(() => cache.put(id, sealed.length));
     try {
       await source.delete();
     } catch (_) {
       // Picker temp files may already be gone; nothing sensitive is left behind.
     }
-    return Attachment(id: id, filePath: storedName(id), mimeType: mimeType);
+    return Attachment(id: id, filePath: storedName(id), mimeType: mimeType, name: name);
   }
 
   /// Encrypts in-memory bytes. A photo synced from another phone keeps its
   /// [id], which names it on every phone.
-  static Future<Attachment> importBytes(Uint8List bytes, {String mimeType = 'image/jpeg', String? id}) async {
-    final box = await _algo.encrypt(bytes, secretKey: await _secret());
+  static Future<Attachment> importBytes(
+    Uint8List bytes, {
+    String mimeType = 'image/jpeg',
+    String? id,
+    String? name,
+  }) async {
+    final sealed = await _seal(bytes);
     id ??= const Uuid().v4();
     final out = await fileOf(storedName(id));
-    final sealed = box.concatenation();
     await out.writeAsBytes(sealed, flush: true);
     final photoId = id;
     await _note(() => cache.put(photoId, sealed.length));
-    return Attachment(id: id, filePath: storedName(id), mimeType: mimeType);
+    return Attachment(id: id, filePath: storedName(id), mimeType: mimeType, name: name);
   }
 
   /// The photo's bytes. [opened]: it's being shown to the person, which keeps
@@ -120,16 +181,13 @@ class AttachmentStore {
     if (opened) _markOpened(a.id);
     final name = p.basename(a.filePath);
     final cached = _cache[name];
-    if (cached != null) return cached;
+    if (cached != null) {
+      _remember(name, cached); // Now the most recently used.
+      return cached;
+    }
     final data = await (await fileOf(name)).readAsBytes();
-    final box = SecretBox.fromConcatenation(
-      data,
-      nonceLength: _algo.nonceLength,
-      macLength: _algo.macAlgorithm.macLength,
-    );
-    final clear = Uint8List.fromList(await _algo.decrypt(box, secretKey: await _secret()));
-    if (_cache.length > 24) _cache.remove(_cache.keys.first);
-    _cache[name] = clear;
+    final clear = await _open(data);
+    _remember(name, clear);
     return clear;
   }
 
@@ -139,7 +197,7 @@ class AttachmentStore {
     await _note(() => cache.forget(a.id));
     if (a.isPending) return;
     final name = p.basename(a.filePath);
-    _cache.remove(name);
+    _drop(name);
     final f = await fileOf(name);
     if (await f.exists()) await f.delete();
   }
@@ -250,16 +308,16 @@ class AttachmentStore {
   static Future<void> _evictFile(Attachment a) async {
     if (a.isPending) return;
     final name = p.basename(a.filePath);
-    _cache.remove(name);
+    _drop(name);
     _opened.remove(a.id);
     final f = await fileOf(name);
     if (await f.exists()) await f.delete();
   }
 
-  static void clearCache() => _cache.clear();
+  static void clearCache() => _dropAll();
 
   static Future<void> wipe() async {
-    _cache.clear();
+    _dropAll();
     _opened.clear();
     _lastFlush = null;
     _key = null;

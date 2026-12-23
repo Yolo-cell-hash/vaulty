@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
@@ -27,10 +28,17 @@ class OcrService {
     return x == null ? null : File(x.path);
   }
 
-  static Future<String> recognize(File image) async {
+  static Future<String> recognize(File image) => _read(InputImage.fromFilePath(image.path));
+
+  /// Reads a picture held in memory, as raw RGBA: a scanned PDF's page is
+  /// drawn and read without ever becoming a file.
+  static Future<String> recognizePixels(Uint8List rgba, {required int width, required int height}) =>
+      _read(InputImage.fromBitmap(bitmap: rgba, width: width, height: height));
+
+  static Future<String> _read(InputImage image) async {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final result = await recognizer.processImage(InputImage.fromFilePath(image.path));
+      final result = await recognizer.processImage(image);
       return result.blocks.map((b) => b.lines.map((l) => l.text).join('\n')).join('\n');
     } finally {
       await recognizer.close();

@@ -212,6 +212,48 @@ void main() {
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('too big'));
   });
 
+  group('a PDF', () {
+    Attachment pdf(String id, {String? name = 'Lease.pdf', String path = '/f/x'}) =>
+        Attachment(id: id, filePath: path, mimeType: Attachment.pdfType, name: name);
+
+    test('reaches the other phone with its name, which only the sealed item holds', () async {
+      a.put(memory('m1').copyWith(attachments: [pdf(p1)]));
+      a.files[p1] = jpeg(4);
+      await a.sync(uid);
+      expect(utf8.decode(items.stored[uid]!['m1']!.box!, allowMalformed: true), isNot(contains('Lease')));
+
+      final r = await b.sync(uid);
+      expect(r.down.downloaded, 1);
+      final got = b.mine['m1']!.attachments.single;
+      expect((got.name, got.isPdf, got.isPending), ('Lease.pdf', true, false));
+      expect(b.photoOf('m1', p1), jpeg(4));
+    });
+
+    test('keeps its name when a phone from before PDFs saves the item without it', () {
+      final key = VaultCrypto.newKey();
+      final merged = PhotoMerge.merge(
+        remote: [PhotoRef(id: p1, mimeType: Attachment.pdfType, key: key, size: 100)],
+        local: [pdf(p1)],
+        records: const {},
+      );
+      expect(merged.listing.single.name, 'Lease.pdf');
+      expect(merged.local.single.name, 'Lease.pdf');
+      final other = PhotoMerge.merge(
+        remote: [PhotoRef(id: p1, mimeType: Attachment.pdfType, key: key, size: 100, name: 'Lease.pdf')],
+        local: [pdf(p1, name: null)],
+        records: const {},
+      );
+      expect(other.local.single.name, 'Lease.pdf', reason: 'and gets it back from a phone that has it');
+    });
+
+    test('a name from another device is cleaned before it is shown', () {
+      final json = PhotoRef(id: p1, mimeType: Attachment.pdfType, key: VaultCrypto.newKey(), size: 100).toJson();
+      expect(json.containsKey('name'), isFalse);
+      expect(PhotoRef.fromJson({...json, 'name': '../../a\u202Efdp.pdf'})!.name, 'a fdp.pdf');
+      expect(PhotoRef.fromJson({...json, 'name': 7})!.name, isNull);
+    });
+  });
+
   test('photos past the account’s space wait on the phone', () async {
     final small = _Phone(items, photos, vaultKey, quota: 2 * (3000 + VaultCrypto.overhead));
     small.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2), p3: jpeg(3)});
@@ -219,7 +261,7 @@ void main() {
     expect((r.up.uploaded, r.up.overQuota), (2, 1));
     expect(
       ItemSyncNotifier.photoNote(r.up, r.down, r.gone),
-      'Your storage is full, so 1 photo stays on this phone for now.',
+      'Your storage is full, so 1 file stays on this phone for now.',
     );
     small.removePhoto('m1', p1);
     final next = await small.sync(uid);
@@ -642,7 +684,7 @@ class _Phone implements SyncLocal, PhotoLocal {
     mine[itemId] = m.copyWith(
       attachments: [
         for (final x in m.attachments)
-          x.id == attachment.id ? Attachment(id: x.id, filePath: '/f/${x.id}', mimeType: x.mimeType) : x,
+          x.id == attachment.id ? Attachment(id: x.id, filePath: '/f/${x.id}', mimeType: x.mimeType, name: x.name) : x,
       ],
     );
   }

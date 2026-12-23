@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/consent_region.dart';
+import '../services/reminder_store.dart';
 import '../services/settings.dart';
 import 'vault_state.dart';
 
@@ -50,13 +53,30 @@ final usageAllowedProvider = Provider<bool?>((ref) {
 /// Keeps [Analytics] in step with the app. Watched once, from the root.
 final usageProvider = Provider<void>((ref) {
   ref.listen(usageAllowedProvider, fireImmediately: true, (_, allowed) {
-    if (allowed != null) Analytics.setEnabled(allowed);
+    if (allowed == null) return;
+    Analytics.setEnabled(allowed);
+    unawaited(reportLaterTaps());
   });
   ref.listen(_profileProvider, fireImmediately: true, (_, profile) => Analytics.describe(profile));
   ref.listen(settingsProvider, (was, now) {
     if (was != null) settingsEvents(was, now).forEach(Analytics.track);
   });
 });
+
+/// Reports the "remind me later" taps made while the app was closed, or just
+/// forgets them where usage data is off. Returns how many there were.
+Future<int> reportLaterTaps() async {
+  try {
+    final taps = await ReminderStore.takeTaps();
+    for (final t in taps) {
+      Analytics.track(UsageEvent.reminderButton(t.button, daysLeft: t.daysLeft, snoozed: t.snoozed));
+    }
+    return taps.length;
+  } on Object catch (e) {
+    debugPrint('reminder taps unreadable: $e');
+    return 0;
+  }
+}
 
 final _profileProvider = Provider<Map<UsageProperty, String>>((ref) {
   final settings = ref.watch(settingsProvider);
@@ -73,7 +93,8 @@ Map<UsageProperty, String> usageProfile(AppSettings settings, List<Memory> items
     UsageProperty.itemCount: items.length,
     UsageProperty.datedCount: items.where((m) => m.hasExpiry).length,
     UsageProperty.repeatingCount: items.where((m) => m.isRecurring).length,
-    UsageProperty.photoCount: items.fold<int>(0, (n, m) => n + m.attachments.length),
+    UsageProperty.photoCount: items.fold<int>(0, (n, m) => n + m.attachments.where((a) => !a.isPdf).length),
+    UsageProperty.pdfCount: items.fold<int>(0, (n, m) => n + m.attachments.where((a) => a.isPdf).length),
     UsageProperty.peopleCount: people,
     UsageProperty.calendarSync: settings.calendarSync,
     UsageProperty.calendarOnRadar: settings.showCalendarEvents,

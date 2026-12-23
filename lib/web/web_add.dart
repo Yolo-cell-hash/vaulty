@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/memory.dart';
-import '../services/photo_sync.dart';
 import '../services/smart_parser.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart' hide Wordmark;
@@ -115,16 +114,9 @@ class _SayItState extends State<_SayIt> {
       return;
     }
     if (!mounted) return;
-    final tooBig = picked.where((p) => p.bytes.length > PhotoSync.maxPhotoBytes).length;
-    setState(() => _photos.addAll(picked.where((p) => p.bytes.length <= PhotoSync.maxPhotoBytes)));
-    if (tooBig > 0) {
-      toaster(context)(
-        tooBig == 1
-            ? 'One photo is over 10 MB, so it wasn’t added.'
-            : '$tooBig photos are over 10 MB, so they weren’t added.',
-        icon: G.close,
-      );
-    }
+    final (:fits, :refused) = checkPicked(picked);
+    setState(() => _photos.addAll(fits));
+    if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
   Future<void> _save() async {
@@ -225,16 +217,16 @@ class _SayItState extends State<_SayIt> {
                     children: [
                       Text(
                         _photos.isEmpty
-                            ? 'Add photos'
-                            : '${_photos.length} ${_photos.length == 1 ? 'photo' : 'photos'} added',
+                            ? 'Add photos or PDFs'
+                            : '${_photos.length} ${_photos.length == 1 ? 'file' : 'files'} added',
                         style: webText(context, 15, weight: FontWeight.w600),
                       ),
-                      Text('JPG, PNG, WebP or GIF, up to 10 MB each.', style: webText(context, 13, color: c.inkSoft)),
+                      Text(webFileTypes, style: webText(context, 13, color: c.inkSoft)),
                     ],
                   ),
                 ),
                 WebButton(
-                  label: 'Choose photos',
+                  label: 'Choose files',
                   kind: WebButtonKind.glass,
                   flat: true,
                   height: 40,

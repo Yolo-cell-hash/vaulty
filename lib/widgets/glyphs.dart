@@ -17,6 +17,7 @@ enum G {
   image,
   sparkle,
   document,
+  file,
   repeat,
   ruler,
   box,
@@ -231,6 +232,23 @@ class _GlyphPainter extends CustomPainter {
       case G.sparkle:
         _path(_sparklePath(11, 12.5, 7.5));
         _path(_sparklePath(18.5, 5.5, 2.5));
+      case G.file:
+        _path(
+          Path()
+            ..moveTo(13.5, 2.75)
+            ..lineTo(7.5, 2.75)
+            ..arcToPoint(const Offset(4.75, 5.5), radius: const Radius.circular(2.75), clockwise: false)
+            ..lineTo(4.75, 18.5)
+            ..arcToPoint(const Offset(7.5, 21.25), radius: const Radius.circular(2.75), clockwise: false)
+            ..lineTo(16.5, 21.25)
+            ..arcToPoint(const Offset(19.25, 18.5), radius: const Radius.circular(2.75), clockwise: false)
+            ..lineTo(19.25, 8.5)
+            ..lineTo(13.5, 2.75)
+            ..lineTo(13.5, 8.5)
+            ..lineTo(19.25, 8.5),
+        );
+        _line(8.5, 13, 15.5, 13);
+        _line(8.5, 17, 13, 17);
       case G.document:
         _rrect(2.75, 5, 21.25, 19, 3.5);
         _circle(8.5, 10.6, 1.9);

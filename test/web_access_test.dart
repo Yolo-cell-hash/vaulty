@@ -24,6 +24,7 @@ import 'package:vaulty/web/main_web.dart';
 import 'package:vaulty/web/viewer_app.dart';
 import 'package:vaulty/web/viewer_controller.dart';
 import 'package:vaulty/web/viewer_server.dart';
+import 'package:vaulty/web/web_editor.dart';
 
 /// The website: the QR code, the sealed hand-over of the vault key, the vault
 /// used in the browser like on another phone, and the phone's side of it.
@@ -316,6 +317,36 @@ void main() {
       await controller.save((controller.state as ViewerOpen).items.single, remove: {photo.id});
       expect((await world.open(world.stored[memory.id]!)).photos, isEmpty);
       expect((controller.state as ViewerOpen).photos[memory.id], isNull);
+    });
+
+    test('uploads a PDF with its name, and tells it from a photo', () async {
+      final controller = await opened();
+      final pdf = Uint8List.fromList([...'%PDF-1.7'.codeUnits, ...List.filled(900, 3)]);
+      final memory = controller.blank().copyWith(title: 'Lease');
+      await controller.save(
+        memory,
+        add: [NewPhoto(bytes: pdf, mimeType: Attachment.pdfType, name: 'Lease 2026.pdf')],
+      );
+      final file = (controller.state as ViewerOpen).photos[memory.id]!.single;
+      expect((file.isPdf, file.name), (true, 'Lease 2026.pdf'));
+      expect(await controller.photo(memory.id, file.id), pdf);
+      final read = await world.open(world.stored[memory.id]!);
+      expect(read.photos.single.name, 'Lease 2026.pdf', reason: 'phones get the name too');
+    });
+
+    test('keeps the picked files that fit, and says why the rest don’t', () {
+      final pdf = Uint8List.fromList('%PDF-1.4 x'.codeUnits);
+      final picked = checkPicked([
+        NewPhoto(bytes: pdf, mimeType: Attachment.pdfType, name: 'a.pdf'),
+        NewPhoto(bytes: Uint8List(20), mimeType: Attachment.pdfType, name: 'fake.pdf'),
+        NewPhoto(bytes: Uint8List(PhotoSync.maxPhotoBytes + 1), mimeType: 'image/png'),
+      ]);
+      expect(picked.fits.map((f) => f.name), ['a.pdf']);
+      expect(
+        picked.refused,
+        'One file is over 10 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
+      );
+      expect(checkPicked(picked.fits).refused, isNull);
     });
 
     test('opens photos a phone uploaded', () async {

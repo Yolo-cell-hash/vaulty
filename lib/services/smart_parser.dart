@@ -121,6 +121,12 @@ class SmartParser {
     caseSensitive: false,
   );
 
+  /// Words for a date after which something no longer holds.
+  static final _runsOutKw = RegExp(
+    r'\b(exp(?:iry|ires?|iration)|valid\s+(?:until|till|thru|through|upto|up\s+to|to)|end(?:s\s+on|\s+date))\b',
+    caseSensitive: false,
+  );
+
   /// Like [detectRecurrence], but a subscription with no stated cadence is
   /// assumed monthly, unless it reads like a one-off (a trial ending).
   static Recurrence recurrenceFor(String text, MemoryCategory category) {
@@ -246,7 +252,10 @@ class SmartParser {
     final docMatch = _docKw.firstMatch(text);
     final title = docMatch != null ? _titleCase(docMatch.group(0)!.toLowerCase()) : _ocrTitle(text);
 
-    final category = categoryFor(text, hasDate: expiry != null);
+    // A lease with a monthly rent, or a policy with an annual premium, still
+    // runs out once, on its own date.
+    final runsOut = expiry != null && docMatch != null && _runsOutKw.hasMatch(text);
+    final category = runsOut ? MemoryCategory.expiryDoc : categoryFor(text, hasDate: expiry != null);
     return ParsedCapture(
       title: title,
       category: category,
@@ -256,7 +265,7 @@ class SmartParser {
       isSensitive: _isPrivate(text, fields),
       people: findPeople(text),
       tags: findHashtags(text),
-      recurrence: expiry == null ? Recurrence.none : recurrenceFor(text, category),
+      recurrence: expiry == null || runsOut ? Recurrence.none : recurrenceFor(text, category),
     );
   }
 

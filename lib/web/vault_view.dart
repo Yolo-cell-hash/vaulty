@@ -11,10 +11,12 @@ import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kHeroAlert, kHeroSoon, kMask;
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
+import '../widgets/pdf_tile.dart';
 import 'viewer_controller.dart';
 import 'web_add.dart';
 import 'web_editor.dart';
 import 'web_look.dart';
+import 'web_pdf.dart';
 
 /// "4 Feb 2027".
 String webDate(DateTime d) => DateFormat('d MMM y').format(d);
@@ -232,7 +234,7 @@ class _VaultViewState extends State<VaultView> {
     final ok = await confirmDialog(
       context,
       title: 'Delete “${memory.title}”?',
-      message: 'It goes from your vault on every device, and its photos with it.',
+      message: 'It goes from your vault on every device, and its photos and PDFs with it.',
       confirm: 'Delete',
       destructive: true,
     );
@@ -1368,12 +1370,30 @@ class _Details extends StatelessWidget {
         ],
         if (photos.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text('PHOTOS', style: webEyebrow(context)),
+          Text(switch ((photos.any((p) => !p.isPdf), photos.where((p) => p.isPdf).length)) {
+            (true, 0) => 'PHOTOS',
+            (true, _) => 'PHOTOS & PDFS',
+            (false, 1) => 'PDF',
+            _ => 'PDFS',
+          }, style: webEyebrow(context)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [for (final p in photos) _PhotoThumb(controller: controller, itemId: m.id, photo: p)],
+            children: [
+              for (final p in photos)
+                if (p.isPdf)
+                  SizedBox(
+                    height: 96,
+                    child: PdfTile(
+                      name: p.name,
+                      width: 132,
+                      onTap: () => showWebPdf(context, name: p.name, load: () => controller.photo(m.id, p.id)),
+                    ),
+                  )
+                else
+                  _PhotoThumb(controller: controller, itemId: m.id, photo: p),
+            ],
           ),
         ],
         if (m.hasExpiry && m.remind) ...[

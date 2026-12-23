@@ -5,6 +5,8 @@ import 'package:image_picker/image_picker.dart';
 import '../../models/memory.dart';
 import '../../services/analytics.dart';
 import '../../services/ocr_service.dart';
+import '../../services/pdf_file.dart';
+import '../../services/pdf_service.dart';
 import '../../services/personalization.dart';
 import '../../services/settings.dart';
 import '../../theme/app_theme.dart';
@@ -49,6 +51,24 @@ class _CaptureSheet extends ConsumerWidget {
       open(AppScreen.scan, (_) => ScanScreen(image: file, source: from));
     }
 
+    Future<void> importPdf() async {
+      Analytics.track(UsageEvent.captureStarted(CaptureSource.pdf));
+      final toast = toaster(context);
+      try {
+        final pdf = await PdfService.pick();
+        if (pdf == null) return nav.pop();
+        open(AppScreen.pdfImport, (_) => ScanScreen.pdf(pdf));
+      } on PdfRefused catch (e) {
+        Analytics.track(UsageEvent.pdfRefused(e.why));
+        nav.pop();
+        toast(e.message, icon: G.warning);
+      } on Object catch (e) {
+        debugPrint('pdf not picked: $e');
+        nav.pop();
+        toast('Couldn’t open that file. Try again.', icon: G.warning);
+      }
+    }
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.l),
@@ -81,6 +101,12 @@ class _CaptureSheet extends ConsumerWidget {
                   subtitle: 'Screenshots and receipts work too.',
                   glyph: G.image,
                   onTap: () => scan(ImageSource.gallery),
+                ),
+                ListRow(
+                  title: 'Add a PDF',
+                  subtitle: 'Policies, tickets, contracts. Read on-device.',
+                  glyph: G.file,
+                  onTap: importPdf,
                 ),
               ],
             ),

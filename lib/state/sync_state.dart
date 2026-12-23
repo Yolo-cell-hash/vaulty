@@ -262,23 +262,23 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
   static String? photoNote(PhotoResult up, PhotoResult down, PhotoResult gone) {
     final stopped = up.stopped ?? down.stopped ?? gone.stopped;
     final waiting = up.waiting + down.waiting + gone.waiting;
-    if (stopped == PhotoFailure.denied) return 'Your sign-in has expired. Sign in again to back up photos.';
+    if (stopped == PhotoFailure.denied) return 'Your sign-in has expired. Sign in again to back up your files.';
     if (up.overQuota > 0) {
       return up.overQuota == 1
-          ? 'Your storage is full, so 1 photo stays on this phone for now.'
-          : 'Your storage is full, so ${up.overQuota} photos stay on this phone for now.';
+          ? 'Your storage is full, so 1 file stays on this phone for now.'
+          : 'Your storage is full, so ${up.overQuota} files stay on this phone for now.';
     }
-    if (stopped == PhotoFailure.offline) return 'Some photos will finish backing up next time you’re online.';
-    if (stopped != null || waiting > 0) return 'Some photos didn’t back up just now. They’ll try again next time.';
+    if (stopped == PhotoFailure.offline) return 'Some files will finish backing up next time you’re online.';
+    if (stopped != null || waiting > 0) return 'Some files didn’t back up just now. They’ll try again next time.';
     if (up.tooLarge > 0) {
       return up.tooLarge == 1
-          ? '1 photo is too big to back up, so it stays on this phone.'
-          : '${up.tooLarge} photos are too big to back up, so they stay on this phone.';
+          ? '1 file is too big to back up, so it stays on this phone.'
+          : '${up.tooLarge} files are too big to back up, so they stay on this phone.';
     }
     if (down.missing > 0) {
       return down.missing == 1
-          ? '1 photo is still on its way from your other phone.'
-          : '${down.missing} photos are still on their way from your other phone.';
+          ? '1 file is still on its way from your other phone.'
+          : '${down.missing} files are still on their way from your other phone.';
     }
     return null;
   }
@@ -312,7 +312,12 @@ class _PhotoFiles implements PhotoLocal {
 
   @override
   Future<void> store(String itemId, Attachment attachment, Uint8List bytes) async {
-    final file = await AttachmentStore.importBytes(bytes, mimeType: attachment.mimeType, id: attachment.id);
+    final file = await AttachmentStore.importBytes(
+      bytes,
+      mimeType: attachment.mimeType,
+      id: attachment.id,
+      name: attachment.name,
+    );
     await ref.read(vaultProvider.notifier).photoArrived(itemId, file);
   }
 }

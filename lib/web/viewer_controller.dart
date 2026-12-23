@@ -49,23 +49,32 @@ class ViewerOpen extends ViewerState {
   /// know.
   final int unreadable;
 
-  /// The photos each item names, by item id.
+  /// The photos and PDFs each item names, by item id.
   final Map<String, List<WebPhoto>> photos;
 }
 
-/// One photo an item names. Its bytes come from [ViewerController.photo].
+/// One photo or PDF an item names. Its bytes come from
+/// [ViewerController.photo].
 @immutable
 class WebPhoto {
-  const WebPhoto({required this.id, required this.mimeType});
+  const WebPhoto({required this.id, required this.mimeType, this.name});
   final String id;
   final String mimeType;
+
+  /// A PDF's file name.
+  final String? name;
+
+  bool get isPdf => mimeType == Attachment.pdfType;
 }
 
-/// A photo picked in the browser, not uploaded yet.
+/// A photo or PDF picked in the browser, not uploaded yet.
 class NewPhoto {
-  const NewPhoto({required this.bytes, required this.mimeType});
+  const NewPhoto({required this.bytes, required this.mimeType, this.name});
   final Uint8List bytes;
   final String mimeType;
+  final String? name;
+
+  bool get isPdf => mimeType == Attachment.pdfType;
 }
 
 /// A save or delete that didn't go through; [message] says why, for the
@@ -240,7 +249,7 @@ class ViewerController extends ChangeNotifier {
         if (opened.memory.isArchived || opened.memory.isProfile) continue;
         items.add(opened.memory);
         if (opened.photos.isNotEmpty) {
-          photos[r.id] = [for (final p in opened.photos) WebPhoto(id: p.id, mimeType: p.mimeType)];
+          photos[r.id] = [for (final p in opened.photos) WebPhoto(id: p.id, mimeType: p.mimeType, name: p.name)];
         }
       }
     } on Object catch (e) {
@@ -312,13 +321,13 @@ class ViewerController extends ChangeNotifier {
     ];
     for (final photo in add) {
       if (photo.bytes.length > PhotoSync.maxPhotoBytes) {
-        throw const ViewerActionFailed('That photo is over 10 MB. Pick a smaller one.');
+        throw ViewerActionFailed('That ${photo.isPdf ? 'PDF' : 'photo'} is over 10 MB. Pick a smaller one.');
       }
       final id = _newId();
       final key = VaultCrypto.newKey();
       final sealed = await VaultCrypto.sealPhoto(photo.bytes, key, uid: uid, photoId: id);
-      await _write(() => server.putPhoto(uid, id, sealed), photo: true);
-      refs.add(PhotoRef(id: id, mimeType: photo.mimeType, key: key, size: sealed.length));
+      await _write(() => server.putPhoto(uid, id, sealed), upload: photo.isPdf ? 'PDF' : 'photo');
+      refs.add(PhotoRef(id: id, mimeType: photo.mimeType, key: key, size: sealed.length, name: photo.name));
       _photoCache[id] = photo.bytes;
     }
     final version = (held?.version ?? 0) + 1;
@@ -356,8 +365,8 @@ class ViewerController extends ChangeNotifier {
     await refresh();
   }
 
-  /// The photo's bytes, opened in the browser. Null when it can't be fetched
-  /// or opened.
+  /// The photo's or PDF's bytes, opened in the browser. Null when it can't be
+  /// fetched or opened.
   Future<Uint8List?> photo(String itemId, String photoId) async {
     final cached = _photoCache[photoId];
     if (cached != null) return cached;
@@ -377,8 +386,9 @@ class ViewerController extends ChangeNotifier {
   }
 
   /// Runs one write and turns the server's answer into words, ending the
-  /// session when the server says it's over.
-  Future<void> _write(Future<void> Function() job, {bool photo = false}) async {
+  /// session when the server says it's over. [upload] names the file being
+  /// sent, if one is.
+  Future<void> _write(Future<void> Function() job, {String? upload}) async {
     final bundle = _bundle;
     try {
       await job();
@@ -386,9 +396,9 @@ class ViewerController extends ChangeNotifier {
       await refresh();
       throw const ViewerActionFailed(_changedElsewhere, changedElsewhere: true);
     } on ViewerSessionGone {
-      if (bundle != null && photo && _clock().isBefore(bundle.expires)) {
+      if (bundle != null && upload != null && _clock().isBefore(bundle.expires)) {
         // Storage refuses a photo past the account's space the same way.
-        throw const ViewerActionFailed('That photo wasn’t saved. Your photo storage may be full.');
+        throw ViewerActionFailed('That $upload wasn’t saved. Your photo and PDF storage may be full.');
       }
       if (_bundle != null) await _end(_clock().isBefore(bundle!.expires) ? EndReason.removed : EndReason.expired);
       throw const ViewerActionFailed('This session has ended.');

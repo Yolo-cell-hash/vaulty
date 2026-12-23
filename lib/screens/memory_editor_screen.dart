@@ -7,6 +7,8 @@ import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/ocr_service.dart';
+import '../services/pdf_file.dart';
+import '../services/pdf_service.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
 import '../state/vault_state.dart';
@@ -17,9 +19,23 @@ import '../widgets/encrypted_image.dart';
 import '../widgets/flow_sheet.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/memory_cards.dart';
+import '../widgets/pdf_tile.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/tag_widgets.dart';
 import 'capture/draft.dart';
+import 'pdf_screen.dart';
+
+/// Where a file added in the editor comes from.
+enum _AddFrom {
+  camera('Take a photo', G.scan),
+  library('Choose from library', G.image),
+  pdf('Choose a PDF', G.file);
+
+  const _AddFrom(this.label, this.glyph);
+
+  final String label;
+  final G glyph;
+}
 
 class _MetaRow {
   _MetaRow(this.id, String key, String value)
@@ -75,10 +91,14 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   late final List<Attachment> _attachments = [...widget.initial.attachments];
   late final List<Tag> _tags = [...widget.initial.tags];
 
-  /// Photos encrypted during this edit session (not yet in the database).
+  /// Photos and PDFs encrypted during this edit session (not yet in the
+  /// database).
   late final List<Attachment> _created = [if (widget.isNew) ...widget.initial.attachments];
   bool _dirty = false;
   bool _saving = false;
+
+  /// A PDF is being encrypted, which can take a moment for a large one.
+  bool _adding = false;
 
   static const _suggestedKeys = <MemoryCategory, List<String>>{
     MemoryCategory.staticFact: ['Brand', 'Color', 'Code', 'Model', 'Password'],
@@ -112,7 +132,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     if (!_dirty) setState(() => _dirty = true);
   }
 
-  /// Something here would be lost by closing: an edit, or a new item's photos.
+  /// Something here would be lost by closing: an edit, or a new item's files.
   bool get _unsaved => _dirty || (widget.isNew && _attachments.isNotEmpty);
 
   Future<bool> _confirmDiscard() async {
@@ -149,38 +169,59 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     }
   }
 
-  Future<void> _addPhoto() async {
-    final source = context.isCupertino
-        ? await showActionSheet<ImageSource>(context, [
-            ('Take a photo', ImageSource.camera),
-            ('Choose from library', ImageSource.gallery),
-          ])
-        : await showModalBottomSheet<ImageSource>(
+  Future<void> _addFile() async {
+    final from = context.isCupertino
+        ? await showActionSheet<_AddFrom>(context, [for (final f in _AddFrom.values) (f.label, f)])
+        : await showModalBottomSheet<_AddFrom>(
             context: context,
             builder: (ctx) => SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l),
                 child: ListGroup(
                   children: [
-                    ListRow(title: 'Take a photo', glyph: G.scan, onTap: () => Navigator.pop(ctx, ImageSource.camera)),
-                    ListRow(
-                      title: 'Choose from library',
-                      glyph: G.image,
-                      onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-                    ),
+                    for (final f in _AddFrom.values)
+                      ListRow(title: f.label, glyph: f.glyph, onTap: () => Navigator.pop(ctx, f)),
                   ],
                 ),
               ),
             ),
           );
-    if (source == null) return;
-    final file = await OcrService.pickImage(source);
-    if (file == null) return;
-    final a = await AttachmentStore.importFile(file);
-    if (!mounted) return;
+    if (from == null || !mounted) return;
+    final a = switch (from) {
+      _AddFrom.camera => await _photoFrom(ImageSource.camera),
+      _AddFrom.library => await _photoFrom(ImageSource.gallery),
+      _AddFrom.pdf => await _pdf(),
+    };
+    if (a == null) return;
+    if (!mounted) return AttachmentStore.remove(a);
     _created.add(a);
     setState(() => _attachments.add(a));
     _touch();
+    if (a.isPdf) Analytics.track(UsageEvent.pdfAdded(isNew: widget.isNew));
+  }
+
+  Future<Attachment?> _photoFrom(ImageSource source) async {
+    final file = await OcrService.pickImage(source);
+    return file == null ? null : AttachmentStore.importFile(file);
+  }
+
+  Future<Attachment?> _pdf() async {
+    final toast = toaster(context);
+    try {
+      final pdf = await PdfService.pick();
+      if (pdf == null) return null;
+      if (mounted) setState(() => _adding = true);
+      return await AttachmentStore.importBytes(pdf.bytes, mimeType: Attachment.pdfType, name: pdf.name);
+    } on PdfRefused catch (e) {
+      Analytics.track(UsageEvent.pdfRefused(e.why));
+      toast(e.message, icon: G.warning);
+    } on Object catch (e) {
+      debugPrint('pdf not added: $e');
+      toast('Couldn’t add that PDF. Try again.', icon: G.warning);
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+    return null;
   }
 
   Future<void> _save() async {
@@ -306,8 +347,8 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                       _dateSection(),
                       const _Label('Details'),
                       _detailsSection(),
-                      const _Label('Photos'),
-                      _photos(),
+                      const _Label('Photos & PDFs'),
+                      _files(),
                       const _Label('Notes'),
                       TextField(
                         controller: _notes,
@@ -572,7 +613,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     );
   }
 
-  Widget _photos() {
+  Widget _files() {
     final c = context.vc;
     return SizedBox(
       height: 104,
@@ -584,13 +625,16 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
               padding: const EdgeInsets.only(right: 10),
               child: Stack(
                 children: [
-                  GestureDetector(
-                    onTap: () => openImageViewer(context, a),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.m),
-                      child: SizedBox.square(dimension: 104, child: EncryptedImage(attachment: a)),
+                  if (a.isPdf)
+                    PdfTile(name: a.name, width: 104, onTap: () => openPdf(context, a))
+                  else
+                    GestureDetector(
+                      onTap: () => openImageViewer(context, a),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(Radii.m),
+                        child: SizedBox.square(dimension: 104, child: EncryptedImage(attachment: a)),
+                      ),
                     ),
-                  ),
                   Positioned(
                     top: 6,
                     right: 6,
@@ -599,7 +643,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                         setState(() => _attachments.remove(a));
                         _touch();
                       },
-                      semanticLabel: 'Remove photo',
+                      semanticLabel: a.isPdf ? 'Remove PDF' : 'Remove photo',
                       child: Container(
                         padding: const EdgeInsets.all(5),
                         decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
@@ -611,8 +655,8 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
               ),
             ),
           Pressable(
-            onTap: _addPhoto,
-            semanticLabel: 'Add photo',
+            onTap: _adding ? null : _addFile,
+            semanticLabel: _adding ? 'Adding the PDF' : 'Add a photo or PDF',
             child: Container(
               width: 104,
               decoration: BoxDecoration(
@@ -622,9 +666,9 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  VIcon(G.plus, size: 22, color: c.inkSoft),
+                  if (_adding) Spinner(size: 22, color: c.inkSoft) else VIcon(G.plus, size: 22, color: c.inkSoft),
                   const SizedBox(height: 6),
-                  Text('Add photo', style: context.type.caption),
+                  Text(_adding ? 'Encrypting' : 'Photo or PDF', style: context.type.caption),
                 ],
               ),
             ),
