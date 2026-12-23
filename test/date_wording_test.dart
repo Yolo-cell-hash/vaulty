@@ -90,6 +90,18 @@ void main() {
     });
   });
 
+  test('a document’s end date is when it runs out, whatever else is due', () {
+    DateKind of(String title, String notes) => item(title, notes: notes, category: MemoryCategory.expiryDoc).dateKind;
+    expect(of('Residential Lease', 'Rent due on the 1st\nEnd date: 14 March 2027'), DateKind.expiry);
+    expect(of('Residential Lease', '15 March 2026 to 14 March 2027\nRent is due on the first'), DateKind.expiry);
+    expect(of('Contract', 'Invoices due in 30 days. Ends on 14 March 2027'), DateKind.expiry);
+    // Still due: the document itself, a bill, and an appointment stays one.
+    expect(of('Car insurance', 'Car insurance due 5 Jan'), DateKind.due);
+    expect(of('Lease payment', 'Rent due 5 Jan'), DateKind.due);
+    expect(of('Flat', 'Rent due 5 Jan'), DateKind.due);
+    expect(of('Lease signing appointment', 'End date: 14 March 2027'), DateKind.event);
+  });
+
   test('words around the date', () {
     final dentist = item('Dentist'), bill = item('Phone bill');
     final passport = item('Passport', category: MemoryCategory.expiryDoc);
@@ -151,6 +163,33 @@ void main() {
     expect(title(item('Bins', recurrence: Recurrence.weekly), 1), 'Bins is tomorrow');
     expect(title(item('Passport', category: MemoryCategory.expiryDoc), 1), 'Passport expires tomorrow');
     expect(title(item('Joe’s birthday', recurrence: Recurrence.yearly), 0), 'Joe’s birthday is today');
+  });
+
+  test('a reminder read late and put off past its date looks back', () {
+    // Left on screen until the day itself, then "Remind me tomorrow".
+    (String, String) late(Memory m, {int daysOn = 0}) {
+      final due = m.nextDate!;
+      return ReminderNote.of(
+        PlannedReminder(m, due, 1, DateTime(due.year, due.month, due.day - 1, 9)),
+      ).putOff(ReminderButton.remindTomorrow, DateTime(due.year, due.month, due.day + daysOn, 18)).words;
+    }
+
+    final birthday = item('Joe’s birthday', recurrence: Recurrence.yearly);
+    final netflix = item('Netflix', category: MemoryCategory.subscription, recurrence: Recurrence.monthly);
+    expect(late(item('Dentist')).$1, 'Dentist was yesterday');
+    expect(late(item('Dentist'), daysOn: 2).$1, 'Dentist was 3 days ago');
+    expect(late(birthday).$1, 'Joe’s birthday was yesterday');
+    expect(late(birthday, daysOn: 1).$1, 'Joe’s birthday was 2 days ago');
+    expect(late(netflix).$1, 'Netflix renewed yesterday');
+    expect(late(netflix, daysOn: 1).$1, 'Netflix renewed 2 days ago');
+    expect(late(item('Phone bill')).$1, 'Phone bill was due yesterday');
+    expect(late(item('Passport', category: MemoryCategory.expiryDoc)).$1, 'Passport expired yesterday');
+
+    // Something that comes round again isn't for deleting.
+    expect(late(item('Dentist')).$2, contains('delete it'));
+    expect(late(item('Phone bill')).$2, contains('delete it'));
+    expect(late(item('Yoga class', recurrence: Recurrence.weekly)).$2, isNot(contains('delete')));
+    expect(late(item('Rent', recurrence: Recurrence.monthly)).$2, isNot(contains('delete')));
   });
 
   test('a reminder’s buttons fit what it’s about', () {

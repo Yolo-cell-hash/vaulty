@@ -85,7 +85,9 @@ bool snoozeStands(Snooze s, Memory? m, DateTime now) =>
     m.hasExpiry &&
     m.remind &&
     !m.isArchived &&
-    (m.isRecurring ? m.upcomingDates(2) : [m.expiryDate!]).any((d) => daysBetween(d, s.due) == 0);
+    // Any of a repeating item's dates, near or far: the one put off may be weeks
+    // ahead, or have just gone by.
+    daysBetween(occurrenceOnOrAfter(m.expiryDate!, m.recurrence, s.due), s.due) == 0;
 
 /// What a reminder is about, which decides its words and its buttons.
 enum ReminderKind {
@@ -248,9 +250,12 @@ class ReminderNote {
       7 => '$verb in 1 week',
       _ => '$verb in $days days',
     };
+    // Below zero only when it was read late and put off past its date.
+    String ago(String verb) => days == -1 ? '$verb yesterday' : '$verb ${-days} days ago';
 
     switch (kind) {
       case ReminderKind.occasion:
+        if (days < 0) return (ago('$t was'), 'Not too late to send some love.');
         final milestone = years > 0 && years < 130 ? ' ($years!)' : '';
         return switch (days) {
           0 => ('$t is today', 'Go celebrate$milestone.'),
@@ -259,6 +264,12 @@ class ReminderNote {
           _ => ('$t is in $days days', 'Early birds get the best gifts.'),
         };
       case ReminderKind.event:
+        if (days < 0) {
+          return (
+            ago('$t was'),
+            repeats ? 'Details are in your vault.' : 'All done? Then you can delete it from your vault.',
+          );
+        }
         return (
           inDays('$t is'),
           days == 0 ? 'It’s today. Details are in your vault.' : 'A heads-up, so it doesn’t sneak up on you.',
@@ -266,9 +277,11 @@ class ReminderNote {
       case ReminderKind.due:
         if (days < 0) {
           return (
-            days == -1 ? '$t was due yesterday' : '$t was due ${-days} days ago',
+            ago('$t was due'),
             renewable
                 ? 'Sorted it already? Tap “Renewed it” to set the new date.'
+                : repeats
+                ? 'Sorted it already? Then you’re all set until the next one.'
                 : 'Sorted it already? Then you can delete it from your vault.',
           );
         }
@@ -277,6 +290,7 @@ class ReminderNote {
           days == 0 ? 'Last call. Sort it out today, then relax.' : 'Sort it out early and forget about it.',
         );
       case ReminderKind.renewal:
+        if (days < 0) return (ago('$t renewed'), 'Not using it? You can still cancel before the next one.');
         return (
           inDays('$t renews'),
           days == 0
@@ -285,8 +299,7 @@ class ReminderNote {
         );
       case ReminderKind.expiry:
         return switch (days) {
-          -1 => ('$t expired yesterday', 'Sorted it already? Tap “Renewed it” to set the new date.'),
-          < 0 => ('$t expired ${-days} days ago', 'Sorted it already? Tap “Renewed it” to set the new date.'),
+          < 0 => (ago('$t expired'), 'Sorted it already? Tap “Renewed it” to set the new date.'),
           0 => ('$t expires today', 'Last call. Sort it out today, then relax.'),
           1 => ('$t expires tomorrow', 'A small nudge: tomorrow is the day.'),
           7 => ('$t expires in a week', 'One week to go. Your future self says thanks.'),
