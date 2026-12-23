@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -605,6 +607,52 @@ void main() {
         expect(container.read(settingsProvider).onboarded, isFalse);
         await _finish(tester);
       });
+    }
+
+    // An unlock can be answered after its step has been left (#82).
+    for (final maybeLater in [true, false]) {
+      testWidgets(
+        'app lock is ${maybeLater ? 'off after "Maybe later", even if the phone unlocks after it' : 'on once the phone unlocks'}',
+        (tester) async {
+          await tester.runAsync(() => existingVault('u1'));
+          auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+          final unlock = Completer<bool>();
+          const phone = MethodChannel('plugins.flutter.io/local_auth');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            phone,
+            (call) async => call.method == 'authenticate' ? unlock.future : true,
+          );
+          addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
+
+          final container = await pumpOnboarding(tester);
+          for (final text in [
+            'Get started',
+            'Sounds good',
+            'Remember sizes & specs',
+            'Continue',
+            'Morning, around 9',
+            'About a week before',
+            'Skip',
+            'Use fingerprint',
+            if (maybeLater) 'Maybe later',
+          ]) {
+            await tester.tap(find.text(text));
+            await _settle(tester);
+          }
+          unlock.complete(true);
+          await _settle(tester);
+          expect(find.text('Turn on reminders'), findsOneWidget);
+          await tester.tap(find.text('Not now'));
+          await _settle(tester);
+          await signInWithGoogle(tester);
+          await _settle(tester);
+          await tester.runAsync(tester.widget<PersonalizingStep>(find.byType(PersonalizingStep)).onDone);
+          expect(container.read(settingsProvider).onboarded, isTrue);
+          expect(container.read(settingsProvider).lockEnabled, !maybeLater);
+          await _finish(tester);
+        },
+      );
     }
 
     testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {

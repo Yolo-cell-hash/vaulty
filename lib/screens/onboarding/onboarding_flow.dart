@@ -456,6 +456,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
 
   Widget _lockStep() {
     final next = _next;
+    final lockStep = _step;
     // iOS names the unlock this phone has: Face ID, Touch ID or the passcode.
     final ios = context.isCupertino;
     final biometric = ref.watch(biometricProvider).value ?? Biometric.faceId;
@@ -481,7 +482,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               return;
             }
             final ok = await AuthService.authenticate('Turn on Vaulty app lock');
-            if (!mounted || !ok) return;
+            // "Maybe later", tapped before the phone asked, stands.
+            if (!mounted || !ok || _step != lockStep) return;
             Haptics.success();
             _lock = true;
             next();
