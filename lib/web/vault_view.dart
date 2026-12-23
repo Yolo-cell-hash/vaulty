@@ -929,7 +929,7 @@ class _VaultViewState extends State<VaultView> {
                   _RadarCard(
                     memory: m,
                     onOpen: () => _openVault(select: m.id),
-                    onRenew: m.isRecurring || m.isOccasion ? null : () => _renew(m),
+                    onRenew: m.canRenew ? () => _renew(m) : null,
                     onArchive: () => _archive(m),
                   ),
               ],
@@ -1268,7 +1268,6 @@ class _Details extends StatelessWidget {
     final c = context.vc;
     final m = memory;
     final days = m.dueIn;
-    final canRenew = m.hasExpiry && !m.isRecurring && !m.isOccasion;
     final rows = <(String, String, bool)>[
       for (final e in m.metadata)
         if (e.key.trim().isNotEmpty || e.value.trim().isNotEmpty)
@@ -1319,10 +1318,7 @@ class _Details extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(
-                  m.dateCaptions(webDate).join('  ·  '),
-                  style: webText(context, 14.5, color: kOnHeroSoft),
-                ),
+                Text(m.dateCaptions(webDate).join('  ·  '), style: webText(context, 14.5, color: kOnHeroSoft)),
                 if (m.renewalNote case final note?) ...[
                   const SizedBox(height: 4),
                   Text(note, style: webText(context, 13.5, color: kOnHeroSoft, height: 1.4)),
@@ -1334,7 +1330,7 @@ class _Details extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            if (canRenew) ...[
+            if (m.canRenew) ...[
               Expanded(
                 flex: 3,
                 child: WebButton(label: 'Renewed it', icon: G.repeat, height: 46, onPressed: onRenew),
@@ -1758,7 +1754,7 @@ class _YearStrip extends StatelessWidget {
     final months = [for (var i = 0; i < 12; i++) DateTime(now.year, now.month + i)];
     List<(Memory, DateTime)> inMonth(DateTime month) => [
       for (final m in items)
-        for (final d in m.isRecurring ? m.upcomingDates(13) : [?m.dueDate])
+        for (final d in m.isRecurring ? m.upcomingDates(m.recurrence == Recurrence.weekly ? 53 : 13) : [?m.dueDate])
           if (d.year == month.year && d.month == month.month) (m, d),
     ];
     return Container(

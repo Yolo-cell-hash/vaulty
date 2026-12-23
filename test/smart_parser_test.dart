@@ -281,6 +281,230 @@ void main() {
     expect(p.expiry, DateTime(2031, 3, 15));
   });
 
+  group('everyday dates (#83)', () {
+    // A Wednesday evening.
+    final parser = SmartParser(now: DateTime(2026, 12, 23, 20));
+    DateTime? date(String text) => parser.parseText(text).expiry;
+    String? time(String text) => field(parser.parseText(text), 'Time');
+
+    test('weekdays', () {
+      const friday = '2026-12-25', nextTuesday = '2026-12-29';
+      const said = {
+        'Dentist next Tuesday at 4pm': nextTuesday,
+        'Meeting next week Tuesday': nextTuesday,
+        'Meeting Tuesday next week': nextTuesday,
+        'Meeting on Friday': friday,
+        'Meeting this Friday': friday,
+        'Dentist Friday': friday,
+        'Dentist Friday 4pm': friday,
+        'Assignment due Friday': friday,
+        'Pay rent by Friday': friday,
+        'Flight to Goa on Fri 10:30': friday,
+        'Friday night dinner': friday,
+        'Doctor Friday, bring reports': friday,
+        'Parcel delivery Friday 2-4pm': friday,
+        // Said on a Wednesday.
+        'Meeting this Wednesday': '2026-12-23',
+        'Meeting on Wednesday': '2026-12-30',
+        'Meeting next Wednesday': '2026-12-30',
+        'Meeting next Thursday': '2026-12-31',
+      };
+      said.forEach((text, day) => expect(date(text), DateTime.parse(day), reason: text));
+    });
+
+    test('a weekday next to a date is part of it, and the date wins', () {
+      const said = {
+        'Dentist on Tuesday 5 Jan 2027 at 4pm': '2027-01-05',
+        'Dentist Tuesday 5 Jan': '2027-01-05',
+        'Dentist Tue, 5 January': '2027-01-05',
+        'Dentist on Tuesday the 5th': '2027-01-05',
+        'Dentist Tuesday 5th': '2027-01-05',
+        'Dentist next Tuesday 5 Jan': '2027-01-05',
+        'Dentist Friday, Jan 8': '2027-01-08',
+        'Dentist (Fri) 8 Jan': '2027-01-08',
+        'Dentist by Friday 08/01/2027': '2027-01-08',
+        'Dentist 8 Jan Friday': '2027-01-08',
+        'Black Friday 27 Nov 2027': '2027-11-27',
+      };
+      said.forEach((text, day) {
+        final p = parser.parseText(text);
+        expect(p.expiry, DateTime.parse(day), reason: text);
+        expect(p.title, text.startsWith('Black') ? 'Black Friday' : 'Dentist', reason: text);
+      });
+    });
+
+    test('a weekly day starts from, and isn’t moved by, another date', () {
+      const said = {
+        'Yoga every Monday': '2026-12-28',
+        'Yoga every Monday 11 Jan': '2027-01-11',
+        'Yoga every Monday from 5 Jan': '2027-01-11', // a Tuesday
+        'Yoga every Monday starting on the 4th': '2027-01-04',
+        'Yoga every Monday until 5 Mar': '2026-12-28',
+        'Yoga every Monday since 5 Oct': '2026-10-05',
+      };
+      said.forEach((text, day) {
+        final p = parser.parseText(text);
+        expect((p.title, p.recurrence), ('Yoga', Recurrence.weekly), reason: text);
+        expect(p.category, MemoryCategory.other, reason: '$text: not a document that renews');
+        expect(p.expiry, DateTime.parse(day), reason: text);
+      });
+    });
+
+    test('names of days that aren’t dates', () {
+      for (final text in [
+        'Black Friday sale list',
+        'Sunday Times subscription',
+        'Sun cream SPF 50',
+        'monday.com login is sam',
+        'Book club last Thursday',
+        'Gym open Monday to Friday 9am to 5pm',
+        'Office Mon-Fri 10:30-18:00',
+        'Meeting room on the 5th floor',
+        'Shop at 12 5th street',
+      ]) {
+        expect(date(text), isNull, reason: text);
+      }
+    });
+
+    test('a weekday is still a password', () {
+      for (final text in ['wifi password is friday', 'Password: friday', 'wifi password friday']) {
+        final p = parser.parseText(text);
+        expect(field(p, 'Password'), 'friday', reason: text);
+        expect(p.expiry, isNull, reason: text);
+        expect(p.title.toLowerCase(), isNot(contains('friday')), reason: text);
+      }
+    });
+
+    test('and a day to change a password is a date', () {
+      for (final text in ['Change wifi password by Friday', 'Reset bank PIN on Friday']) {
+        final p = parser.parseText(text);
+        expect(p.expiry, DateTime(2026, 12, 25), reason: text);
+        expect(p.fields, isEmpty, reason: text);
+      }
+    });
+
+    test('a day of the month on its own', () {
+      expect(date('Netflix renews 31st'), DateTime(2026, 12, 31));
+      expect(date('Netflix renews 5th'), DateTime(2027, 1, 5));
+      expect(date('Rent due 5th'), DateTime(2027, 1, 5));
+      expect(parser.parseText('Netflix renews 5th').title, 'Netflix');
+      expect(parser.parseText('Netflix renews 5th').recurrence, Recurrence.monthly);
+    });
+
+    test('a day the month doesn’t have is its last one', () {
+      final p = parser.parseText('Gym membership ends 31 Feb 2027');
+      expect(p.expiry, DateTime(2027, 2, 28));
+      expect(p.title, 'Gym Membership');
+      expect(date('Exam on 31 Nov'), DateTime(2027, 11, 30));
+      expect(date('Joe birthday 29 Feb'), DateTime(2027, 2, 28));
+      expect(date('Policy expires 45 Mar 2027'), isNot(DateTime(2027, 4, 14)));
+    });
+
+    test('"since" looks back, and is only a date for something that repeats', () {
+      final owed = parser.parseText('Sam owes me ₹2,500 since 1 Dec');
+      expect(owed.expiry, isNull);
+      expect(owed.title, 'Sam Owes Me');
+      expect(field(owed, 'Price'), '₹2,500');
+      final netflix = parser.parseText('Netflix monthly since 5 Jan');
+      expect(netflix.expiry, DateTime(2026, 1, 5));
+      expect(netflix.recurrence, Recurrence.monthly);
+    });
+
+    test('a weekday looks back too after "since" and "expired"', () {
+      expect(date('Netflix monthly since Friday'), DateTime(2026, 12, 18));
+      expect(date('Loan since Friday'), isNull);
+      expect(date('Passport expired on Friday'), DateTime(2026, 12, 18));
+      expect(date('Passport expired Wednesday'), DateTime(2026, 12, 16)); // said on a Wednesday
+    });
+
+    test('"expired" is a word for the date, and looks back', () {
+      final p = parser.parseText('Passport expired 5 Nov');
+      expect(p.title, 'Passport');
+      expect(p.expiry, DateTime(2026, 11, 5));
+      expect(parser.parseText('Passport expired').title, 'Passport');
+    });
+
+    test('repeats', () {
+      const said = {
+        'Trash day every Thursday': (Recurrence.weekly, 'Trash Day', '2026-12-24'),
+        'Every Thursday take out the bins': (Recurrence.weekly, 'Take Out The Bins', '2026-12-24'),
+        'Gym class every Monday 6pm': (Recurrence.weekly, 'Gym Class', '2026-12-28'),
+        'Gym every Mon 6pm': (Recurrence.weekly, 'Gym', '2026-12-28'),
+        'Car service every 6 months from 10 Jan': (Recurrence.halfYearly, 'Car Service', '2027-01-10'),
+        'Dentist twice a year from 3 Mar': (Recurrence.halfYearly, 'Dentist', '2027-03-03'),
+        'Water filter every three months from 1 Feb': (Recurrence.quarterly, 'Water Filter', '2027-02-01'),
+        'Rent ₹20,000 every month on the 5th': (Recurrence.monthly, 'Rent', '2027-01-05'),
+        'Rent on the 5th': (Recurrence.monthly, 'Rent', '2027-01-05'),
+        // No repeat for these, so the words stay where they can be read.
+        'Haircut every 2 weeks from 2 Jan': (Recurrence.none, 'Haircut Every 2 Weeks', '2027-01-02'),
+        'Netflix every 2 weeks 5 Jan': (Recurrence.none, 'Netflix Every 2 Weeks', '2027-01-05'),
+        // Once, not every month.
+        'Dentist on the 5th': (Recurrence.none, 'Dentist', '2027-01-05'),
+        'Passport renewal 5 Jan': (Recurrence.none, 'Passport', '2027-01-05'),
+        'Car insurance renews 4 Feb': (Recurrence.none, 'Car Insurance', '2027-02-04'),
+        'Passport renewal appointment 5 Jan': (Recurrence.none, 'Passport Renewal Appointment', '2027-01-05'),
+      };
+      said.forEach((text, want) {
+        final p = parser.parseText(text);
+        expect((p.recurrence, p.title, p.expiry), (want.$1, want.$2, DateTime.parse(want.$3)), reason: text);
+      });
+      final noDate = parser.parseText('Change filter every 6 months');
+      expect((noDate.title, noDate.expiry), ('Change Filter Every 6 Months', null));
+    });
+
+    test('a subscription with a cadence there’s no repeat for isn’t monthly', () {
+      for (final often in ['every day', 'every weekday', 'every 2 weeks', 'every other week', 'fortnightly']) {
+        final p = parser.parseText('Netflix $often from 5 Jan');
+        expect((p.expiry, p.recurrence), (DateTime(2027, 1, 5), Recurrence.none), reason: often);
+        expect(p.title.toLowerCase(), 'netflix $often', reason: 'still there to read');
+      }
+      expect(parser.parseText('Daily Mail subscription 5 Jan').recurrence, Recurrence.monthly);
+    });
+
+    test('a class or a weekly habit isn’t a subscription', () {
+      expect(parser.parseText('Gym class every Monday 6pm').category, MemoryCategory.other);
+      expect(parser.parseText('Gym every Mon 6pm').category, MemoryCategory.other);
+      expect(parser.parseText('Gym membership renews 1 March 2027').category, MemoryCategory.subscription);
+    });
+
+    test('times', () {
+      const said = {
+        'Dentist next Tuesday at 4pm': '4 PM',
+        'Meeting at 5 p.m. tomorrow': '5 PM',
+        'Pickup 4.30pm tomorrow': '4:30 PM',
+        'Meeting at 10:30': '10:30',
+        'Train 12 Jan 06:15': '06:15',
+        'Interview 5 Jan 4-5pm': '4 PM to 5 PM',
+        'Conference 12 Mar 2027 9am-5pm': '9 AM to 5 PM',
+        'Every Monday yoga 6:30 am': '6:30 AM',
+      };
+      said.forEach((text, clock) => expect(time(text), clock, reason: text));
+      expect(parser.parseText('Meeting at 10:30').title, 'Meeting');
+      expect(parser.parseText('Every Monday yoga 6:30 am').title, 'Yoga');
+    });
+
+    test('numbers that aren’t times', () {
+      for (final text in [
+        'Bible verse John 3:16',
+        'Score 10:30',
+        'Meeting at 25:70',
+        r'Lunch $4.30',
+        'Shoe size 7.5',
+      ]) {
+        expect(time(text), isNull, reason: text);
+      }
+      final hours = parser.parseText('Office hours: 10:30 to 17:00');
+      expect(field(hours, 'Office Hours'), '10:30 to 17:00');
+      final meds = parser.parseText('Meds: 1 at 10:30, 5 Jan');
+      expect(field(meds, 'Meds'), '1 at 10:30');
+    });
+
+    test('titles keep small letters after a number or an accent', () {
+      expect(parser.parseText('Shop at 12 5th street').title, 'Shop At 12 5th Street');
+      expect(parser.parseText('Naïve art class 5 Jan').title, 'Naïve Art Class');
+    });
+  });
+
   test('relative dates', () {
     expect(parser.parseText('Milk expires in 3 days').expiry, DateTime(2026, 9, 26));
     expect(parser.parseText('Renew lease in 2 months').expiry, DateTime(2026, 11, 23));

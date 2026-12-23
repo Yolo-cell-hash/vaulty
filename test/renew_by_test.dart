@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/capture/draft.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
 import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/screens/vault_home_screen.dart';
@@ -14,6 +15,7 @@ import 'package:vaulty/services/analytics.dart' show ReminderButton;
 import 'package:vaulty/services/auth_service.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/services/smart_parser.dart';
 import 'package:vaulty/state/calendar_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
@@ -573,6 +575,60 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(choice!.offsets, [184, 7, 0], reason: 'one taken off, the rest kept');
+  });
+
+  group('beside other kinds of date', () {
+    test('a passport still expires, whatever its notes mention', () {
+      for (final notes in ['Fee due at the office', 'Before Mom’s birthday', 'Photo appointment on Friday']) {
+        final p = item('Passport', inDays(400), notes: notes);
+        expect(p.dateKind, DateKind.expiry, reason: notes);
+        expect(p.canRenew, isTrue, reason: notes);
+        expect(p.dateCaption(fmt), startsWith('Renew by '), reason: notes);
+        expect(p.renewalExpiry(fmt), 'Expires ${fmt(inDays(400))}', reason: notes);
+      }
+    });
+
+    test('a day given as the one to renew by isn’t moved', () {
+      Memory typed(String text) => memoryFromParsed(SmartParser().parseText(text));
+      for (final text in [
+        'Passport due 5 Oct 2037',
+        'Passport is due on 5 Oct 2037',
+        'Passport due for renewal 5 Oct 2037',
+        'My visa is due 5 Oct 2037',
+        'Passport renewal due 5 Oct 2037',
+        'Passport deadline 5 Oct 2037',
+        'Renew passport by 5 Oct 2037',
+        'Renew my passport before 5 Oct 2037',
+        'Passport must be renewed by 5 Oct 2037',
+      ]) {
+        final m = typed(text);
+        expect(m.expiryDate, DateTime(2037, 10, 5), reason: text);
+        expect(m.renewBy, isNull, reason: text);
+        expect(m.dateCaption(fmt), contains(fmt(DateTime(2037, 10, 5))), reason: text);
+      }
+      for (final text in [
+        'Passport expires 5 Oct 2037',
+        'Passport 5 Oct 2037',
+        'Passport valid until 5 Oct 2037, renewal takes 3 weeks',
+        'Passport expires 5 Oct 2037, renew by April',
+      ]) {
+        expect(typed(text).renewBy, DateTime(2037, 4, 5), reason: text);
+      }
+      // Notes that only talk about renewing say nothing about the date.
+      for (final notes in ['Renew online, takes 3 weeks', 'Renewed on time', 'Fee due at the office']) {
+        expect(item('Passport', inDays(900), notes: notes).renewBy, isNotNull, reason: notes);
+      }
+    });
+
+    test('appointments and bills never get a renew-by day', () {
+      for (final title in ['Visa appointment', 'Passport interview', 'Visa fee', 'Dentist', 'Phone bill']) {
+        final m = item(title, inDays(400), category: MemoryCategory.other);
+        expect(m.renewBy, isNull, reason: title);
+        expect(m.canRenew, isFalse, reason: title);
+        expect(m.dateCaption(fmt), isNot(contains('Renew')), reason: title);
+        expect(m.countdownText, isNot(contains('renew')), reason: title);
+      }
+    });
   });
 }
 

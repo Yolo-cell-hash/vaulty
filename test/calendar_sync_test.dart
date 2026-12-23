@@ -133,7 +133,7 @@ void main() {
       await Future.wait([turnOn(), turnOn()]);
       await vault().save(item('a', title: 'Dentist'));
       await vault().syncCalendar();
-      expect(phone.titles.single, unorderedEquals(['Dentist expires', 'Item b expires']));
+      expect(phone.titles.single, unorderedEquals(['Dentist', 'Item b expires']));
     });
 
     test('a set-up that fails half way can be cleared', () async {

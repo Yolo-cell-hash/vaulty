@@ -57,7 +57,9 @@ List<PlannedReminder> planReminders(
     final offsets = m.effectiveOffsets(defaults);
     if (offsets.isEmpty) continue;
     final minutes = m.effectiveMinutes(defaults);
-    for (final occurrence in m.upcomingDates(m.isRecurring ? 2 : 1)) {
+    // Weekly ones a month ahead: opening the app plans the rest.
+    final count = m.recurrence == Recurrence.weekly ? 4 : (m.isRecurring ? 2 : 1);
+    for (final occurrence in m.upcomingDates(count)) {
       for (final days in offsets) {
         final at = DateTime(occurrence.year, occurrence.month, occurrence.day - days, minutes ~/ 60, minutes % 60);
         if (at.isAfter(now)) planned.add(PlannedReminder(m, occurrence, days, at));
@@ -124,13 +126,21 @@ enum ReminderKind {
   renewal,
 
   /// A birthday or an anniversary.
-  occasion;
+  occasion,
+
+  /// Something that happens: an appointment, a flight.
+  event,
+
+  /// Something to pay or hand in.
+  due;
 
   static ReminderKind of(Memory m) => m.isOccasion
       ? occasion
-      : m.isRecurring
-      ? renewal
-      : expiry;
+      : switch (m.dateKind) {
+          DateKind.event => event,
+          DateKind.due => due,
+          DateKind.expiry => m.isRecurring ? renewal : expiry,
+        };
 }
 
 /// Everything a reminder needs to be shown again, carried in its payload: a
@@ -147,6 +157,8 @@ class ReminderNote {
     required this.minutes,
     this.years = 0,
     this.doc,
+    this.repeats = false,
+    this.renewable = false,
     this.snoozed = false,
   });
 
@@ -160,6 +172,8 @@ class ReminderNote {
         minutes: p.at.hour * 60 + p.at.minute,
         years: p.memory.isOccasion ? p.occurrence.year - p.memory.expiryDate!.year : 0,
         doc: p.memory.renewBy == null ? null : p.memory.travelDoc,
+        repeats: p.memory.isRecurring,
+        renewable: p.memory.canRenew,
         snoozed: p.snoozed,
       );
 
@@ -179,6 +193,13 @@ class ReminderNote {
 
   /// Set for a passport or visa, which should be renewed before [due].
   final TravelDoc? doc;
+
+  /// Whether another date comes after this one.
+  final bool repeats;
+
+  /// Whether it's a due date for something that gets renewed, such as a
+  /// passport, not for a bill. Anything that expires always is.
+  final bool renewable;
   final bool snoozed;
 
   /// The day this reminder comes.
@@ -193,6 +214,8 @@ class ReminderNote {
     'min': minutes,
     if (years > 0) 'years': years,
     'doc': ?doc?.name,
+    if (repeats) 'repeats': true,
+    if (renewable) 'renewable': true,
     if (snoozed) 'snoozed': true,
   });
 
@@ -210,6 +233,8 @@ class ReminderNote {
         minutes: j['min'] as int,
         years: j['years'] as int? ?? 0,
         doc: TravelDoc.values.asNameMap()[j['doc']],
+        repeats: j['repeats'] == true,
+        renewable: j['renewable'] == true,
         snoozed: j['snoozed'] == true,
       );
     } on Object {
@@ -218,13 +243,15 @@ class ReminderNote {
   }
 
   /// "Renewed it", for something that expires once.
-  bool get offersRenewed => kind == ReminderKind.expiry;
+  bool get offersRenewed => kind == ReminderKind.expiry || renewable;
 
   /// "Remind me later": next week with more than a week to go, else tomorrow.
-  /// Null on the day of a birthday or a renewal, when later is too late.
+  /// Null on the day of an appointment, a birthday or a renewal, when later is
+  /// too late. What had to be paid or renewed by then still has to be.
   ReminderButton? get later {
     if (daysLeft > 7) return ReminderButton.remindNextWeek;
-    if (daysLeft < 1 && kind != ReminderKind.expiry) return null;
+    final stillToDo = kind == ReminderKind.expiry || kind == ReminderKind.due;
+    if (daysLeft < 1 && (!stillToDo || repeats)) return null;
     return ReminderButton.remindTomorrow;
   }
 
@@ -242,6 +269,8 @@ class ReminderNote {
       minutes: minutes,
       years: years,
       doc: doc,
+      repeats: repeats,
+      renewable: renewable,
       snoozed: true,
     );
   }
@@ -269,6 +298,24 @@ class ReminderNote {
           7 => ('$t is in a week', 'Perfect time to plan something.'),
           _ => ('$t is in $days days', 'Early birds get the best gifts.'),
         };
+      case ReminderKind.event:
+        return (
+          inDays('$t is'),
+          days == 0 ? 'It’s today. Details are in your vault.' : 'A heads-up, so it doesn’t sneak up on you.',
+        );
+      case ReminderKind.due:
+        if (days < 0) {
+          return (
+            days == -1 ? '$t was due yesterday' : '$t was due ${-days} days ago',
+            renewable
+                ? 'Sorted it already? Tap “Renewed it” to set the new date.'
+                : 'Sorted it already? Then you can delete it from your vault.',
+          );
+        }
+        return (
+          inDays('$t is due'),
+          days == 0 ? 'Last call. Sort it out today, then relax.' : 'Sort it out early and forget about it.',
+        );
       case ReminderKind.renewal:
         return (
           inDays('$t renews'),

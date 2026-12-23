@@ -17,14 +17,16 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **Ask your vault**: natural-language search backed by SQLite FTS5.
 - **Local reminders**: scheduled with the OS only. The defaults are set during onboarding (time of day
   and how much warning) and can be changed under You → Reminders. Each item can pick its own days and
-  time, or switch reminders off. Repeating dates default to 30/7/1 days before yearly dates and 3/1 before
-  monthly ones. Tapping a reminder opens its item, whether or not the app was already running.
-- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew
-  it by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
+  time, or switch reminders off. Repeating dates default to 30/7/1 days before yearly and 6-monthly dates, 7/1
+  before 3-monthly ones, 3/1 before monthly ones and 1 before weekly ones. Tapping a reminder opens its item,
+  whether or not the app was already running.
+- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew it
+  by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
   earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
-  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. Nothing extra
-  is stored: `TravelDoc` in `lib/models/memory.dart` works it out from the title and the expiry date.
-- **Reminder buttons**: *Renewed it* (on dates that don't repeat) opens the item and asks for the new date. *Remind me next
+  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. "Renew
+  passport by 5 Oct" keeps the day it gives. Nothing extra is stored: `TravelDoc` in `lib/models/memory.dart` works it
+  out from the title and the expiry date.
+- **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
   [reminder_store.dart](lib/services/reminder_store.dart) leaves the app a note to plan it in.
@@ -33,9 +35,13 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **PDFs**: add one from Files, up to 10 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
   scans go through the on-device OCR) to fill in the title and date. It's stored, synced and hidden like a photo, and
   opens inside the app from memory, never from a file on disk. PDFs with a password ask for it each time.
-- **Repeating dates**: birthdays and anniversaries repeat yearly, and subscriptions can repeat monthly or
-  yearly. They count down to the next occurrence and never show as "expired". With a birth year, the app
+- **Repeating dates**: birthdays and anniversaries repeat yearly, and anything can repeat weekly, monthly,
+  every 3 or 6 months, or yearly. They count down to the next occurrence and never show as "expired". With a birth year, the app
   shows "turns 28". A subscription with a date and no stated cadence is assumed to repeat monthly.
+- **Words that fit the date**: a passport expires, a bill is due, and a dentist visit just happens. `DateKind` in
+  `memory.dart` picks which, for the cards, reminders and calendar. Only things that run out offer *Renewed it*.
+- **Everyday dates**: quick capture reads weekdays ("next Tuesday" is the one in next week, Monday to Sunday), "renews
+  5th", "every 6 months from 10 Jan" and times like "4pm", which are kept as a detail.
 - **"Renewed it"**: when a passport or policy is renewed, tap *Renewed it* on the item (or swipe it right on
   the Radar) and pick +1 month to +10 years or an exact date. The countdown and reminders reset.
 - **Undo delete**: deleting shows an Undo toast for 5 seconds. The row is soft-deleted first and removed for good
@@ -273,7 +279,7 @@ messages, and the password prompt for deleting an account.
 - OCR uses Google ML Kit's bundled on-device model on both platforms. It is not Apple Vision.
 - Voice capture relies on the keyboard's dictation mic. No speech SDK is bundled, because some of them
   use the network.
-- A monthly item on the 29th–31st, or a 29 February birthday, falls on the last day of a shorter month. iOS's calendar
+- A monthly, 3-monthly or 6-monthly item on the 29th–31st, or a 29 February birthday, falls on the last day of a shorter month. iOS's calendar
   does the same with a plain repeat. Android's skips the month, so `rule` in `CalendarBridge.kt` spells it out. Android
   doesn't read every standard repeat rule, so check changes to it against a real calendar.
 - In-app updates and the rating prompt only work in builds installed from Google Play (internal testing counts) or

@@ -144,7 +144,10 @@ class Tag {
 
 enum Recurrence {
   none('NONE', 'Never'),
+  weekly('WEEKLY', 'Weekly'),
   monthly('MONTHLY', 'Monthly'),
+  quarterly('QUARTERLY', 'Every 3 months'),
+  halfYearly('HALF_YEARLY', 'Every 6 months'),
   yearly('YEARLY', 'Yearly');
 
   const Recurrence(this.dbValue, this.label);
@@ -157,8 +160,28 @@ enum Recurrence {
   /// Day offsets for reminders. Repeating things get fewer, closer nudges.
   List<int> get reminderOffsets => switch (this) {
     none => const [90, 30, 7, 1, 0],
-    yearly => const [30, 7, 1, 0],
+    yearly || halfYearly => const [30, 7, 1, 0],
+    quarterly => const [7, 1, 0],
     monthly => const [3, 1, 0],
+    weekly => const [1, 0],
+  };
+
+  /// Months from one repeat to the next. 0 for the ones not counted in months.
+  int get months => switch (this) {
+    none || weekly => 0,
+    monthly => 1,
+    quarterly => 3,
+    halfYearly => 6,
+    yearly => 12,
+  };
+
+  /// About how many days one round lasts, to show how far along it is.
+  int get days => switch (this) {
+    weekly => 7,
+    monthly => 31,
+    quarterly => 92,
+    halfYearly => 184,
+    none || yearly => 365,
   };
 }
 
@@ -168,8 +191,8 @@ DateTime _clampedDay(int year, int month, int day) {
   return DateTime(year, month, day > last ? last : day);
 }
 
-/// Whole calendar days from [from] to [to], whatever their times of day.
-/// Counted in UTC: where the clocks change, a local day can be 23 hours long.
+/// Calendar days from [from] to [to]. Counted in UTC: where the clocks change,
+/// a local day isn't always 24 hours, and a short one would count as none.
 int daysBetween(DateTime from, DateTime to) =>
     DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
 
@@ -178,12 +201,15 @@ DateTime occurrenceOnOrAfter(DateTime anchor, Recurrence r, DateTime from) {
   final a = DateTime(anchor.year, anchor.month, anchor.day);
   final f = DateTime(from.year, from.month, from.day);
   if (r == Recurrence.none || !a.isBefore(f)) return a;
-  if (r == Recurrence.yearly) {
-    final thisYear = _clampedDay(f.year, a.month, a.day);
-    return thisYear.isBefore(f) ? _clampedDay(f.year + 1, a.month, a.day) : thisYear;
+  if (r == Recurrence.weekly) {
+    return DateTime(a.year, a.month, a.day + (daysBetween(a, f) + 6) ~/ 7 * 7);
   }
-  final thisMonth = _clampedDay(f.year, f.month, a.day);
-  return thisMonth.isBefore(f) ? _clampedDay(f.year, f.month + 1, a.day) : thisMonth;
+  // Always counted from the first date, so the 31st comes back after a short
+  // month.
+  final gone = (f.year - a.year) * 12 + f.month - a.month;
+  final rounds = gone ~/ r.months * r.months;
+  final d = _clampedDay(a.year, a.month + rounds, a.day);
+  return d.isBefore(f) ? _clampedDay(a.year, a.month + rounds + r.months, a.day) : d;
 }
 
 /// App-wide reminder defaults (set in onboarding and in Settings).
@@ -254,9 +280,11 @@ enum TravelDoc {
   /// ("Flight to Rome. Bring passport"). Null for anything else.
   ///
   /// A bank card can be "Visa" too, so [details] (its notes and detail names)
-  /// rule that out.
+  /// rule that out. Null as well when they say the date is already the one to
+  /// renew by ("Renew passport by 5 Oct"), not when it expires.
   static TravelDoc? of(String title, {String details = ''}) {
     if (_aboutTravelDocRe.hasMatch(title)) return null;
+    if (_renewByGivenRe.hasMatch(details) && !DateKind._runsOutRe.hasMatch(details)) return null;
     if (_passportRe.hasMatch(title)) return passport;
     if (_visaRe.hasMatch(title) && !_bankCardRe.hasMatch(title) && !_bankCardRe.hasMatch(details)) return visa;
     return null;
@@ -265,10 +293,20 @@ enum TravelDoc {
   static final _passportRe = RegExp(r'\bpassports?\b', caseSensitive: false);
   static final _visaRe = RegExp(r'\be?-?visas?\b', caseSensitive: false);
 
+  /// "Passport due 5 Oct", "Visa renewal deadline is 5 Oct", "Renew my passport
+  /// by 5 Oct". Only with a date right after: "Renew online" says nothing.
+  static final _renewByGivenRe = RegExp(
+    r'\b(?:(?:passports?|visas?)(?:\s+(?:is|renewal))*\s+(?:due|deadline)|'
+    r'renew(?:al|ed)?\b[^.\n]{0,30}\b(?:by|before|due|on|deadline))\b'
+    r'[^.\n]{0,20}?(?:\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|next|tomorrow))',
+    caseSensitive: false,
+  );
+
   /// Something to do with one, or a pet's: not the document itself.
   static final _aboutTravelDocRe = RegExp(
     r'\b(appointments?|interviews?|applications?|apply|slots?|photos?|pictures?|fees?|payments?|office|cent(?:re|er)|'
-    r'pick\s?-?up|collect(?:ion)?|renew(?:al|als|ed|ing)?|cover|holder|wallet|pets?|dogs?|cats?|puppy|kitten)\b',
+    r'pick\s?-?up|collect(?:ion)?|renew(?:al|als|ed|ing)?|due|deadline|cover|holder|wallet|pets?|dogs?|cats?|puppy|'
+    r'kitten)\b',
     caseSensitive: false,
   );
   static final _bankCardRe = RegExp(
@@ -292,6 +330,69 @@ enum TravelDoc {
     passport => const [ReminderDefaults.nineMonths, ReminderDefaults.sixMonths],
     visa => const [ReminderDefaults.sixMonths, 90],
   };
+}
+
+/// What an item's date means, which decides the words around it.
+enum DateKind {
+  /// It runs out or renews: "Expires 5 Oct".
+  expiry,
+
+  /// To be paid or done by then: "Due 5 Oct".
+  due,
+
+  /// It just happens that day: an appointment, a flight, a birthday.
+  event;
+
+  /// Going by the words in an item's [title] and [notes], then its [category].
+  /// The notes of a scanned page say all sorts, so only the clearest words
+  /// count there.
+  static DateKind of(String title, {String notes = '', required MemoryCategory category}) {
+    final all = '$title\n$notes';
+    if (_occasionRe.hasMatch(all)) return event;
+    if (_runsOutRe.hasMatch(all)) return expiry;
+    if (_dueRe.hasMatch(all)) return due;
+    // "Visa appointment" is about the appointment, "Phone bill" the bill.
+    if (soundsLikeAppointment(title)) return event;
+    if (_billRe.hasMatch(title)) return due;
+    if (category == MemoryCategory.subscription || _documentRe.hasMatch(title)) return expiry;
+    if (category == MemoryCategory.other || _outingRe.hasMatch(title)) return event;
+    return expiry;
+  }
+
+  /// Somewhere to be, someone to talk to, or something beginning.
+  static bool soundsLikeAppointment(String title) => _appointmentRe.hasMatch(title);
+
+  /// Whether a due date is a document's, which gets renewed, not a bill's.
+  static bool _renewable(String title) => _documentRe.hasMatch(title) && !_billRe.hasMatch(title);
+
+  static final _runsOutRe = RegExp(
+    r'\b(exp(?:iry|ire[sd]?|iring|iration)|valid\s+(?:until|till|thru|through|up\s*to|to)|renews|best\s+before|use\s+by)\b',
+    caseSensitive: false,
+  );
+  static final _dueRe = RegExp(r'\b(due(?!\s+to\b)|overdue|deadline)\b', caseSensitive: false);
+  static final _appointmentRe = RegExp(
+    r'\b(appointments?|appts?|meetings?|interviews?|calls?(?!\s+of\b)|visits?|sessions?|class(?:es)?|check-?\s?ups?|'
+    r'pick-?\s?ups?|reservations?|starts|begins)\b',
+    caseSensitive: false,
+  );
+
+  /// "Pay" only as the first word ("Apple Pay"), and not Bill the person.
+  static final _billRe = RegExp(
+    r'^pay\b|\b((?<!\b(?:with|and|for|to)\s)bills?|rent(?!\s+(?:an?|the)\b)|emis?|(?:re)?payments?|fees?|tax(?:es)?|'
+    r'instal?lments?|loans?|owe[sd]?)\b',
+    caseSensitive: false,
+  );
+  static final _documentRe = RegExp(
+    r"\b(passport|licen[cs]e|visa|insurance|policy|registration|warranty|guarantee|permit|certificate|lease|contract|"
+    r'membership|subscription|aadhaar|puc|(?:id|credit|debit|library|gift|travel)\s+card|'
+    r'(?:bus|train|metro|parking|travel|season)\s+pass)\b',
+    caseSensitive: false,
+  );
+  static final _outingRe = RegExp(
+    r'\b(flights?|trains?|bus|trips?|holidays?|vacation|party|wedding|concert|exams?|match|dinner|lunch|breakfast|'
+    r'dentist|doctor|haircut|vet|movie|festival|conference|webinar|ceremony|graduation|delivery|surgery)\b',
+    caseSensitive: false,
+  );
 }
 
 final _occasionRe = RegExp(r"\b(birthday|bday|b'day|anniversary)\b", caseSensitive: false);
@@ -358,6 +459,21 @@ class Memory {
 
   /// Birthdays and anniversaries get party copy instead of "expires".
   bool get isOccasion => _occasionRe.hasMatch(title) || _occasionRe.hasMatch(rawContent);
+
+  /// Whether its date is an expiry, a due date, or a day something happens.
+  /// A passport or visa runs out, whatever its notes mention.
+  DateKind get dateKind =>
+      travelDoc != null ? DateKind.expiry : DateKind.of(title, notes: rawContent, category: category);
+
+  /// Whether "Renewed it" makes sense: a one-off date that runs out.
+  bool get canRenew =>
+      hasExpiry &&
+      !isRecurring &&
+      switch (dateKind) {
+        DateKind.expiry => true,
+        DateKind.due => DateKind._renewable(title),
+        DateKind.event => false,
+      };
 
   /// What kind of item this reads as: "Occasion" for a birthday or an
   /// anniversary, else its category. The same word on every card.
@@ -454,8 +570,8 @@ class Memory {
 
   /// Whole days until [nextDate], relative to the local calendar day.
   int? get daysLeft {
-    final d = nextDate;
-    return d == null ? null : daysBetween(_today, d);
+    final next = nextDate;
+    return next == null ? null : daysBetween(_today, next);
   }
 
   Urgency? get urgency {
@@ -532,11 +648,17 @@ Urgency urgencyFor(int daysLeft, {bool recurring = false}) {
   return Urgency.chill;
 }
 
-String countdownLabel(int days, {bool recurring = false}) {
-  if (recurring) {
+String countdownLabel(int days, {bool recurring = false, DateKind kind = DateKind.expiry}) {
+  if (recurring || kind == DateKind.event) {
+    if (days < -1) return '${-days}d ago';
+    if (days == -1) return 'Yesterday';
     if (days == 0) return 'Today!';
     if (days == 1) return 'Tomorrow!';
     return 'In $days days';
+  }
+  if (kind == DateKind.due && days <= 0) {
+    if (days == 0) return 'Due today!';
+    return days == -1 ? 'Due yesterday' : '${-days}d overdue';
   }
   if (days < -1) return 'Expired ${-days}d ago';
   if (days == -1) return 'Expired yesterday';
@@ -551,7 +673,7 @@ extension MemoryCountdown on Memory {
   String get countdownText {
     if (daysLeft == null) return '';
     if (needsRenewalNow) return 'Renew now';
-    if (!isRenewalAhead) return countdownLabel(daysLeft!, recurring: isRecurring);
+    if (!isRenewalAhead) return countdownLabel(daysLeft!, recurring: isRecurring, kind: dateKind);
     final d = dueIn!;
     return d == 0 ? 'Renew today!' : '$d ${d == 1 ? 'day' : 'days'} to renew';
   }
@@ -563,8 +685,8 @@ extension MemoryCountdown on Memory {
   String get countdownUnit {
     final d = dueIn ?? 0;
     if (isRenewalAhead) return d == 1 ? 'day to renew' : 'days to renew';
-    if (d < 0) return 'days ago';
-    if (isRecurring) return d == 1 ? 'day to go' : 'days to go';
+    if (d < 0) return d == -1 ? 'day ago' : 'days ago';
+    if (isRecurring || dateKind == DateKind.event) return d == 1 ? 'day to go' : 'days to go';
     return d == 1 ? 'day left' : 'days left';
   }
 
@@ -580,16 +702,27 @@ extension MemoryCountdown on Memory {
       };
     }
     if (needsRenewalNow) return 'renew now, expires in $d days';
-    if (d < -1) return 'expired ${-d} days ago';
-    if (d == -1) return 'expired yesterday';
-    final verb = isOccasion ? '' : (isRecurring ? 'renews ' : 'expires ');
+    final kind = dateKind;
+    if (d < 0) {
+      final ago = d == -1 ? 'yesterday' : '${-d} days ago';
+      return switch (kind) {
+        DateKind.expiry => 'expired $ago',
+        DateKind.due => 'was due $ago',
+        DateKind.event => ago,
+      };
+    }
+    final verb = switch (kind) {
+      DateKind.expiry => isRecurring ? 'renews ' : 'expires ',
+      DateKind.due => 'due ',
+      DateKind.event => '',
+    };
     if (d == 0) return '${verb}today';
     if (d == 1) return '${verb}tomorrow';
     return '${verb}in $d days';
   }
 
-  /// e.g. "Expires 5 Oct 2026", "Renews 5 Oct 2026" or "24 Sep 2026"
-  /// (birthdays). For a passport, "Renew by 5 Apr 2026" while that's ahead.
+  /// e.g. "Expires 5 Oct 2026" or "Due 5 Oct 2026" ([_expiryCaption]). For a
+  /// passport, "Renew by 5 Apr 2026" while that's ahead.
   String dateCaption(String Function(DateTime) format) =>
       isRenewalAhead ? 'Renew by ${format(renewBy!)}' : _expiryCaption(format);
 
@@ -622,11 +755,16 @@ extension MemoryCountdown on Memory {
     return note == null || !isRenewalAhead ? note : '${dateCaption(format)}. $note';
   }
 
+  /// "Expires", "Renews" or "Due 5 Oct 2026", or just "24 Sep 2026" for a
+  /// birthday or an appointment.
   String _expiryCaption(String Function(DateTime) format) {
     final d = nextDate;
     if (d == null) return '';
-    if (isOccasion) return format(d);
-    if (isRecurring) return 'Renews ${format(d)}';
-    return '${(daysLeft ?? 0) < 0 ? 'Expired' : 'Expires'} ${format(d)}';
+    final past = (daysLeft ?? 0) < 0;
+    return switch (dateKind) {
+      DateKind.event => format(d),
+      DateKind.due => '${past ? 'Was due' : 'Due'} ${format(d)}',
+      DateKind.expiry => '${isRecurring ? 'Renews' : (past ? 'Expired' : 'Expires')} ${format(d)}',
+    };
   }
 }
