@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
-import '../services/notification_service.dart' show daysBetween;
 import '../services/review_service.dart';
 import '../services/settings.dart';
 import '../state/vault_state.dart';
@@ -60,7 +59,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     if (ref.watch(settingsProvider.select((s) => s.lockEnabled)) && !ref.watch(unlockedProvider)) return;
     if (!ref.watch(splashDoneProvider)) return;
     _askToRenew = false;
-    if (m.isRecurring || m.isArchived || m.expiryDate == null) return;
+    if (!m.canRenew || m.isArchived) return;
     if (daysBetween(m.expiryDate!, widget.renewDue!) != 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _renew(m, fromReminder: true);
@@ -254,7 +253,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
           ),
           if (m.hasExpiry) ...[
             const SizedBox(height: 24),
-            _Countdown(memory: m, onRenew: m.isRecurring || m.isArchived ? null : () => _renew(m)),
+            _Countdown(memory: m, onRenew: m.canRenew && !m.isArchived ? () => _renew(m) : null),
           ],
           if (m.metadata.isNotEmpty) ...[
             const SizedBox(height: 28),
@@ -381,9 +380,7 @@ class _Countdown extends StatelessWidget {
     final days = memory.daysLeft!;
     final u = memory.urgency!;
     final color = u == Urgency.chill ? c.acid : u.color(c);
-    final span = memory.recurrence == Recurrence.monthly ? 31 : 365;
-    final progress = days < 0 ? 1.0 : (1 - days / span).clamp(0.02, 1.0);
-    final next = memory.nextDate!;
+    final progress = days < 0 ? 1.0 : (1 - days / memory.recurrence.days).clamp(0.02, 1.0);
     const fg = Colors.white;
     const fgSoft = Color(0xD1FFFFFF);
     // On the hero glass the status colours need their lighter, dark-mode cut.
@@ -427,7 +424,7 @@ class _Countdown extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Text(
-                              days < 0 ? 'days overdue' : memory.countdownUnit,
+                              days < 0 && memory.dateKind != DateKind.event ? 'days overdue' : memory.countdownUnit,
                               style: context.type.item.copyWith(color: fgSoft, fontWeight: FontWeight.w500),
                             ),
                           ),
@@ -455,13 +452,7 @@ class _Countdown extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              [
-                if (memory.isRecurring && !memory.isOccasion)
-                  'Renews'
-                else if (!memory.isRecurring)
-                  (days < 0 ? 'Expired' : 'Expires'),
-                DateFormat('EEEE, d MMMM yyyy').format(next),
-              ].join(' '),
+              memory.dateCaption(DateFormat('EEEE, d MMMM yyyy').format),
               style: context.type.body.copyWith(color: fg),
             ),
             if (memory.isRecurring) ...[

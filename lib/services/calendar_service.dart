@@ -18,7 +18,11 @@ class CalendarEntry {
     final d = m.expiryDate!;
     return CalendarEntry(
       memoryId: m.id,
-      title: m.isOccasion ? m.title : (m.isRecurring ? '${m.title} renews' : '${m.title} expires'),
+      title: switch (m.dateKind) {
+        DateKind.event => m.title,
+        DateKind.due => '${m.title} due',
+        DateKind.expiry => m.isRecurring ? '${m.title} renews' : '${m.title} expires',
+      },
       date: DateTime(d.year, d.month, d.day),
       recurrence: m.recurrence,
     );
@@ -34,9 +38,9 @@ class CalendarEntry {
   /// Repeats on a day some months lack, which Vaulty moves to the month's last
   /// day. Android needs a rule of its own for that (`rule` in CalendarBridge.kt).
   bool get fallsBackToMonthEnd => switch (recurrence) {
-    Recurrence.monthly => date.day > 28,
+    Recurrence.monthly || Recurrence.quarterly || Recurrence.halfYearly => date.day > 28,
     Recurrence.yearly => date.month == DateTime.february && date.day == 29,
-    Recurrence.none => false,
+    Recurrence.none || Recurrence.weekly => false,
   };
 
   /// Changes whenever the event needs rewriting. The suffix rewrites events

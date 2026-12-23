@@ -61,6 +61,18 @@ void main() {
     expect(plan, isEmpty);
   });
 
+  test('weekly dates are planned a month ahead', () {
+    final plan = planReminders(
+      [
+        item('bins', today, recurrence: Recurrence.weekly, offsets: [1]),
+      ],
+      defaults,
+      now,
+    );
+    expect(plan.length, inInclusiveRange(3, 4), reason: 'today’s own has passed');
+    expect(plan.map((p) => p.occurrence.weekday).toSet(), {today.weekday});
+  });
+
   test('repeating dates plan the next two occurrences, soonest first', () {
     final plan = planReminders(
       [

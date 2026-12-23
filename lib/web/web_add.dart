@@ -326,7 +326,7 @@ class _Understood extends StatelessWidget {
     final empty = p.rawText.isEmpty;
     String? next;
     if (p.expiry case final d?) {
-      final days = d.difference(DateUtils.dateOnly(DateTime.now())).inDays;
+      final days = daysBetween(DateTime.now(), d);
       final due = dueText(days);
       next = '${webDate(d)}, ${due[0].toLowerCase()}${due.substring(1)}';
     }

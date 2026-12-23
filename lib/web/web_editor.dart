@@ -417,10 +417,17 @@ class _WebEditorState extends State<WebEditor> {
                 const FieldLabel('Repeats'),
                 DropdownButtonFormField<Recurrence>(
                   initialValue: _recurrence,
+                  isExpanded: true,
                   decoration: webField(context, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13)),
                   style: webText(context, 15.5),
                   borderRadius: BorderRadius.circular(16),
-                  items: [for (final r in Recurrence.values) DropdownMenuItem(value: r, child: Text(r.label))],
+                  items: [
+                    for (final r in Recurrence.values)
+                      DropdownMenuItem(
+                        value: r,
+                        child: Text(r.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
                   onChanged: _date == null ? null : (r) => _change(() => _recurrence = r ?? _recurrence),
                 ),
               ],
