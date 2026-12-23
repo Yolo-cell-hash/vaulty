@@ -111,7 +111,11 @@ void main() {
     final cols = (await db.rawQuery('PRAGMA table_info(memories)')).map((c) => c['name']).toSet();
     expect(cols, contains('is_profile'));
     VaultDatabase.useForTesting(db);
-    await repo.save(memory('a').copyWith(tags: const [Tag(id: 't1', name: 'Mom', kind: TagKind.person)]));
+    await repo.save(
+      memory('a').copyWith(
+        tags: const [Tag(id: 't1', name: 'Mom', kind: TagKind.person)],
+      ),
+    );
     expect((await repo.loadAll()).single.isProfile, isFalse);
     expect((await repo.loadTags()).single.uses, 1);
     expect(await repo.search('passport'), ['a']);

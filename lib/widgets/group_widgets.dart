@@ -425,7 +425,8 @@ class GroupsSheet extends ConsumerWidget {
                       VChip(
                         label: name,
                         icon: G.plus,
-                        onTap: () => _guard(context, () => ref.read(vaultProvider.notifier).addGroup(name, suggested: true)),
+                        onTap: () =>
+                            _guard(context, () => ref.read(vaultProvider.notifier).addGroup(name, suggested: true)),
                       ),
                   ],
                 ),

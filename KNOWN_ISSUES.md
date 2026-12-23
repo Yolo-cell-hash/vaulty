@@ -64,3 +64,6 @@ Fixed:
   warning at sign-out, and signing in as a second account over another's vault.
   Unit tests cover all three; the device round (6) didn't cut the network.
 - Mandatory sign-in on the Android emulator (round 6 ran on iPhone only).
+- PDFs and reminder buttons on real phones and in a release build. On iPhone also
+  picking a PDF with Apple's own file picker, which stays blank for Vaulty on a
+  simulator; the picker was replaced for the test.

@@ -65,9 +65,11 @@ account reach only its own record, checks the shape and size, and shuts everythi
 time), `deleted`, and for a live item `key` (the item key sealed under the vault key, 73 bytes) and `box` (the item
 sealed under the item key, at most 256 KiB). A delete keeps only `version`, `updated` and `deleted: true`. The item
 key is made when the item is first uploaded and kept across its later versions; an edit after a delete gets a new one.
-The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key", "size"}]}` as JSON: the memory's
-fields ([memory_json.dart](lib/services/memory_json.dart)), plus each uploaded photo's id, type, key (base64) and sealed size. Phones from
-before photo sync ignore `photos`. A conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was
+The box holds `{"format": 1, "memory": …, "photos": [{"id", "mimeType", "key", "size", "name"}]}` as JSON: the memory's
+fields ([memory_json.dart](lib/services/memory_json.dart)), plus each uploaded photo's id, type, key (base64) and sealed size. **A PDF is a
+photo here** with the type `application/pdf`: the same key, the same box, the same path and limits. Only PDFs have a `name`,
+their file name, so it's never outside the sealed box; phones from before PDFs drop it, and a phone that still has it
+puts it back. Phones from before photo sync ignore `photos`. A conflict copy adds `"conflict": {"of": <original item id>, "at": <time it was
 made>}` inside the box, so the server can't tell a copy from any other new item; phones that don't know the field
 ignore it. A person's profile (the item that holds their photo, added from the People row) has `"isProfile": true`
 inside `memory`, also sealed, so on the server it looks like any other item and its photo like any other photo.

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
 import 'package:vaulty/screens/memory_editor_screen.dart';
+import 'package:vaulty/services/analytics.dart' show ReminderButton;
 import 'package:vaulty/services/auth_service.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/settings.dart';
@@ -141,13 +142,45 @@ void main() {
   });
 
   test('reminders use the same words', () {
-    String title(Memory m, int days) => NotificationService.reminderWords(m, m.nextDate!, days).$1;
+    String title(Memory m, int days) => ReminderNote.of(PlannedReminder(m, m.nextDate!, days, DateTime.now())).words.$1;
     expect(title(item('Dentist'), 1), 'Dentist is tomorrow');
     expect(title(item('Dentist'), 7), 'Dentist is in 1 week');
     expect(title(item('Phone bill'), 0), 'Phone bill is due today');
+    expect(title(item('Phone bill'), -1), 'Phone bill was due yesterday');
+    expect(title(item('Phone bill'), -3), 'Phone bill was due 3 days ago');
     expect(title(item('Bins', recurrence: Recurrence.weekly), 1), 'Bins is tomorrow');
     expect(title(item('Passport', category: MemoryCategory.expiryDoc), 1), 'Passport expires tomorrow');
     expect(title(item('Joe’s birthday', recurrence: Recurrence.yearly), 0), 'Joe’s birthday is today');
+  });
+
+  test('a reminder’s buttons fit what it’s about', () {
+    // Through the payload, as that's all a button has to go by.
+    (bool, ReminderButton?) buttons(Memory m, int days) {
+      final n = ReminderNote.decode(ReminderNote.of(PlannedReminder(m, m.nextDate!, days, DateTime.now())).encode())!;
+      return (n.offersRenewed, n.later);
+    }
+
+    const tomorrow = ReminderButton.remindTomorrow;
+    // An appointment isn't renewed, and is over once it's been.
+    expect(buttons(item('Dentist'), 1), (false, tomorrow));
+    expect(buttons(item('Dentist'), 0), (false, null));
+    // A bill isn't renewed either, but still has to be paid.
+    expect(buttons(item('Phone bill'), 0), (false, tomorrow));
+    expect(buttons(item('Phone bill'), -2), (false, tomorrow));
+    expect(buttons(item('Rent', recurrence: Recurrence.monthly), 0), (false, null), reason: 'the next one is coming');
+    // A passport is, whether it expires or is due.
+    expect(buttons(item('Passport', category: MemoryCategory.expiryDoc), 0), (true, tomorrow));
+    expect(buttons(item('Passport due', category: MemoryCategory.expiryDoc), 0), (true, tomorrow));
+    // Put off, it keeps them.
+    final off = ReminderNote.of(
+      PlannedReminder(
+        item('Passport due', category: MemoryCategory.expiryDoc),
+        DateTime(2027, 1, 5),
+        0,
+        DateTime(2027, 1, 5, 9),
+      ),
+    ).putOff(tomorrow, DateTime(2027, 1, 5, 9));
+    expect((off.offersRenewed, off.words.$1), (true, 'Passport due was due yesterday'));
   });
 
   group('screens', () {

@@ -35,10 +35,48 @@ class ViewerApp extends StatelessWidget {
   }
 }
 
-class ViewerHome extends StatelessWidget {
+class ViewerHome extends StatefulWidget {
   const ViewerHome({super.key, required this.controller});
 
   final ViewerController controller;
+
+  @override
+  State<ViewerHome> createState() => _ViewerHomeState();
+}
+
+class _ViewerHomeState extends State<ViewerHome> {
+  ViewerController get controller => widget.controller;
+  late bool _open = controller.state is ViewerOpen;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(ViewerHome old) {
+    super.didUpdateWidget(old);
+    if (old.controller == controller) return;
+    old.controller.removeListener(_changed);
+    controller.addListener(_changed);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_changed);
+    super.dispose();
+  }
+
+  /// Once the session is over, nothing from the vault may stay in front of the
+  /// page that says so: an open PDF or photo, one still loading, a half-typed
+  /// item.
+  void _changed() {
+    final wasOpen = _open;
+    _open = controller.state is ViewerOpen;
+    if (wasOpen && !_open) Navigator.of(context).popUntil((route) => route.isFirst);
+  }
 
   @override
   Widget build(BuildContext context) {

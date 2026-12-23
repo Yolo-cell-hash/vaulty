@@ -40,9 +40,7 @@ class MemoryRepository {
     }
     final atts = <String, List<Attachment>>{};
     for (final r in attRows) {
-      (atts[r['memory_id'] as String] ??= []).add(
-        Attachment(id: r['id'] as String, filePath: r['file_path'] as String, mimeType: r['mime_type'] as String),
-      );
+      (atts[r['memory_id'] as String] ??= []).add(_attachmentFromRow(r));
     }
     return rows
         .map((r) => _fromRow(r, meta[r['id']] ?? const [], atts[r['id']] ?? const [], tags[r['id']] ?? const []))
@@ -159,6 +157,7 @@ class MemoryRepository {
         'memory_id': m.id,
         'file_path': a.filePath,
         'mime_type': a.mimeType,
+        'name': a.name,
       });
     }
 
@@ -220,10 +219,7 @@ class MemoryRepository {
       await txn.delete('memory_tags');
       await txn.delete('tags');
       await txn.delete('sync_conflicts');
-      return [
-        for (final r in rows)
-          Attachment(id: r['id'] as String, filePath: r['file_path'] as String, mimeType: r['mime_type'] as String),
-      ];
+      return rows.map(_attachmentFromRow).toList();
     });
   }
 
@@ -536,6 +532,13 @@ class MemoryRepository {
     return n > 0;
   }
 
+  static Attachment _attachmentFromRow(Map<String, Object?> r) => Attachment(
+    id: r['id'] as String,
+    filePath: r['file_path'] as String,
+    mimeType: r['mime_type'] as String,
+    name: r['name'] as String?,
+  );
+
   Memory _fromRow(Map<String, Object?> r, List<MetaEntry> meta, List<Attachment> atts, List<Tag> tags) => Memory(
     id: r['id'] as String,
     title: r['title'] as String,
@@ -600,5 +603,4 @@ class MergeTargetChanged implements Exception {
 
 /// Names as SQLite's NOCASE compares them: only A to Z fold, so "Éric" and
 /// "éric" are different people, as the database treats them.
-String nocaseKey(String name) =>
-    name.trim().replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());
+String nocaseKey(String name) => name.trim().replaceAllMapped(RegExp('[A-Z]'), (m) => m[0]!.toLowerCase());

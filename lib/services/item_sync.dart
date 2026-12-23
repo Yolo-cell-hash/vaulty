@@ -108,11 +108,19 @@ class ItemSync {
     final reupload = <String>{};
 
     ({List<PhotoRef> listing, List<Attachment> local}) mergePhotos(List<PhotoRef> remote, List<Attachment> mine) =>
-        records == null ? (listing: remote, local: mine) : PhotoMerge.merge(remote: remote, local: mine, records: records);
+        records == null
+        ? (listing: remote, local: mine)
+        : PhotoMerge.merge(remote: remote, local: mine, records: records);
 
     List<PhotoRef> listable(List<Attachment> mine) => records == null ? const [] : PhotoMerge.listable(mine, records);
 
-    Future<bool> upload(Memory m, RemoteItem? previous, Uint8List? itemKey, ConflictMark? mark, List<PhotoRef> listing) async {
+    Future<bool> upload(
+      Memory m,
+      RemoteItem? previous,
+      Uint8List? itemKey,
+      ConflictMark? mark,
+      List<PhotoRef> listing,
+    ) async {
       final version = (previous?.version ?? 0) + 1;
       final key = itemKey ?? VaultCrypto.newKey();
       final box = await VaultCrypto.sealItem(
@@ -231,7 +239,7 @@ class ItemSync {
       if (m != null && e != null && e.version == r.version && !_newer(m.updatedAt, e.updated)) {
         if (records == null) continue;
         final named = listedFor[id] ?? const <String>{};
-        if (_sameIds(listable(m.attachments).map((p) => p.id), named)) {
+        if (_same(listable(m.attachments).map((p) => p.id), named)) {
           onServer[id] = named;
           continue;
         }
@@ -254,9 +262,7 @@ class ItemSync {
         } else {
           // New from another phone, or edited there after this phone deleted
           // it. Its photos arrive after the item does.
-          final placeholders = records == null
-              ? const <Attachment>[]
-              : [for (final p in theirs.photos) Attachment(id: p.id, filePath: '', mimeType: p.mimeType)];
+          final placeholders = records == null ? const <Attachment>[] : [for (final p in theirs.photos) p.placeholder];
           keep(theirs.memory.copyWith(attachments: placeholders), theirs.conflict, null);
           agreed[id] = LedgerEntry(version: r.version, updated: theirs.memory.updatedAt);
           photosAgreed[id] = (listing: theirs.photos, local: placeholders);
@@ -268,8 +274,10 @@ class ItemSync {
       final merged = (
         listing: photoMerge.listing,
         local: photoMerge.local,
-        listingChanged: !_sameIds(photoMerge.listing.map((p) => p.id), theirs.photos.map((p) => p.id)),
-        localChanged: !_sameIds(photoMerge.local.map((a) => a.id), m.attachments.map((a) => a.id)),
+        // Names count too: a phone from before PDFs drops them, and one that
+        // still has them puts them back.
+        listingChanged: !_same(photoMerge.listing.map((p) => (p.id, p.name)), theirs.photos.map((p) => (p.id, p.name))),
+        localChanged: !_same(photoMerge.local.map((a) => (a.id, a.name)), m.attachments.map((a) => (a.id, a.name))),
       );
 
       if (listEquals(_body(m, marks[id]), _body(theirs.memory, theirs.conflict))) {
@@ -471,7 +479,8 @@ class ItemSync {
     conflict: mark,
   );
 
-  static bool _sameIds(Iterable<String> a, Iterable<String> b) {
+  /// The same things, in any order.
+  static bool _same<T>(Iterable<T> a, Iterable<T> b) {
     final left = a.toList(), right = b.toSet();
     return left.length == right.length && left.every(right.contains);
   }
@@ -507,12 +516,7 @@ typedef _Opened = ({Memory memory, ConflictMark? conflict, Uint8List itemKey, Li
 
 /// One item's photos after [PhotoMerge]: the list the server should hold, the
 /// photos this phone should keep, and whether either differs from now.
-typedef _MergedPhotos = ({
-  List<PhotoRef> listing,
-  List<Attachment> local,
-  bool listingChanged,
-  bool localChanged,
-});
+typedef _MergedPhotos = ({List<PhotoRef> listing, List<Attachment> local, bool listingChanged, bool localChanged});
 
 /// Marks an item as a conflict copy: two phones changed [originalId] before
 /// either saw the other's edit, and this is the version that lost the race.

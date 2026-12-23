@@ -150,7 +150,10 @@ void main() {
   test('store buttons go nowhere until Vaulty is listed', () {
     final home = page('/');
     expect(home, contains('role="link" aria-disabled="true"'));
-    expect(home, contains('<mark class="todo">[TO FILL: App Store and Google Play links, once Vaulty is listed]</mark>'));
+    expect(
+      home,
+      contains('<mark class="todo">[TO FILL: App Store and Google Play links, once Vaulty is listed]</mark>'),
+    );
   });
 
   test('every website glyph draws', () {

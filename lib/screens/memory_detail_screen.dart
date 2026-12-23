@@ -23,12 +23,19 @@ import '../widgets/nav_bar.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/renew_sheet.dart';
 import '../widgets/tag_widgets.dart';
+import '../widgets/pdf_tile.dart';
+import '../widgets/splash_intro.dart';
 import 'memory_editor_screen.dart';
+import 'pdf_screen.dart';
 
 class MemoryDetailScreen extends ConsumerStatefulWidget {
-  const MemoryDetailScreen({super.key, required this.memoryId});
+  const MemoryDetailScreen({super.key, required this.memoryId, this.renewDue});
 
   final String memoryId;
+
+  /// Opened with a reminder's "Renewed it" button, about this due date: asks
+  /// for the new date as soon as the vault is unlocked.
+  final DateTime? renewDue;
 
   @override
   ConsumerState<MemoryDetailScreen> createState() => _MemoryDetailScreenState();
@@ -42,11 +49,32 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   /// needed: the eye hides values from onlookers, it doesn't lock them.
   bool _peek = false;
 
+  /// The reminder's "Renewed it" still has to ask for the new date.
+  late bool _askToRenew = widget.renewDue != null;
+
+  /// Asks once the item is loaded and no lock screen covers it. Not when it
+  /// has moved on since the reminder: renewed already, or archived.
+  void _renewFromReminder(Memory m) {
+    if (!_askToRenew) return;
+    if (ref.watch(settingsProvider.select((s) => s.lockEnabled)) && !ref.watch(unlockedProvider)) return;
+    if (!ref.watch(splashDoneProvider)) return;
+    _askToRenew = false;
+    if (!m.canRenew || m.isArchived) return;
+    if (daysBetween(m.expiryDate!, widget.renewDue!) != 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _renew(m, fromReminder: true);
+    });
+  }
+
   Memory? _find() {
     final live = ref.watch(memoryByIdProvider(widget.memoryId));
     if (live != null) return live;
     return ref.watch(archivedProvider).value?.where((m) => m.id == widget.memoryId).firstOrNull;
   }
+
+  /// Opened by a reminder, this can be on screen before the vault is.
+  bool get _loading =>
+      [ref.watch(vaultProvider), ref.watch(archivedProvider)].any((items) => items.isLoading && !items.hasValue);
 
   Future<void> _reveal() async {
     final ok = await AuthService.authenticate('Reveal this secret');
@@ -95,12 +123,12 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     toast('Deleted “${m.title}”', icon: G.trash, action: ToastAction('Undo', () => notifier.undoDelete(m.id)));
   }
 
-  Future<void> _renew(Memory m) async {
+  Future<void> _renew(Memory m, {bool fromReminder = false}) async {
     if (blockedWhileReadOnly(context)) return;
     final date = await showRenewSheet(context, m);
     if (date == null || !mounted) return;
     final toast = toaster(context);
-    await ref.read(vaultProvider.notifier).renew(m, date);
+    await ref.read(vaultProvider.notifier).renew(m, date, fromReminder: fromReminder);
     toast('Renewed until ${DateFormat('d MMM yyyy').format(date)}', icon: G.check);
     if (mounted) ReviewService.maybeAsk(ref);
   }
@@ -140,11 +168,14 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
           context,
           leading: VIconButton(G.chevronLeft, label: 'Back', onTap: () => Navigator.pop(context)),
         ),
-        body: const Center(
-          child: EmptyState(title: 'Gone', subtitle: 'This memory no longer exists.', mood: MascotMood.wow),
-        ),
+        body: _loading
+            ? null
+            : const Center(
+                child: EmptyState(title: 'Gone', subtitle: 'This memory no longer exists.', mood: MascotMood.wow),
+              ),
       );
     }
+    _renewFromReminder(m);
     final hideAll = ref.watch(settingsProvider.select((s) => s.hideValues));
     final hidden = m.isSensitive ? !_revealed : hideAll && !_peek;
     // Secrets, and everything while the home eye is closed, can be hidden.
@@ -247,7 +278,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
           ],
           if (m.attachments.isNotEmpty) ...[
             const SizedBox(height: 28),
-            header('Photos', 1),
+            header(filesTitle(m.attachments), 1),
             const SizedBox(height: 10),
             SizedBox(
               height: 140,
@@ -256,25 +287,31 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
                 clipBehavior: Clip.none,
                 itemCount: m.attachments.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (_, i) => hidden
-                    // A covered tile, never a blurred photo: nothing of it is drawn.
-                    ? Pressable(
-                        onTap: () => _show(m),
-                        semanticLabel: 'Hidden photo. Show',
-                        child: Container(
-                          width: 140,
-                          decoration: glassDecoration(context, radius: Radii.m, shadow: false),
-                          alignment: Alignment.center,
-                          child: VIcon(G.eyeOff, size: 26, color: c.inkFaint),
-                        ),
-                      )
-                    : GestureDetector(
-                        onTap: () => openImageViewer(context, m.attachments[i]),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(Radii.m),
-                          child: SizedBox(width: 140, child: EncryptedImage(attachment: m.attachments[i])),
-                        ),
+                itemBuilder: (_, i) {
+                  final a = m.attachments[i];
+                  // A covered tile, never a blurred photo or a PDF's name:
+                  // nothing of the file is drawn.
+                  if (hidden) {
+                    return Pressable(
+                      onTap: () => _show(m),
+                      semanticLabel: a.isPdf ? 'Hidden PDF. Show' : 'Hidden photo. Show',
+                      child: Container(
+                        width: 140,
+                        decoration: glassDecoration(context, radius: Radii.m, shadow: false),
+                        alignment: Alignment.center,
+                        child: VIcon(G.eyeOff, size: 26, color: c.inkFaint),
                       ),
+                    );
+                  }
+                  if (a.isPdf) return PdfTile(name: a.name, onTap: () => openPdf(context, a));
+                  return GestureDetector(
+                    onTap: () => openImageViewer(context, a),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Radii.m),
+                      child: SizedBox(width: 140, child: EncryptedImage(attachment: a)),
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -533,10 +570,11 @@ class _Reminders extends ConsumerWidget {
                   Expanded(
                     child: Text(DateFormat('EEE d MMM yyyy').format(items[i].scheduledFor), style: context.type.body),
                   ),
-                  Text(
-                    items[i].offsetDays == 0 ? 'on the day' : '${items[i].offsetDays}d before',
-                    style: context.type.mono(12.5, c.inkSoft),
-                  ),
+                  Text(switch (items[i].offsetDays) {
+                    0 => 'on the day',
+                    final d when d < 0 => '${-d}d after',
+                    final d => '${d}d before',
+                  }, style: context.type.mono(12.5, c.inkSoft)),
                 ],
               ),
             ),
