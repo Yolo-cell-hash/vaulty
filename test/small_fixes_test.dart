@@ -111,7 +111,10 @@ void main() {
     });
 
     test('with one, it says which', () {
-      expect(homeSummary(empty: false, week: 0, month: 1, group: 'Work'), 'Quiet week. 1 coming up for Work this month.');
+      expect(
+        homeSummary(empty: false, week: 0, month: 1, group: 'Work'),
+        'Quiet week. 1 coming up for Work this month.',
+      );
       expect(homeSummary(empty: false, week: 2, month: 2, group: 'Work'), '2 things need you this week for Work.');
       expect(homeSummary(empty: false, week: 0, month: 0, group: 'Work'), 'Nothing due for Work this month.');
     });

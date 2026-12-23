@@ -24,6 +24,15 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
   sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. Nothing extra
   is stored: `TravelDoc` in `lib/models/memory.dart` works it out from the title and the expiry date.
+- **Reminder buttons**: *Renewed it* (on dates that don't repeat) opens the item and asks for the new date. *Remind me next
+  week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
+  handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
+  [reminder_store.dart](lib/services/reminder_store.dart) leaves the app a note to plan it in.
+  On iOS the tap starts the whole app out of sight as well, and freezes it a moment later:
+  [reminder_wake.dart](lib/services/reminder_wake.dart) asks for time to finish, and holds the app back until someone opens it.
+- **PDFs**: add one from Files, up to 10 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
+  scans go through the on-device OCR) to fill in the title and date. It's stored, synced and hidden like a photo, and
+  opens inside the app from memory, never from a file on disk. PDFs with a password ask for it each time.
 - **Repeating dates**: birthdays and anniversaries repeat yearly, and subscriptions can repeat monthly or
   yearly. They count down to the next occurrence and never show as "expired". With a birth year, the app
   shows "turns 28". A subscription with a date and no stated cadence is assumed to repeat monthly.
@@ -34,7 +43,7 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **Personalised start**: onboarding goals order the capture templates and the "Try saying" examples.
 - **People & tags**: "Mom's shoe size" links to Mom automatically, and `#car` becomes a tag. Each person
   and tag has its own page, and you can rename, merge or remove them.
-- **Zero-trust storage**: SQLCipher AES-256 database, AES-GCM encrypted photos, and keys in iOS Keychain /
+- **Zero-trust storage**: SQLCipher AES-256 database, AES-GCM encrypted photos and PDFs, and keys in iOS Keychain /
   Android Keystore. The app locks with Face ID / fingerprint / device PIN, and sensitive items stay blurred
   until you verify.
 - **Calendar**: *Import from calendar* lists the next year of events from the phone's calendars, ticks the likely
@@ -216,7 +225,10 @@ The Firestore rules are tested on the Firestore emulator by scripts kept outside
 sealing bound to account and id, photos reaching the other phone, items backed up before photo sync, photos added or
 removed on both phones at once, deletes, an item kept after a delete, photos too big or over the account's space,
 lost connections and refusals, lost or swapped photos, and accounts kept apart. `test/encrypted_image_test.dart`
-covers the placeholder for a photo still downloading. [rules_test](rules_test) checks [storage.rules](storage.rules)
+covers the placeholder for a photo still downloading. `test/pdf_test.dart` covers PDFs: which files are accepted, names,
+reading typed and scanned pages, the v12 upgrade, large files, one still on its way, and how an item's page hides them. `test/reminder_buttons_test.dart` covers the buttons on
+reminders: which ones show, putting off, planning and *Renewed it* behind the lock screen. `test/reminder_wake_test.dart`
+covers what they need on iOS while the app is closed. [rules_test](rules_test) checks [storage.rules](storage.rules)
 against the Storage emulator: own folder only, written once, id shape, sizes, content type and metadata.
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers. `test/email_sign_in_test.dart` covers email sign-in against a fake Firebase: sign-up,

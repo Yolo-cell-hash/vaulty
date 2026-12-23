@@ -119,7 +119,8 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     final photos = [
       for (final m in [...items]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
         if (!m.isSensitive)
-          for (final a in m.attachments) (memory: m, photo: a),
+          for (final a in m.attachments)
+            if (!a.isPdf) (memory: m, photo: a),
     ];
 
     return Scaffold(
@@ -213,10 +214,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
                 ),
               if (dated.isNotEmpty) ...[const SectionHeader(title: 'Coming up'), MemoryList(items: dated)],
               if (bank.isNotEmpty) ...[const SectionHeader(title: 'Good to know'), MemoryGrid(items: bank)],
-              if (photos.isNotEmpty) ...[
-                const SectionHeader(title: 'Photos'),
-                _PhotoStrip(photos: photos),
-              ],
+              if (photos.isNotEmpty) ...[const SectionHeader(title: 'Photos'), _PhotoStrip(photos: photos)],
             ],
           ),
           Positioned(

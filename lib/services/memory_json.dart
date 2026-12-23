@@ -29,7 +29,7 @@ class MemoryJson {
     ],
     'attachments': [
       for (final a in m.attachments)
-        if (photoIds.contains(a.id)) {'id': a.id, 'mimeType': a.mimeType},
+        if (photoIds.contains(a.id)) {'id': a.id, 'mimeType': a.mimeType, if (a.name != null) 'name': a.name},
     ],
     'tags': [
       for (final t in m.tags) {'name': t.name, 'kind': t.kind.dbValue, 'emoji': t.emoji},
@@ -77,7 +77,12 @@ class MemoryJson {
       // Placeholder paths: the caller supplies the real files.
       attachments: [
         for (final a in (j['attachments'] as List<dynamic>? ?? const []))
-          Attachment(id: a['id'] as String, filePath: '', mimeType: a['mimeType'] as String),
+          Attachment(
+            id: a['id'] as String,
+            filePath: '',
+            mimeType: a['mimeType'] as String,
+            name: a['name'] as String?,
+          ),
       ],
     );
   }

@@ -4,16 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/memory.dart';
+import '../services/pdf_file.dart';
 import '../services/photo_sync.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
+import '../widgets/pdf_tile.dart';
 import 'vault_view.dart' show webDate;
 import 'viewer_controller.dart';
 import 'web_look.dart';
 
-/// Photo types the website takes, by file extension.
+/// File types the website takes, by file extension.
 const webPhotoTypes = {
+  'pdf': Attachment.pdfType,
   'jpg': 'image/jpeg',
   'jpeg': 'image/jpeg',
   'png': 'image/png',
@@ -21,7 +24,10 @@ const webPhotoTypes = {
   'gif': 'image/gif',
 };
 
-/// Picks photos in the browser. Swapped out in tests.
+/// Said beside the button that picks them.
+const webFileTypes = 'PDF, JPG, PNG, WebP or GIF, up to 10 MB each.';
+
+/// Picks photos and PDFs in the browser. Swapped out in tests.
 typedef PhotoPicker = Future<List<NewPhoto>> Function();
 
 Future<List<NewPhoto>> pickWebPhotos() async {
@@ -29,8 +35,35 @@ Future<List<NewPhoto>> pickWebPhotos() async {
   return [
     for (final f in files)
       if (webPhotoTypes[f.extension?.toLowerCase()] case final mime?)
-        NewPhoto(bytes: await f.readAsBytes(), mimeType: mime),
+        NewPhoto(
+          bytes: await f.readAsBytes(),
+          mimeType: mime,
+          // Only a PDF shows its name.
+          name: mime == Attachment.pdfType ? Attachment.cleanName(f.name) : null,
+        ),
   ];
+}
+
+/// The picked files that can be kept, and what to say about the rest.
+({List<NewPhoto> fits, String? refused}) checkPicked(List<NewPhoto> picked) {
+  final fits = <NewPhoto>[];
+  var tooBig = 0, notPdf = 0;
+  for (final p in picked) {
+    if (p.bytes.length > PhotoSync.maxPhotoBytes) {
+      tooBig++;
+    } else if (p.isPdf && !PdfFile.looksRight(p.bytes)) {
+      notPdf++;
+    } else {
+      fits.add(p);
+    }
+  }
+  final said = [
+    if (tooBig == 1) 'One file is over 10 MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over 10 MB, so they weren’t added.',
+    if (notPdf == 1) 'One file isn’t really a PDF, so it wasn’t added.',
+    if (notPdf > 1) '$notPdf files aren’t really PDFs, so they weren’t added.',
+  ];
+  return (fits: fits, refused: said.isEmpty ? null : said.join(' '));
 }
 
 /// Adds or changes one item, in the page, the way the phone's editor does.
@@ -52,7 +85,7 @@ class WebEditor extends StatefulWidget {
   final bool isNew;
   final PhotoPicker? pick;
 
-  /// Photos picked before the editor opened (from "Just say it").
+  /// Files picked before the editor opened (from "Just say it").
   final List<NewPhoto> initialPhotos;
   final ValueChanged<bool> onDone;
   final VoidCallback? onDelete;
@@ -171,17 +204,9 @@ class _WebEditorState extends State<WebEditor> {
       return;
     }
     if (!mounted) return;
-    final tooBig = picked.where((p) => p.bytes.length > PhotoSync.maxPhotoBytes).length;
-    final fits = picked.where((p) => p.bytes.length <= PhotoSync.maxPhotoBytes).toList();
+    final (:fits, :refused) = checkPicked(picked);
     if (fits.isNotEmpty) _change(() => _add.addAll(fits));
-    if (tooBig > 0) {
-      toaster(context)(
-        tooBig == 1
-            ? 'One photo is over 10 MB, so it wasn’t added.'
-            : '$tooBig photos are over 10 MB, so they weren’t added.',
-        icon: G.close,
-      );
-    }
+    if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
   Future<void> _cancel() async {
@@ -493,23 +518,27 @@ class _WebEditorState extends State<WebEditor> {
     final thumbs = [
       for (final p in existing)
         _Thumb(
-          image: FutureBuilder(
-            future: widget.controller.photo(widget.memory.id, p.id),
-            builder: (context, snap) =>
-                snap.data == null ? const Center(child: Spinner()) : Image.memory(snap.data!, fit: BoxFit.cover),
-          ),
+          pdf: p.isPdf,
+          image: p.isPdf
+              ? PdfTile(name: p.name, onTap: null)
+              : FutureBuilder(
+                  future: widget.controller.photo(widget.memory.id, p.id),
+                  builder: (context, snap) =>
+                      snap.data == null ? const Center(child: Spinner()) : Image.memory(snap.data!, fit: BoxFit.cover),
+                ),
           onRemove: () => _change(() => _remove.add(p.id)),
         ),
       for (final p in _add)
         _Thumb(
-          image: Image.memory(p.bytes, fit: BoxFit.cover),
+          pdf: p.isPdf,
+          image: p.isPdf ? PdfTile(name: p.name, onTap: null) : Image.memory(p.bytes, fit: BoxFit.cover),
           onRemove: () => _change(() => _add.remove(p)),
         ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FieldLabel('Photos'),
+        const FieldLabel('Photos & PDFs'),
         if (thumbs.isNotEmpty) ...[
           LayoutBuilder(
             builder: (context, box) {
@@ -537,7 +566,7 @@ class _WebEditorState extends State<WebEditor> {
                     VIcon(G.upload, size: 19, color: c.brand),
                     const SizedBox(width: 9),
                     Text(
-                      'Choose photos',
+                      'Choose files',
                       style: webText(context, 15, weight: FontWeight.w600, color: c.brand),
                     ),
                   ],
@@ -547,7 +576,7 @@ class _WebEditorState extends State<WebEditor> {
           ),
         ),
         const SizedBox(height: 6),
-        Text('JPG, PNG, WebP or GIF, up to 10 MB each.', style: webText(context, 13, color: c.inkSoft)),
+        Text(webFileTypes, style: webText(context, 13, color: c.inkSoft)),
         const SizedBox(height: 22),
         const FieldLabel('People'),
         _field('people', _people, hint: 'Mom, Joe'),
@@ -642,9 +671,10 @@ class _WebEditorState extends State<WebEditor> {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.image, required this.onRemove});
+  const _Thumb({required this.image, required this.onRemove, this.pdf = false});
 
   final Widget image;
+  final bool pdf;
   final VoidCallback onRemove;
 
   @override
@@ -655,7 +685,14 @@ class _Thumb extends StatelessWidget {
       Positioned(
         top: 6,
         right: 6,
-        child: WebIconButton(G.close, label: 'Remove this photo', glass: true, size: 34, iconSize: 15, onTap: onRemove),
+        child: WebIconButton(
+          G.close,
+          label: pdf ? 'Remove this PDF' : 'Remove this photo',
+          glass: true,
+          size: 34,
+          iconSize: 15,
+          onTap: onRemove,
+        ),
       ),
     ],
   );

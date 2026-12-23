@@ -253,8 +253,7 @@ void main() {
       onOpen: VaultDatabase.onOpen,
     );
 
-    test('v10 to v11 gives every photo on the phone a row, and none to photos still coming', () async {
-      expect(VaultDatabase.schemaVersion, 11);
+    test('v11 gives every photo on the phone a row, and none to photos still coming', () async {
       await AttachmentStore.importBytes(photo(1, 3000), id: 'here');
       final path = p.join(root.path, 'v10.db');
       final v10 = await factory.openDatabase(

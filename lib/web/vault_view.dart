@@ -11,10 +11,12 @@ import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kHeroAlert, kHeroSoon, kMask;
 import '../widgets/glyphs.dart';
 import '../widgets/mascot.dart';
+import '../widgets/pdf_tile.dart';
 import 'viewer_controller.dart';
 import 'web_add.dart';
 import 'web_editor.dart';
 import 'web_look.dart';
+import 'web_pdf.dart';
 
 /// "4 Feb 2027".
 String webDate(DateTime d) => DateFormat('d MMM y').format(d);
@@ -236,7 +238,7 @@ class _VaultViewState extends State<VaultView> {
     final ok = await confirmDialog(
       context,
       title: 'Delete “${memory.title}”?',
-      message: 'It goes from your vault on every device, and its photos with it.',
+      message: 'It goes from your vault on every device, and its photos and PDFs with it.',
       confirm: 'Delete',
       destructive: true,
     );
@@ -1384,12 +1386,32 @@ class _Details extends StatelessWidget {
         ],
         if (photos.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text('PHOTOS', style: webEyebrow(context)),
+          Text(switch ((photos.any((p) => !p.isPdf), photos.where((p) => p.isPdf).length)) {
+            (true, 0) => 'PHOTOS',
+            (true, _) => 'PHOTOS & PDFS',
+            (false, 1) => 'PDF',
+            _ => 'PDFS',
+          }, style: webEyebrow(context)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [for (final p in photos) _PhotoThumb(controller: controller, itemId: m.id, photo: p)],
+            children: [
+              for (final p in photos)
+                if (hidden)
+                  _HiddenFile(isPdf: p.isPdf, onShow: onShow)
+                else if (p.isPdf)
+                  SizedBox(
+                    height: 96,
+                    child: PdfTile(
+                      name: p.name,
+                      width: 132,
+                      onTap: () => showWebPdf(context, name: p.name, load: () => controller.photo(m.id, p.id)),
+                    ),
+                  )
+                else
+                  _PhotoThumb(controller: controller, itemId: m.id, photo: p),
+            ],
           ),
         ],
         if (m.hasExpiry && m.remind) ...[
@@ -1506,6 +1528,38 @@ class _DetailRow extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// A photo or PDF of an item whose details are hidden: nothing of the file,
+/// not even a PDF's name, is drawn, read out or downloaded.
+class _HiddenFile extends StatelessWidget {
+  const _HiddenFile({required this.isPdf, required this.onShow});
+
+  final bool isPdf;
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vc;
+    final shape = BorderRadius.circular(isPdf ? Radii.m : 14);
+    return Semantics(
+      button: true,
+      label: isPdf ? 'Hidden PDF. Show' : 'Hidden photo. Show',
+      child: Material(
+        color: c.sunken,
+        borderRadius: shape,
+        child: InkWell(
+          onTap: onShow,
+          borderRadius: shape,
+          child: SizedBox(
+            width: isPdf ? 132 : 104,
+            height: isPdf ? 96 : 76,
+            child: Center(child: VIcon(G.eyeOff, size: 22, color: c.inkFaint)),
+          ),
+        ),
       ),
     );
   }

@@ -121,6 +121,12 @@ class SmartParser {
     caseSensitive: false,
   );
 
+  /// Words for a date after which something no longer holds.
+  static final _runsOutKw = RegExp(
+    r'\b(exp(?:iry|ires?|iration)|valid\s+(?:until|till|thru|through|upto|up\s+to|to)|end(?:s\s+on|\s+date))\b',
+    caseSensitive: false,
+  );
+
   /// Like [detectRecurrence], but a subscription with no stated cadence is
   /// assumed monthly, unless it reads like a one-off (a trial ending).
   static Recurrence recurrenceFor(String text, MemoryCategory category) {
@@ -246,7 +252,10 @@ class SmartParser {
     final docMatch = _docKw.firstMatch(text);
     final title = docMatch != null ? _titleCase(docMatch.group(0)!.toLowerCase()) : _ocrTitle(text);
 
-    final category = categoryFor(text, hasDate: expiry != null);
+    // A lease with a monthly rent, or a policy with an annual premium, still
+    // runs out once, on its own date.
+    final runsOut = expiry != null && docMatch != null && _runsOutOn(text, dates, expiry);
+    final category = runsOut ? MemoryCategory.expiryDoc : categoryFor(text, hasDate: expiry != null);
     return ParsedCapture(
       title: title,
       category: category,
@@ -256,7 +265,7 @@ class SmartParser {
       isSensitive: _isPrivate(text, fields),
       people: findPeople(text),
       tags: findHashtags(text),
-      recurrence: expiry == null ? Recurrence.none : recurrenceFor(text, category),
+      recurrence: expiry == null || runsOut ? Recurrence.none : recurrenceFor(text, category),
     );
   }
 
@@ -510,11 +519,14 @@ class SmartParser {
     return hits;
   }
 
+  /// How far after an expiry keyword its date can start, in characters.
+  static const _expiryReach = 28;
+
   DateTime? _pickExpiry(String text, List<_DateHit> dates, {required bool preferKeywordOnly}) {
     if (dates.isEmpty) return null;
     // A date shortly after an expiry keyword wins.
     for (final kw in _expiryKw.allMatches(text)) {
-      final near = dates.where((d) => d.start >= kw.end && d.start - kw.end <= 28).toList();
+      final near = dates.where((d) => d.start >= kw.end && d.start - kw.end <= _expiryReach).toList();
       if (near.isNotEmpty) return near.first.date;
     }
     final future = dates.where((d) => !d.date.isBefore(_today)).toList();
@@ -525,6 +537,20 @@ class SmartParser {
       return future.last.date;
     }
     return (future.isNotEmpty ? future : dates).first.date;
+  }
+
+  /// Whether the text says something runs out on [date]: the words closest
+  /// before it are "valid until" or the like. The same words elsewhere, such
+  /// as "unused credits expire", say nothing about this date.
+  static bool _runsOutOn(String text, List<_DateHit> dates, DateTime date) {
+    final runsOut = _runsOutKw.allMatches(text).toList();
+    final words = [..._expiryKw.allMatches(text), ...runsOut];
+    return dates.where((d) => d.date == date).any((d) {
+      final before = words.where((w) => w.end <= d.start && d.start - w.end <= _expiryReach);
+      if (before.isEmpty) return false;
+      final closest = before.map((w) => w.end).reduce((a, b) => a > b ? a : b);
+      return runsOut.any((w) => w.end == closest);
+    });
   }
 
   DateTime? _date(int y, int m, int d) {

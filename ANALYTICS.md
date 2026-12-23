@@ -5,7 +5,7 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 
 ## The rules
 
-1. **Nothing from the vault is ever sent.** No titles, details, names, dates, photos or searches. `UsageEvent` in
+1. **Nothing from the vault is ever sent.** No titles, details, names, dates, photos, PDFs, file names or searches. `UsageEvent` in
    [analytics.dart](lib/services/analytics.dart) only accepts switches, counts and fixed choices, and throws on text.
    Keep it that way: never add a constructor that takes a `String`.
 2. **Counts are ranges**: 0, 1-3, 4-10, 11-30, 31-100, over 100.
@@ -35,11 +35,16 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | Event | Details | Answers |
 |---|---|---|
 | `capture_started` | `added_by`, `template` | Which way of adding people reach for |
-| `item_added` | `added_by`, `category`, `has_date`, `repeats`, `is_secret`, `has_photo`, `has_person_or_tag` | What people keep. Compare with `capture_started` for how many give up |
+| `item_added` | `added_by`, `category`, `has_date`, `repeats`, `is_secret`, `has_photo`, `has_pdf`, `has_person_or_tag` | What people keep. Compare with `capture_started` for how many give up |
 | `item_edited` | as above, without `added_by` | |
 | `edit_discarded` | `is_new` | Where adding falls through |
 | `scan_finished` | `result`: nothing, text, date, failed | Whether scanning works |
-| `item_deleted`, `item_delete_undone`, `item_archived`, `item_unarchived`, `item_renewed` | | |
+| `pdf_import_finished` | `result`: nothing, text, date, locked, failed; `is_scan` | Whether Vaulty can read the PDFs people start an item from, and how many are scans |
+| `pdf_added` | `is_new` (a new item, or one they already had) | How PDFs come in |
+| `pdf_refused` | `reason`: too_big, not_a_pdf | Whether 10 MB is enough |
+| `pdf_opened` | `result`: shown, not_here_yet, offline, failed; `has_password`, `downloaded` | Whether people come back to their documents, and whether opening works |
+| `item_deleted`, `item_delete_undone`, `item_archived`, `item_unarchived` | | |
+| `item_renewed` | `from_reminder` | Whether reminders lead to a renewal |
 | `secret_revealed`, `detail_copied` | | What people open an item for |
 | `vault_searched` | `found` (a range, never the words) | How often search comes up empty |
 | `search_example_used` | | |
@@ -54,7 +59,8 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `calendar_sync_changed`, `calendar_radar_changed` | `turned_on` | Calendar linked or not |
 | `calendar_imported` | `picked` | |
 | `calendar_event_opened` | | |
-| `reminder_opened` | `kind`: item | Whether reminders bring people back |
+| `reminder_opened` | `kind`: item; `is_snoozed` | Whether reminders bring people back, and whether ones they put off do |
+| `reminder_button_tapped` | `button`: renewed, remind_tomorrow, remind_next_week; `days_left` (a range, or `passed`); `is_snoozed` | Which button people use, and how early. Many put off at 11-30 days left means reminders come too soon |
 | `reminders_changed` | | |
 | `app_lock_changed`, `theme_changed` | `turned_on`, `theme` | |
 | `vault_deleted_all` | | Every memory deleted from You, on every phone and in the account |
@@ -62,11 +68,15 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `goal_picked` | `goal` | What people come for |
 | `onboarding_finished` | `goals`, `app_lock` | |
 
+"Remind me later" is tapped without the app opening, so it's noted on the phone (the button and the days, not the item)
+and reported the next time Vaulty opens. Its time in reports is that opening, not the tap. Where usage data is off, the
+note is dropped. A tap by someone who never opens Vaulty again is never reported.
+
 Google Analytics adds its own: `first_open`, `session_start`, `user_engagement`, `app_update`, `app_remove` (Android), `os_update`.
 
 **About the vault as a whole** (user properties, for comparing groups of people): `item_count`, `dated_count`,
-`repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`,
-`main_goal`.
+`repeating_count`, `photo_count`, `pdf_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`,
+`main_goal`. `photo_count` and `has_photo` leave PDFs out.
 
 ## Seeing the details in reports
 
@@ -80,6 +90,13 @@ These were registered on 14 December 2026:
 |---|---|
 | User | `item_count`, `dated_count`, `repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`, `main_goal` |
 | Event | `added_by`, `template`, `category`, `has_date`, `repeats`, `is_secret`, `has_photo`, `has_person_or_tag`, `is_new`, `result`, `found`, `granted`, `turned_on`, `picked`, `kind`, `goal` |
+
+**Still to register**, for PDFs and reminder buttons (22 December 2026):
+
+| Scope | Names |
+|---|---|
+| User | `pdf_count` |
+| Event | `has_pdf`, `is_scan`, `reason`, `has_password`, `downloaded`, `button`, `days_left`, `is_snoozed`, `from_reminder` |
 
 Event data is kept for 2 months and user data for 14 (**Admin → Data retention**). PRIVACY.md quotes both, so change them
 together.

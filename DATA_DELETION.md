@@ -1,6 +1,6 @@
 # Delete your Vaulty data
 
-_Last updated: 20 December 2026_
+_Last updated: 22 December 2026_
 
 > **Draft.** This page needs a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows it at /delete-account/, the address the app stores ask for.
 
@@ -14,8 +14,8 @@ You can delete your Vaulty account and everything our servers hold for it at any
 That deletes, straight away:
 
 - your account: its ID, email address, name if Apple or Google shared it, and sign-in details;
-- the encrypted copy of your vault: every item, photo and the locked vault key;
-- device approvals and website sessions, and your photo storage count.
+- the encrypted copy of your vault: every item, photo, PDF and the locked vault key;
+- device approvals and website sessions, and your storage count.
 
 If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. A job that runs every day clears anything a cut-off deletion left behind.
 
@@ -33,8 +33,8 @@ If you signed in with Apple's **Hide My Email**, write from your own address and
 
 ## Delete only some data
 
-- **One item**: open it and choose **More → Delete**. After 8 seconds it can't be undone, and it's removed from your account with its photos.
-- **Every memory, but keep your account**: **You → Delete all memories**. Every memory, photo, person and group is deleted on this phone, on your other phones and from your account. Your account, recovery key and settings stay. A memory another phone changed while it was offline can come back when that phone syncs, since its change is newer than the delete.
+- **One item**: open it and choose **More → Delete**. After 8 seconds it can't be undone, and it's removed from your account with its photos and PDFs.
+- **Every memory, but keep your account**: **You → Delete all memories**. Every memory, photo, PDF, person and group is deleted on this phone, on your other phones and from your account. Your account, recovery key and settings stay. A memory another phone changed while it was offline can come back when that phone syncs, since its change is newer than the delete.
 - **Your vault on one phone only**: **You → Account → Sign out**. It erases the vault from that phone; your account keeps its encrypted copy, and signing in again brings it back.
 - **Usage data**: turn off **You → Share usage data**. It stops at once, deletes what hasn't been sent and resets the random ID it's counted under. It was never linked to your account, so we can't find it by your name or email. Google Analytics deletes the details after 2 months.
 - **A website session**: sign it out on the computer, or on your phone under **You → Account → Open on a computer**.

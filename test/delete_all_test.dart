@@ -155,19 +155,13 @@ void main() {
       expect(server.stored[uid]!.values.where((r) => !r.deleted), hasLength(5));
 
       await vault().deleteAll();
-      expect(
-        ItemSync.pending(mine: await vault().syncSnapshot(), known: await const DbSyncLedger().entries(uid)),
-        5,
-      );
+      expect(ItemSync.pending(mine: await vault().syncSnapshot(), known: await const DbSyncLedger().entries(uid)), 5);
 
       final result = await pass(server);
       expect(result.deletedThere, 5);
       expect(server.stored[uid]!.values.every((r) => r.deleted), isTrue);
       expect(await const DbSyncLedger().entries(uid), isEmpty);
-      expect(
-        ItemSync.pending(mine: await vault().syncSnapshot(), known: await const DbSyncLedger().entries(uid)),
-        0,
-      );
+      expect(ItemSync.pending(mine: await vault().syncSnapshot(), known: await const DbSyncLedger().entries(uid)), 0);
     });
 
     test('another phone on the account empties too, and keeps nothing to restore', () async {

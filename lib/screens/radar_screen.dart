@@ -71,26 +71,26 @@ class RadarScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _Stat(value: soon, label: 'Soon'),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _Stat(value: groups[4].$2.length, label: 'Later'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Stat(value: soon, label: 'Soon'),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Stat(value: groups[4].$2.length, label: 'Later'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
+        ),
         if (radar.isEmpty && events.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,

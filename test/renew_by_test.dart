@@ -10,6 +10,7 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
 import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/screens/vault_home_screen.dart';
+import 'package:vaulty/services/analytics.dart' show ReminderButton;
 import 'package:vaulty/services/auth_service.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/settings.dart';
@@ -307,6 +308,38 @@ void main() {
       expect(renewalWords('Work visa', TravelDoc.visa, due, 30)!.$1, 'Work visa expires in 30 days');
       expect(renewalWords('Passport', TravelDoc.passport, due, 7), isNull);
       expect(renewalWords('Car insurance', null, due, 90), isNull);
+    });
+
+    test('keep saying so after being put off from the notification', () {
+      ReminderNote note(Memory m, int days) => ReminderNote.of(
+        PlannedReminder(
+          m,
+          m.expiryDate!,
+          days,
+          m.expiryDate!.subtract(Duration(days: days)).add(const Duration(hours: 9)),
+        ),
+      );
+      final p = item('Passport', inDays(276));
+      final asked = note(p, 276);
+      expect(asked.words.$1, 'Passport: time to renew');
+      expect(asked.offersRenewed, isTrue);
+
+      // The button is handled without the vault: all it has is the payload.
+      final later = ReminderNote.decode(asked.encode())!.putOff(ReminderButton.remindNextWeek, DateTime.now());
+      expect(later.daysLeft, 269);
+      expect(later.words, asked.words, reason: 'the same day to renew by');
+      expect(ReminderNote.decode(later.encode())!.words, asked.words, reason: 'and when put off again');
+
+      // Put off past the day to renew by, it stops giving that day.
+      final late = note(item('Passport', inDays(181)), 181).putOff(ReminderButton.remindNextWeek, DateTime.now());
+      expect(late.words.$1, 'Passport expires in 174 days');
+      expect(late.words.$2, startsWith('Many countries want 6 months left'));
+
+      // Anything else reads as it did, and so does a reminder from before.
+      expect(note(item('Car insurance', inDays(90)), 90).doc, isNull);
+      final old = asked.encode().replaceAll(',"doc":"passport"', '');
+      expect(old, isNot(contains('doc')));
+      expect(ReminderNote.decode(old)!.words.$1, 'Passport expires in 276 days');
     });
   });
 

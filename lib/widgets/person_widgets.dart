@@ -109,11 +109,7 @@ Future<ImageSource?> pickPhotoSource(BuildContext context, {String? title}) {
           header: title,
           children: [
             ListRow(title: 'Take a photo', glyph: G.scan, onTap: () => Navigator.pop(ctx, ImageSource.camera)),
-            ListRow(
-              title: 'Choose from library',
-              glyph: G.image,
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
+            ListRow(title: 'Choose from library', glyph: G.image, onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
           ],
         ),
       ),
@@ -324,11 +320,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     final ideas = _editing
         ? const <String>[]
         : _ideas.where((i) => !known.any((t) => t.name.toLowerCase() == i.toLowerCase())).take(5).toList();
-    final preview = Tag(
-      id: widget.person?.id ?? 'new',
-      name: typed.isEmpty ? '?' : typed,
-      kind: TagKind.person,
-    );
+    final preview = Tag(id: widget.person?.id ?? 'new', name: typed.isEmpty ? '?' : typed, kind: TagKind.person);
     final taken = known.any((t) => t.name.toLowerCase() == typed.toLowerCase());
     final exists = !_editing && taken;
     final merges = _editing && typed.toLowerCase() != widget.person!.name.toLowerCase() && taken;
@@ -364,7 +356,10 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                         SizedBox.square(
                           dimension: 84,
                           child: _photo != null && !_photo!.isPending
-                              ? ClipOval(key: const ValueKey('person-photo'), child: EncryptedImage(attachment: _photo!))
+                              ? ClipOval(
+                                  key: const ValueKey('person-photo'),
+                                  child: EncryptedImage(attachment: _photo!),
+                                )
                               : typed.isEmpty
                               ? DecoratedBox(
                                   decoration: glassCircle(context),
@@ -460,11 +455,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
               const SizedBox(height: 10),
               GroupPicker(picked: _groups, enabled: !_saving, onChanged: (g) => setState(() => _groups = g)),
               const SizedBox(height: 20),
-              VButton(
-                label: _editing ? 'Save' : 'Add person',
-                busy: _saving,
-                onPressed: typed.isEmpty ? null : _save,
-              ),
+              VButton(label: _editing ? 'Save' : 'Add person', busy: _saving, onPressed: typed.isEmpty ? null : _save),
             ],
           ),
         ),

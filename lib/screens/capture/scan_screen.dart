@@ -8,6 +8,7 @@ import '../../models/memory.dart';
 import '../../services/analytics.dart';
 import '../../services/attachment_store.dart';
 import '../../services/ocr_service.dart';
+import '../../services/pdf_service.dart';
 import '../../services/smart_parser.dart';
 import '../../state/vault_state.dart';
 import '../../theme/app_theme.dart';
@@ -17,11 +18,16 @@ import '../../widgets/glyphs.dart';
 import '../memory_editor_screen.dart';
 import 'draft.dart';
 
-/// Runs on-device OCR on a captured photo, then opens the editor pre-filled.
+/// Reads a captured photo or a PDF on this phone, then opens the editor
+/// pre-filled.
 class ScanScreen extends ConsumerStatefulWidget {
-  const ScanScreen({super.key, required this.image, required this.source});
+  const ScanScreen({super.key, required File this.image, required this.source}) : pdf = null;
 
-  final File image;
+  const ScanScreen.pdf(PickedPdf this.pdf, {super.key}) : image = null, source = CaptureSource.pdf;
+
+  /// One of the two, never both.
+  final File? image;
+  final PickedPdf? pdf;
   final CaptureSource source;
 
   @override
@@ -33,7 +39,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   int _stage = 0;
   String? _error;
 
-  static const _stages = ['Reading text on this phone', 'Finding dates', 'Picking out details', 'Encrypting the photo'];
+  late final _what = widget.pdf == null ? 'photo' : 'PDF';
+  late final _stages = ['Reading text on this phone', 'Finding dates', 'Picking out details', 'Encrypting the $_what'];
 
   @override
   void initState() {
@@ -48,36 +55,84 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 240));
   }
 
-  Future<void> _run() async {
+  Future<void> _run() => widget.pdf == null ? _runPhoto(widget.image!) : _runPdf(widget.pdf!);
+
+  Future<void> _runPdf(PickedPdf pdf) async {
     try {
-      final bytes = await widget.image.readAsBytes();
+      final known = ref.read(tagsProvider).value ?? const <Tag>[];
+      final reading = await PdfService.read(pdf.bytes);
+      await _advance(1);
+      final blank = reading.text.isEmpty;
+      final parsed = blank
+          ? ParsedCapture(title: titleFromFile(pdf.name), category: MemoryCategory.other, fields: const [], rawText: '')
+          : deviceParser(known: known).parseOcr(reading.text);
+      await _advance(2);
+      await _advance(3);
+      final attachment = await AttachmentStore.importBytes(pdf.bytes, mimeType: Attachment.pdfType, name: pdf.name);
+      await _advance(4);
+      Analytics.track(
+        UsageEvent.pdfImported(
+          reading.locked
+              ? PdfImportResult.locked
+              : blank
+              ? PdfImportResult.nothing
+              : (parsed.expiry == null ? PdfImportResult.text : PdfImportResult.date),
+          scanned: reading.scanned,
+        ),
+      );
+      Analytics.track(UsageEvent.pdfAdded(isNew: true));
+      await _edit(
+        memoryFromParsed(parsed, attachments: [attachment], known: known).copyWith(rawContent: reading.notes),
+        notice: reading.locked
+            ? 'This PDF has its own password, so Vaulty couldn’t read it. Add the details yourself.'
+            : blank
+            ? 'No text found in that PDF. Add the details yourself.'
+            : null,
+      );
+    } catch (e) {
+      Analytics.track(UsageEvent.pdfImported(PdfImportResult.failed));
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  /// Hands over to the editor, or takes the file back if this was closed.
+  Future<void> _edit(Memory draft, {String? notice}) async {
+    if (!mounted) {
+      for (final a in draft.attachments) {
+        await AttachmentStore.remove(a);
+      }
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      screenRoute<void>(
+        AppScreen.editor,
+        (_) => MemoryEditorScreen(initial: draft, isNew: true, source: widget.source, notice: notice),
+      ),
+    );
+  }
+
+  Future<void> _runPhoto(File image) async {
+    try {
+      final bytes = await image.readAsBytes();
       if (mounted) setState(() => _preview = bytes);
       final known = ref.read(tagsProvider).value ?? const <Tag>[];
-      final text = await OcrService.recognize(widget.image);
+      final text = await OcrService.recognize(image);
       await _advance(1);
       final parsed = text.trim().isEmpty
           ? const ParsedCapture(title: 'Scanned item', category: MemoryCategory.other, fields: [], rawText: '')
           : deviceParser(known: known).parseOcr(text);
       await _advance(2);
       await _advance(3);
-      final attachment = await AttachmentStore.importFile(widget.image);
+      final attachment = await AttachmentStore.importFile(image);
       await _advance(4);
       Analytics.track(
         UsageEvent.scanFinished(
           text.trim().isEmpty ? ScanResult.nothing : (parsed.expiry == null ? ScanResult.text : ScanResult.date),
         ),
       );
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        screenRoute<void>(
-          AppScreen.editor,
-          (_) => MemoryEditorScreen(
-            initial: memoryFromParsed(parsed, attachments: [attachment], known: known),
-            isNew: true,
-            source: widget.source,
-            notice: text.trim().isEmpty ? 'No text found in that photo. Add the details yourself.' : null,
-          ),
-        ),
+      await _edit(
+        memoryFromParsed(parsed, attachments: [attachment], known: known),
+        notice: text.trim().isEmpty ? 'No text found in that photo. Add the details yourself.' : null,
       );
     } catch (e) {
       Analytics.track(UsageEvent.scanFinished(ScanResult.failed));
@@ -94,7 +149,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         leading: context.isCupertino
             ? VIconButton(G.close, label: 'Close', onTap: () => closeFlow(context))
             : VIconButton(G.chevronLeft, label: 'Back', onTap: () => closeFlow(context)),
-        title: const Text('Scan'),
+        title: Text(widget.pdf == null ? 'Scan' : 'Add a PDF'),
       ),
       body: SafeArea(
         child: Padding(
@@ -102,6 +157,23 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.pdf case final pdf?)
+                VCard(
+                  child: Row(
+                    children: [
+                      VIcon(G.file, size: 26, color: c.inkSoft),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          pdf.name ?? 'PDF',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.type.item,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (_preview != null)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(Radii.l),
@@ -122,7 +194,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
               if (_error != null) ...[
                 Text('Couldn’t read that one', style: context.type.headline),
                 const SizedBox(height: 8),
-                Text('Try again in better light, or type it in instead.', style: context.type.bodySoft),
+                Text(
+                  widget.pdf == null
+                      ? 'Try again in better light, or type it in instead.'
+                      : 'The file may be damaged. Check it opens in another app, then try again.',
+                  style: context.type.bodySoft,
+                ),
                 const SizedBox(height: 8),
                 Theme(
                   data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -135,7 +212,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                 const Spacer(),
                 VButton(label: 'Go back', onPressed: () => closeFlow(context)),
               ] else ...[
-                Text('Reading your photo', style: context.type.headline),
+                Text('Reading your $_what', style: context.type.headline),
                 const SizedBox(height: 20),
                 for (var i = 0; i < _stages.length; i++)
                   Padding(

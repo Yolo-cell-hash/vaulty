@@ -300,9 +300,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   });
 
   /// Sets a new date on a one-off item ("Renewed it!").
-  Future<void> renew(Memory memory, DateTime newDate) async {
+  /// [fromReminder]: started from a reminder's button.
+  Future<void> renew(Memory memory, DateTime newDate, {bool fromReminder = false}) async {
     await save(memory.copyWith(expiryDate: DateTime(newDate.year, newDate.month, newDate.day)));
-    Analytics.track(UsageEvent.itemRenewed());
+    Analytics.track(UsageEvent.itemRenewed(fromReminder: fromReminder));
   }
 
   /// Refuses a change while the vault is open read-only (signed out and
