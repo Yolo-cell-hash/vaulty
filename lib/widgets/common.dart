@@ -357,6 +357,26 @@ class VCard extends StatelessWidget {
   }
 }
 
+/// Something to know, in a card: a glyph and a line or two.
+class NoteCard extends StatelessWidget {
+  const NoteCard({super.key, required this.glyph, required this.text});
+
+  final G glyph;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => VCard(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    child: Row(
+      children: [
+        VIcon(glyph, size: 20, color: context.vc.inkSoft),
+        const SizedBox(width: 12),
+        Expanded(child: Text(text, style: context.type.bodySoft)),
+      ],
+    ),
+  );
+}
+
 class Hairline extends StatelessWidget {
   const Hairline({super.key, this.indent = 0});
   final double indent;

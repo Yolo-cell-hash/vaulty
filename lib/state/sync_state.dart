@@ -23,13 +23,39 @@ export '../services/live_sync.dart' show SyncStatus;
 
 final itemSyncProvider = NotifierProvider<ItemSyncNotifier, SyncStatus>(ItemSyncNotifier.new);
 
-/// How full the signed-in account's photo storage is, from 0 to 1 (can pass 1
-/// by a little), as the server counts it. Null when signed out.
-final storageUsedProvider = StreamProvider<double?>((ref) {
-  final uid = ref.watch(accountProvider).value?.uid;
+/// What the signed-in account stores and the plan it's on, as the server
+/// counts it. Null when signed out.
+final storageProvider = StreamProvider<StorageUse?>((ref) {
+  final uid = ref.watch(accountProvider.select((a) => a.value?.uid));
   if (uid == null) return Stream.value(null);
-  return ItemSyncNotifier.photoServer.watchUsedBytes(uid).map((bytes) => bytes / PhotoSync.defaultQuota);
+  return ItemSyncNotifier.photoServer.watchUsage(uid);
 });
+
+/// How full an account's room is, from 0 to 1. It can pass 1: a little when
+/// photos go up at the same moment, a lot once a paid plan has ended.
+double storageUsed(StorageUse use) => use.bytes / use.room(PhotoSync.defaultQuota);
+
+/// The room the signed-in account was last known to have, so photo sync has it
+/// when the server can't be asked. Null until the server has said. The app
+/// keeps it alive.
+final roomProvider = NotifierProvider<RoomNotifier, int?>(RoomNotifier.new);
+
+class RoomNotifier extends Notifier<int?> {
+  static int? _of(AsyncValue<StorageUse?> use) => use.isLoading ? null : use.value?.room(PhotoSync.defaultQuota);
+
+  @override
+  int? build() {
+    if (ref.watch(accountProvider.select((a) => a.value?.uid)) == null) return null;
+    ref.listen(storageProvider, (_, now) {
+      final room = _of(now), before = state;
+      if (room == null) return;
+      state = room;
+      // A plan or an invitation made room: send the photos that were waiting.
+      if (before != null && room > before) unawaited(ref.read(itemSyncProvider.notifier).now());
+    });
+    return _of(ref.read(storageProvider));
+  }
+}
 
 /// Brings back photos the photo cache left in the account, when they're
 /// shown. Widgets use this rather than reaching into sync; tests swap it.
@@ -160,6 +186,7 @@ class ItemSyncNotifier extends Notifier<SyncStatus> {
     local: _PhotoFiles(ref),
     cache: AttachmentStore.cache,
     cacheBytes: PhotoCachePolicy.cacheBytes,
+    lastRoomBytes: ref.read(roomProvider),
   );
 
   /// Takes photos off this phone past the cap ([PhotoCachePolicy]): only ones

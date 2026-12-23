@@ -38,6 +38,7 @@ class PhotoSync {
     required this.ledger,
     required this.local,
     this.quotaBytes = defaultQuota,
+    this.lastRoomBytes,
     this.cache,
     this.cacheBytes = PhotoCachePolicy.defaultCacheBytes,
     Future<void> Function(Duration)? wait,
@@ -65,8 +66,13 @@ class PhotoSync {
   /// At most this many photos download at once when opened.
   static const maxFetches = 3;
 
-  /// Room for photos on the server for this account, counted on the phone.
+  /// Room for photos on the server for an account with no paid plan and no
+  /// invitation.
   final int quotaBytes;
+
+  /// The room the account was last known to have, for when the server can't be
+  /// asked. Its answer always comes first.
+  final int? lastRoomBytes;
 
   final Future<void> Function(Duration) _wait;
 
@@ -77,10 +83,10 @@ class PhotoSync {
   /// Largest object storage.rules accepts: a sealed [maxPhotoBytes] photo.
   static const maxSealedBytes = maxPhotoBytes + VaultCrypto.overhead;
 
-  /// Each account's photo storage: 500 MiB of sealed photos, as stored after
+  /// Each account's free photo storage: 250 MiB of sealed photos, as stored after
   /// the picker shrinks them (OcrService.maxSide). storage.rules refuses an
   /// upload past it; people see only how full it is, as a percentage.
-  static const defaultQuota = 500 * 1024 * 1024;
+  static const defaultQuota = 250 * 1024 * 1024;
 
   /// Waits between tries of one transfer; one try more than there are waits.
   static const retryWaits = [Duration(seconds: 1), Duration(seconds: 4)];
@@ -89,6 +95,7 @@ class PhotoSync {
   Future<PhotoResult> upload(String uid, List<Memory> items) async {
     final records = await ledger.entries(uid);
     var used = _used(records, items);
+    var quota = lastRoomBytes ?? quotaBytes;
     var askedServer = false;
     var uploaded = 0, tooLarge = 0, overQuota = 0, waiting = 0;
     PhotoFailure? stopped;
@@ -132,10 +139,13 @@ class PhotoSync {
         // and only when there's a photo to send.
         if (!askedServer) {
           askedServer = true;
-          final counted = await _serverCount(uid);
-          if (counted != null) used = max(used, counted - _leaving(records, items));
+          final counted = await _serverUsage(uid);
+          if (counted != null) {
+            used = max(used, counted.bytes - _leaving(records, items));
+            quota = counted.room(quotaBytes);
+          }
         }
-        if (used + size > quotaBytes) {
+        if (used + size > quota) {
           overQuota++;
           continue;
         }
@@ -151,9 +161,10 @@ class PhotoSync {
           // The rules refuse an upload past the quota the same way as an
           // expired sign-in; the server's count tells them apart.
           if (e.failure == PhotoFailure.denied) {
-            final counted = await _serverCount(uid);
-            if (counted != null && counted + sealed.length > quotaBytes) {
-              used = counted;
+            final counted = await _serverUsage(uid);
+            if (counted != null) quota = counted.room(quotaBytes);
+            if (counted != null && counted.bytes + sealed.length > quota) {
+              used = counted.bytes;
               overQuota++;
               continue;
             }
@@ -362,11 +373,11 @@ class PhotoSync {
     return records.values.where((r) => r.uploaded && here.contains(r.id)).fold(0, (n, r) => n + r.size);
   }
 
-  /// The server's count of this account's photo bytes; null when it can't be
-  /// reached, and the phone's own count stands.
-  Future<int?> _serverCount(String uid) async {
+  /// The server's count of this account's photo bytes, and its room; null when
+  /// it can't be reached, and what the phone knows stands.
+  Future<StorageUse?> _serverUsage(String uid) async {
     try {
-      return await server.usedBytes(uid);
+      return await server.usage(uid);
     } on PhotoServerException catch (e) {
       debugPrint('photo storage count unavailable: ${e.failure.name}');
       return null;

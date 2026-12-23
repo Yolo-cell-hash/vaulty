@@ -8,6 +8,7 @@ import '../models/memory.dart';
 import 'account_service.dart' show SignInMethod;
 import 'firebase_app.dart';
 import 'personalization.dart';
+import 'plan.dart' show PlanPeriod;
 
 /// Every screen, as it's named in reports.
 enum AppScreen {
@@ -41,6 +42,8 @@ enum AppScreen {
   approveDevices,
   webSessions,
   scanWebCode,
+  plan,
+  invite,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,
@@ -187,6 +190,14 @@ final class UsageEvent {
   UsageEvent.signedOut() : this._('signed_out');
 
   UsageEvent.accountDeleted() : this._('account_deleted');
+
+  UsageEvent.planPicked(PlanPeriod period) : this._('plan_picked', {'period': period});
+
+  UsageEvent.planStarted({required bool restored}) : this._('plan_started', {'restored': restored});
+
+  UsageEvent.inviteShared() : this._('invite_shared');
+
+  UsageEvent.inviteEntered() : this._('invite_entered');
 
   UsageEvent.rateTapped() : this._('rate_tapped');
 

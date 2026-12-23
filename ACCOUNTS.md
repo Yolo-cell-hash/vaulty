@@ -153,8 +153,8 @@ steps only you can do.
    reset) opening and working, and deleting an Apple account on Android (Apple's token revocation may not be
    available there; the account is still deleted).
 7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), and so is
-   the server side ([functions](functions/README.md)): a count of each account's stored photo bytes, a 500 MiB limit
-   in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
+   the server side ([functions](functions/README.md)): a count of each account's stored photo bytes, a 250 MiB limit
+   (more with an invitation or the paid plan) in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
    the Firebase console with the bucket in `asia-south1` (Blaze plan, with a budget alert), then deploy:
    `firebase deploy --only functions,firestore:rules,storage --project vaulty-e33af`. The first deploy asks to let
    Cloud Storage read Firestore, for the quota check: say yes. The photo cache (about 150 MB a phone, the rest left in

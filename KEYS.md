@@ -90,7 +90,8 @@ profile never gets a conflict copy, because it's never listed: the server's vers
 content type `application/octet-stream`, no other metadata. The photo id is a random UUID v4 the phone gave the photo
 when it was added. [storage.rules](storage.rules) lets an account reach only its own folder, allows a photo to be
 written once (never overwritten), checks the id's shape and the size (more than 41 bytes, at most a 10 MiB photo plus
-41), refuses an upload that would take the account past 500 MiB of sealed photos, and shuts everything else. A photo
+41), refuses an upload that would take the account past its room for sealed photos (250 MiB, or more with an invitation or
+the paid plan), and shuts everything else. A photo
 is uploaded before any item names it, and deleted once no item on the server or the phone names it. Code:
 [photo_sync.dart](lib/services/photo_sync.dart).
 
@@ -105,6 +106,7 @@ holds a copy of.
 
 **Storage count** at `usage/{uid}`: the bytes of sealed photos the account stores, kept by Cloud Functions
 ([functions](functions/README.md)) from photo names and sizes alone. The app can read it and never write it.
+The same record holds the account's paid plan and where it stands with invitations ([INVITES.md](INVITES.md)).
 
 **Approval code:** six digits from `SHA-256("vaulty/v1/approval-code" ‖ new device's public key)`, shown on both
 phones. A server that swapped in its own public key would make the codes differ, so comparing them is what stops it.

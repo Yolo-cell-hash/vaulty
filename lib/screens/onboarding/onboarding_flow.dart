@@ -5,15 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/account_service.dart';
 import '../../services/analytics.dart';
 import '../../services/auth_service.dart';
+import '../../services/invites.dart';
 import '../../services/notification_service.dart';
 import '../../services/personalization.dart';
 import '../../services/settings.dart';
+import '../../state/invite_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/vault_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/adaptive.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glyphs.dart';
+import '../../widgets/invite_code_prompt.dart';
 import '../../widgets/mascot.dart';
 import '../../widgets/sign_in_choices.dart';
 import 'onboarding_widgets.dart';
@@ -97,10 +100,29 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     Analytics.show(_screens[step]);
   }
 
-  void _next() {
-    // A build without accounts goes straight from the questions to the end.
-    if (_step + 1 == _accountStep && !AccountService.enabled) return _go(_personalizingStep);
-    _go(_step + 1);
+  /// Moves on from the step being built. It does nothing once that step has
+  /// been left, so a second tap, or one still waiting for an answer from the
+  /// phone, can't skip the step after it (#82).
+  VoidCallback get _next {
+    final from = _step;
+    return () {
+      if (!mounted || _step != from) return;
+      // A build without accounts goes straight from the questions to the end.
+      _go(from + 1 == _accountStep && !AccountService.enabled ? _personalizingStep : from + 1);
+    };
+  }
+
+  /// Asks the phone for something (a permission, an unlock), one at a time: a
+  /// second tap meanwhile would ask twice.
+  bool _asking = false;
+  Future<void> _askPhone(Future<void> Function() ask) async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      await ask();
+    } finally {
+      _asking = false;
+    }
   }
 
   void _back() => _go(_step == _signInStep ? 0 : _step - 1);
@@ -172,7 +194,13 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               opacity: anim,
               child: SlideTransition(
                 position: Tween(begin: Offset(dx, 0), end: Offset.zero).animate(anim),
-                child: child,
+                // Neither step takes taps while they change places: the next
+                // one's button is often right under the finger (#82).
+                child: AnimatedBuilder(
+                  animation: anim,
+                  builder: (_, child) => IgnorePointer(ignoring: !anim.isCompleted, child: child),
+                  child: child,
+                ),
               ),
             );
           },
@@ -187,7 +215,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     1 => _beforeAfter(),
     2 => _goalsStep(),
     3 => _question(
-      index: 3,
       question: 'When do reminders suit you best?',
       hint: 'Every nudge arrives at this time. You can change it per item.',
       options: [for (final (label, _) in reminderTimeChoices) label],
@@ -196,7 +223,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
       prop: MascotProp.sparkles,
     ),
     4 => _question(
-      index: 4,
       question: 'How much warning do you like?',
       hint: 'For passports, policies and anything else that runs out.',
       options: [for (final (label, _) in leadTimeChoices) label],
@@ -360,7 +386,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   }
 
   Widget _question({
-    required int index,
     required String question,
     required String hint,
     required List<String> options,
@@ -368,6 +393,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
     required ValueChanged<int> onPick,
     required MascotProp prop,
   }) {
+    final next = _next;
     return _frame(
       body: [
         Mascot(size: 72, prop: prop),
@@ -386,7 +412,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
               onTap: () async {
                 setState(() => onPick(i));
                 await Future<void>.delayed(const Duration(milliseconds: 240));
-                if (mounted && _step == index) _next();
+                next();
               },
             ),
           ),
@@ -397,6 +423,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
 
   Widget _nameStep() {
     final c = context.vc;
+    final next = _next;
     return _frame(
       body: [
         Text('What should we call you?', style: context.type.headline),
@@ -423,14 +450,16 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
             focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.ink, width: 1.4)),
           ),
           onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => _next(),
+          onSubmitted: (_) => next(),
         ),
       ],
-      actions: [VButton(label: _name.text.trim().isEmpty ? 'Skip' : 'Continue', onPressed: _next)],
+      actions: [VButton(label: _name.text.trim().isEmpty ? 'Skip' : 'Continue', onPressed: next)],
     );
   }
 
   Widget _lockStep() {
+    final next = _next;
+    final lockStep = _step;
     // iOS names the unlock this phone has: Face ID, Touch ID or the passcode.
     final ios = context.isCupertino;
     final biometric = ref.watch(biometricProvider).value ?? Biometric.faceId;
@@ -449,18 +478,19 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         VButton(
           label: ios ? 'Use ${biometric.label}' : 'Use fingerprint',
           icon: ios ? biometric.glyph : G.fingerprint,
-          onPressed: () async {
+          onPressed: () => _askPhone(() async {
             final toast = toaster(context);
             if (!await AuthService.isAvailable()) {
               toast('Set up a screen lock on your phone first', icon: G.lock);
               return;
             }
             final ok = await AuthService.authenticate('Turn on Vaulty app lock');
-            if (!mounted || !ok) return;
+            // "Maybe later", tapped before the phone asked, stands.
+            if (!mounted || !ok || _step != lockStep) return;
             Haptics.success();
             _lock = true;
-            _next();
-          },
+            next();
+          }),
         ),
         const SizedBox(height: 8),
         VButton(
@@ -469,7 +499,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
           height: 44,
           onPressed: () {
             _lock = false;
-            _next();
+            next();
           },
         ),
       ],
@@ -477,6 +507,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   }
 
   Widget _notifyStep() {
+    final next = _next;
     return _frame(
       body: [
         Text.rich(
@@ -497,13 +528,13 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         VButton(
           label: 'Turn on reminders',
           icon: G.bell,
-          onPressed: () async {
+          onPressed: () => _askPhone(() async {
             await AuthService.guardExternal(NotificationService.requestPermission);
-            if (mounted) _next();
-          },
+            next();
+          }),
         ),
         const SizedBox(height: 8),
-        VButton(label: 'Not now', kind: ButtonStyleKind.ghost, height: 44, onPressed: _next),
+        VButton(label: 'Not now', kind: ButtonStyleKind.ghost, height: 44, onPressed: next),
       ],
     );
   }
@@ -534,7 +565,27 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         SignInChoices(busy: _busy, onPick: (m) => _signIn(m, returning: false)),
         const SizedBox(height: 10),
         const AccountPromise(),
+        const SizedBox(height: 4),
+        _inviteCode(),
       ],
+    );
+  }
+
+  /// A friend's code, entered for the account once there is one.
+  Widget _inviteCode() {
+    final code = ref.watch(settingsProvider.select((s) => s.inviteCode));
+    return VButton(
+      label: code.isEmpty ? 'I have an invite code' : 'Invite code ${Invite.pretty(code)}',
+      icon: code.isEmpty ? null : G.check,
+      kind: ButtonStyleKind.ghost,
+      height: 44,
+      onPressed: _busy != null
+          ? null
+          : () async {
+              final invites = ref.read(inviteProvider.notifier);
+              final typed = await askInviteCode(context);
+              if (typed != null) await invites.save(typed);
+            },
     );
   }
 

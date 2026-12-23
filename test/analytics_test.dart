@@ -11,6 +11,7 @@ import 'package:vaulty/services/analytics.dart';
 import 'package:vaulty/services/consent_region.dart';
 import 'package:vaulty/services/firebase_ios.dart';
 import 'package:vaulty/services/personalization.dart';
+import 'package:vaulty/services/plan.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/usage_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
@@ -113,6 +114,10 @@ List<UsageEvent> everyEvent() => [
   for (final m in SignInMethod.values) UsageEvent.signedIn(m),
   UsageEvent.signedOut(),
   UsageEvent.accountDeleted(),
+  for (final p in PlanPeriod.values) UsageEvent.planPicked(p),
+  UsageEvent.planStarted(restored: false),
+  UsageEvent.inviteShared(),
+  UsageEvent.inviteEntered(),
   UsageEvent.rateTapped(),
   UsageEvent.updateCheckTapped(),
   UsageEvent.updatePutOff(),

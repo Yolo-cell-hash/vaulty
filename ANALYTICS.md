@@ -58,6 +58,10 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `reminders_changed` | | |
 | `app_lock_changed`, `theme_changed` | `turned_on`, `theme` | |
 | `vault_deleted_all` | | Every memory deleted from You, on every phone and in the account |
+| `plan_picked` | `period` (monthly, yearly) | Which price people choose. Compare with `plan_started` for how many finish paying |
+| `plan_started` | `restored` | Paid plans that turned on. Never the price or the store's purchase number |
+| `invite_shared` | | The share sheet was opened from Invite a friend. Never the code |
+| `invite_entered` | | A friend's code was accepted. Never the code or whose it is |
 | `rate_tapped`, `update_check_tapped`, `update_put_off` | | |
 | `goal_picked` | `goal` | What people come for |
 | `onboarding_finished` | `goals`, `app_lock` | |
@@ -80,6 +84,8 @@ These were registered on 14 December 2026:
 |---|---|
 | User | `item_count`, `dated_count`, `repeating_count`, `photo_count`, `people_count`, `calendar_sync`, `calendar_on_radar`, `app_lock`, `theme`, `main_goal` |
 | Event | `added_by`, `template`, `category`, `has_date`, `repeats`, `is_secret`, `has_photo`, `has_person_or_tag`, `is_new`, `result`, `found`, `granted`, `turned_on`, `picked`, `kind`, `goal` |
+
+Still to register, once the paid plan is on sale (BILLING.md): `period` and `restored`, both for events.
 
 Event data is kept for 2 months and user data for 14 (**Admin → Data retention**). PRIVACY.md quotes both, so change them
 together.

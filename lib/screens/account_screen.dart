@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/account_service.dart';
 import '../services/analytics.dart';
+import '../services/billing.dart';
 import '../services/vault_keys.dart';
 import '../state/account_state.dart';
 import '../state/conflict_state.dart';
@@ -15,7 +16,9 @@ import '../widgets/nav_bar.dart';
 import '../widgets/password_prompt.dart';
 import 'approve_devices_screen.dart';
 import 'approve_this_phone_screen.dart';
+import 'invite_screen.dart';
 import 'memory_detail_screen.dart';
+import 'plan_screen.dart';
 import 'recovery_key_screen.dart';
 import 'web_sessions_screen.dart';
 
@@ -157,6 +160,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _delete(Account account) async {
+    // Only the store can stop charging, and only for the person who pays.
+    final plan = ref.read(storageProvider).value?.plan;
+    final paying = plan != null && plan.active && plan.renews != false ? plan : null;
     final confirmWith = account.method == SignInMethod.email ? 'your password' : account.method.label;
     // Asked before the sign-in check, which may open a password prompt or
     // Apple's or Google's own sheet.
@@ -165,7 +171,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       title: 'Delete your account?',
       message:
           'This deletes your Vaulty account and everything in it, and erases your vault from this phone. '
-          'This can’t be undone. You’ll confirm with $confirmWith next.',
+          'This can’t be undone. ${paying == null ? '' : 'It doesn’t cancel ${Plan.name}: do that in '
+                    '${paying.store.label}, or it keeps charging you. '}You’ll confirm with $confirmWith next.',
       confirm: 'Delete account',
     );
     if (!confirmed || !mounted) return;
@@ -256,6 +263,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
             ),
           const _StorageCard(),
           const SizedBox(height: 16),
+          const _RoomRows(),
+          const SizedBox(height: 16),
           ListGroup(
             children: [
               ListRow(
@@ -331,8 +340,9 @@ class _StorageCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final used = ref.watch(storageUsedProvider).value;
-    if (used == null) return const SizedBox.shrink();
+    final use = ref.watch(storageProvider).value;
+    if (use == null) return const SizedBox.shrink();
+    final used = storageUsed(use);
     final c = context.vc;
     final label = storageLabel(used);
     final color = used >= 1 ? c.danger : (used >= .8 ? c.warn : c.ink);
@@ -366,8 +376,12 @@ class _StorageCard extends ConsumerWidget {
                 const SizedBox(height: 10),
                 Text(
                   used >= 1
-                      ? 'New photos stay on this phone until you remove some.'
-                      : 'Storage is almost full. Removing photos you no longer need frees space.',
+                      ? Billing.enabled && use.planQuota == null
+                            ? 'New photos stay on this phone until you remove some or get more room.'
+                            : 'New photos stay on this phone until you remove some.'
+                      : use.doubled || use.planQuota != null
+                      ? 'Storage is almost full. Removing photos you no longer need frees space.'
+                      : 'Storage is almost full. Invite a friend to double it, or remove photos you no longer need.',
                   style: context.type.caption,
                 ),
               ],
@@ -375,6 +389,37 @@ class _StorageCard extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The ways to more room: inviting a friend, and the paid plan, or the one the
+/// account has.
+class _RoomRows extends ConsumerWidget {
+  const _RoomRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final use = ref.watch(storageProvider).value;
+    final plan = use?.plan;
+    final active = plan != null && plan.active;
+    void open(AppScreen screen, Widget page) => Navigator.of(context).push(screenRoute<void>(screen, (_) => page));
+    return ListGroup(
+      children: [
+        ListRow(
+          title: 'Invite a friend',
+          subtitle: inviteLine(use),
+          glyph: G.people,
+          onTap: () => open(AppScreen.invite, const InviteScreen()),
+        ),
+        if (Billing.enabled)
+          ListRow(
+            title: active ? Plan.name : 'Get more room',
+            subtitle: active ? planLine(plan) : '${Plan.storage} for photos and documents with ${Plan.name}',
+            glyph: G.sparkle,
+            onTap: () => open(AppScreen.plan, const PlanScreen()),
+          ),
+      ],
     );
   }
 }
