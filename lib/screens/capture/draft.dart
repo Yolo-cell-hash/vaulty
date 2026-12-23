@@ -50,6 +50,16 @@ Memory memoryFromParsed(ParsedCapture p, {List<Attachment> attachments = const [
   );
 }
 
+/// A name for an item made from a file nothing could be read in:
+/// "home_insurance-2026.pdf" gives "Home insurance 2026".
+String titleFromFile(String? name) {
+  final stem = (name ?? '')
+      .replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'[_\-\s]+'), ' ')
+      .trim();
+  return stem.isEmpty ? 'PDF document' : stem[0].toUpperCase() + stem.substring(1);
+}
+
 Memory blankMemory({
   String title = '',
   MemoryCategory category = MemoryCategory.staticFact,

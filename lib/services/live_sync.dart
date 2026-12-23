@@ -53,14 +53,8 @@ class SyncStatus {
   );
 
   /// The same, with [note] as the photo line (null clears it).
-  SyncStatus withPhotoNote(String? note) => SyncStatus(
-    running: running,
-    lastSynced: lastSynced,
-    error: error,
-    live: live,
-    offline: offline,
-    photoNote: note,
-  );
+  SyncStatus withPhotoNote(String? note) =>
+      SyncStatus(running: running, lastSynced: lastSynced, error: error, live: live, offline: offline, photoNote: note);
 }
 
 /// Keeps one account's items in step while the app is open (phase 2 of the

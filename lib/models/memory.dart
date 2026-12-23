@@ -27,18 +27,62 @@ class MetaEntry {
       MetaEntry(id: id, key: key ?? this.key, value: value ?? this.value);
 }
 
+/// A file kept with an item: a photo or a PDF.
 class Attachment {
-  const Attachment({required this.id, required this.filePath, required this.mimeType});
+  const Attachment({required this.id, required this.filePath, required this.mimeType, this.name});
+
+  static const pdfType = 'application/pdf';
 
   final String id;
 
   /// Path of the AES-GCM encrypted blob inside the app sandbox. Empty while
-  /// a photo another phone added is still on its way (photo_sync.dart).
+  /// a file another phone added is still on its way (photo_sync.dart).
   final String filePath;
   final String mimeType;
 
+  /// A PDF's own file name, so several can be told apart. Null for photos,
+  /// and as private as the file: shown only where the item's details are.
+  final String? name;
+
   /// Synced from another phone and not downloaded yet.
   bool get isPending => filePath.isEmpty;
+
+  bool get isPdf => mimeType == pdfType;
+
+  Attachment withName(String? name) => Attachment(id: id, filePath: filePath, mimeType: mimeType, name: name);
+
+  /// The name kept for a picked file: its last path part, on one line, and
+  /// no longer than a name needs to be. Null when nothing is left.
+  static String? cleanName(String? raw) {
+    if (raw == null) return null;
+    var name = raw.split(RegExp(r'[/\\]')).last;
+    // Control characters, and the marks that flip text direction: a name must
+    // never read as something it isn't.
+    name = name.replaceAll(RegExp(r'[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ');
+    name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (name.isEmpty) return null;
+    if (name.length <= maxNameLength) return name;
+    final dot = name.lastIndexOf('.');
+    final ext = dot > 0 && name.length - dot <= 6 ? name.substring(dot) : '';
+    // By whole characters, so an emoji or an accent is never cut in half.
+    final room = maxNameLength - ext.length - 1;
+    final stem = StringBuffer();
+    for (final c in name.substring(0, name.length - ext.length).characters) {
+      if (stem.length + c.length > room) break;
+      stem.write(c);
+    }
+    return '${stem.toString().trimRight()}…$ext';
+  }
+
+  static const maxNameLength = 120;
+}
+
+/// What to call an item's files: by what's among them.
+String filesTitle(Iterable<Attachment> files) {
+  final pdfs = files.where((a) => a.isPdf).length;
+  if (pdfs == 0) return 'Photos';
+  if (pdfs < files.length) return 'Photos & PDFs';
+  return pdfs == 1 ? 'PDF' : 'PDFs';
 }
 
 class Reminder {

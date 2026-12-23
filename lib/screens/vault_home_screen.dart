@@ -103,8 +103,7 @@ class _VaultHomeScreenState extends ConsumerState<VaultHomeScreen> {
           SliverToBoxAdapter(child: PeopleStrip(people: people)),
           if (group != null && people.isEmpty) SliverToBoxAdapter(child: EmptyGroupNote(group: group)),
           const SliverFillRemaining(hasScrollBody: false, child: _EmptyVault()),
-        ]
-        else ...[
+        ] else ...[
           const SliverToBoxAdapter(child: GroupChips()),
           if (group != null && comingUp.isEmpty)
             SliverToBoxAdapter(
