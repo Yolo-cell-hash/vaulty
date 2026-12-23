@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -566,6 +567,92 @@ void main() {
       expect(find.text('Sounds good'), findsOneWidget);
       await _finish(tester);
     });
+
+    // One step at a time, however fast the taps come (#82).
+    for (final gap in [0, 40, 150, 300]) {
+      testWidgets('a double tap $gap ms apart never skips a step', (tester) async {
+        final container = await pumpOnboarding(tester);
+        // Twice in the same place, as a finger does, whatever is there by then.
+        Future<void> doubleTap(String text) async {
+          final at = tester.getCenter(find.text(text));
+          await tester.tapAt(at);
+          // A frame at a time: the next step only starts to slide in with one.
+          for (var t = 0; t < gap; t += 10) {
+            await tester.pump(const Duration(milliseconds: 10));
+          }
+          await tester.tapAt(at);
+          await _settle(tester);
+        }
+
+        await doubleTap('Get started');
+        expect(find.text('Sounds good'), findsOneWidget);
+        await doubleTap('Sounds good');
+        expect(find.text('What should Vaulty take off your plate?'), findsOneWidget);
+        await tester.tap(find.text('Remember sizes & specs'));
+        await _settle(tester);
+        await doubleTap('Continue');
+        expect(find.text('When do reminders suit you best?'), findsOneWidget);
+        await doubleTap('Morning, around 9');
+        expect(find.text('How much warning do you like?'), findsOneWidget);
+        await doubleTap('About a week before');
+        expect(find.text('What should we call you?'), findsOneWidget);
+        await doubleTap('Skip');
+        expect(find.text('Lock it like a diary.'), findsOneWidget);
+        await doubleTap('Maybe later');
+        expect(find.text('Turn on reminders'), findsOneWidget);
+        await doubleTap('Not now');
+        expect(find.textContaining('Your account keeps it if you lose your phone'), findsOneWidget);
+        expect(container.read(accountProvider).value, isNull, reason: 'the second tap didn’t start a sign-in');
+        expect(container.read(settingsProvider).onboarded, isFalse);
+        await _finish(tester);
+      });
+    }
+
+    // An unlock can be answered after its step has been left (#82).
+    for (final maybeLater in [true, false]) {
+      testWidgets(
+        'app lock is ${maybeLater ? 'off after "Maybe later", even if the phone unlocks after it' : 'on once the phone unlocks'}',
+        (tester) async {
+          await tester.runAsync(() => existingVault('u1'));
+          auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+          final unlock = Completer<bool>();
+          const phone = MethodChannel('plugins.flutter.io/local_auth');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(
+            phone,
+            (call) async => call.method == 'authenticate' ? unlock.future : true,
+          );
+          addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
+
+          final container = await pumpOnboarding(tester);
+          for (final text in [
+            'Get started',
+            'Sounds good',
+            'Remember sizes & specs',
+            'Continue',
+            'Morning, around 9',
+            'About a week before',
+            'Skip',
+            'Use fingerprint',
+            if (maybeLater) 'Maybe later',
+          ]) {
+            await tester.tap(find.text(text));
+            await _settle(tester);
+          }
+          unlock.complete(true);
+          await _settle(tester);
+          expect(find.text('Turn on reminders'), findsOneWidget);
+          await tester.tap(find.text('Not now'));
+          await _settle(tester);
+          await signInWithGoogle(tester);
+          await _settle(tester);
+          await tester.runAsync(tester.widget<PersonalizingStep>(find.byType(PersonalizingStep)).onDone);
+          expect(container.read(settingsProvider).onboarded, isTrue);
+          expect(container.read(settingsProvider).lockEnabled, !maybeLater);
+          await _finish(tester);
+        },
+      );
+    }
 
     testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
       await tester.runAsync(() => existingVault('u1'));

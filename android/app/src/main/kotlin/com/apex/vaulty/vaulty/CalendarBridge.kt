@@ -202,13 +202,21 @@ class CalendarBridge(private val activity: Activity) : MethodChannel.MethodCallH
      */
     private fun rule(recurrence: String?, month: Int, day: Int): String? = when (recurrence) {
         "YEARLY" -> if (month == 2 && day == 29) "FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=-1" else "FREQ=YEARLY"
-        "MONTHLY" -> when (day) {
-            31 -> "FREQ=MONTHLY;BYMONTHDAY=-1"
-            29, 30 -> "FREQ=MONTHLY;BYDAY=SU,MO,TU,WE,TH,FR,SA;" +
-                "BYMONTHDAY=${(28..day).joinToString(",")};BYSETPOS=$day,-1"
-            else -> "FREQ=MONTHLY"
-        }
+        "HALF_YEARLY" -> everyMonths(6, day)
+        "QUARTERLY" -> everyMonths(3, day)
+        "MONTHLY" -> everyMonths(1, day)
+        "WEEKLY" -> "FREQ=WEEKLY"
         else -> null
+    }
+
+    private fun everyMonths(months: Int, day: Int): String {
+        val freq = if (months == 1) "FREQ=MONTHLY" else "FREQ=MONTHLY;INTERVAL=$months"
+        return when (day) {
+            31 -> "$freq;BYMONTHDAY=-1"
+            29, 30 -> "$freq;BYDAY=SU,MO,TU,WE,TH,FR,SA;" +
+                "BYMONTHDAY=${(28..day).joinToString(",")};BYSETPOS=$day,-1"
+            else -> freq
+        }
     }
 
     // ------------------------------------------------------------- reading --

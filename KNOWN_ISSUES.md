@@ -12,8 +12,6 @@ medium, low.
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
-| [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) | Onboarding: a double tap on Turn on reminders skips the account step | functional | medium | Open | Round 15, Android |
-| [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) | Quick capture misses weekdays ("next Tuesday") and some dates ("renews 5th"), and says appointments expire | functional | medium | Open | Round 15, Android + iOS |
 | [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) | Emoji cut in half ("�") at the end of long group names and titles | UI | low | Open | Round 15, Android + iOS |
 | [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) | Recovery key screen: the Close button does nothing | UI | low | Open | Round 15, Android |
 | [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) | Search: "wifi" doesn't find "Wi-Fi" | functional | low | Open | Round 15, Android |
@@ -23,6 +21,8 @@ medium, low.
 
 Fixed:
 
+- Medium, from Round 15: [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) a double tap in onboarding skipping a step and
+  [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) dates and times quick capture missed, and appointments that "expire".
 - High, from Round 15: [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) the Import button covering the dates,
   [#79](https://github.com/Yolo-cell-hash/vaulty/issues/79) calendars left behind by iPhone calendar sync,
   [#80](https://github.com/Yolo-cell-hash/vaulty/issues/80) prices with thousands separators and
