@@ -134,7 +134,6 @@ class _SayItState extends State<_SayIt> {
       if (!mounted) return;
       setState(() => _saving = false);
       toaster(context)(e.message, icon: G.close);
-      if (widget.controller.state is! ViewerOpen) Navigator.of(context).pop();
     }
   }
 

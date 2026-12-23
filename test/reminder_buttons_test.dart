@@ -216,6 +216,14 @@ void main() {
       expect(await ReminderStore.takeTaps(), isEmpty, reason: 'reported once');
     });
 
+    test('a tap is counted once, even when the app looks twice at the same time', () async {
+      for (var i = 0; i < 3; i++) {
+        await NotificationService.putOff('later_week', live().encode());
+      }
+      final taken = await Future.wait([for (var i = 0; i < 4; i++) ReminderStore.takeTaps()]);
+      expect(taken.expand((t) => t), hasLength(3));
+    });
+
     test('keeps the reminder on screen until the next one is waiting', () async {
       await NotificationService.putOff('later_week', live().encode(), shownId: 12);
       final order = [for (final c in calls) c.method];
@@ -241,6 +249,27 @@ void main() {
       );
       expect([for (final c in calls) c.method], isNot(contains('cancel')));
       expect(await ReminderStore.snoozes(), hasLength(1), reason: 'the app brings it back when opened');
+      expect(await ReminderStore.takeTaps(), isEmpty, reason: 'so a tap can’t be what tells the app');
+      expect(await NotificationService.lostSnooze(), isTrue);
+    });
+
+    test('the app plans again only for one that nothing is waiting to bring back', () async {
+      expect(await NotificationService.lostSnooze(), isFalse);
+      expect(calls, isEmpty, reason: 'nothing was put off');
+      await NotificationService.putOff('later_week', live().encode());
+      for (final (what, waiting, lost) in [
+        ('itself', live(inDays: 7, snoozed: true), false),
+        ('the item’s own reminder that day', live(inDays: 7), false),
+        ('one on another day', live(inDays: 8), true),
+      ]) {
+        pending = [
+          {'id': 4, 'title': 't', 'body': 'b', 'payload': waiting.encode()},
+        ];
+        expect(await NotificationService.lostSnooze(), lost, reason: what);
+      }
+      pending = [];
+      final after = today.add(const Duration(days: 9));
+      expect(await NotificationService.lostSnooze(now: after), isFalse, reason: 'its time has passed');
     });
 
     test('adds nothing on a day the item reminds anyway', () async {
@@ -250,6 +279,16 @@ void main() {
       await NotificationService.putOff('later_week', live().encode(), shownId: 12);
       expect(scheduled(), isEmpty);
       expect((calls.last.arguments as Map)['id'], 12, reason: 'still leaves the screen');
+    });
+
+    test('on such a day, one put off earlier still goes', () async {
+      pending = [
+        {'id': 4, 'title': 't', 'body': 'b', 'payload': live(inDays: 7).encode()},
+        {'id': 9, 'title': 't', 'body': 'b', 'payload': live(inDays: 1, snoozed: true).encode()},
+      ];
+      await NotificationService.putOff('later_week', live().encode());
+      expect(calls.where((c) => c.method == 'cancel').map((c) => (c.arguments as Map)['id']), [9]);
+      expect(scheduled(), isEmpty);
     });
 
     test('put off again, the new time replaces the old', () async {

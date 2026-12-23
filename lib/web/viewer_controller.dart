@@ -377,6 +377,8 @@ class ViewerController extends ChangeNotifier {
       final sealed = await server.photo(bundle.uid, photoId, maxBytes: PhotoSync.maxSealedBytes);
       if (sealed == null || _bundle == null) return null;
       final bytes = await VaultCrypto.openPhoto(sealed, ref.key, uid: bundle.uid, photoId: photoId);
+      // The session may have ended while it was opening.
+      if (!identical(_bundle, bundle)) return null;
       _photoCache[photoId] = bytes;
       return bytes;
     } on Object catch (e) {

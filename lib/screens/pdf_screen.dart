@@ -54,26 +54,28 @@ class _PdfScreenState extends ConsumerState<PdfScreen> {
   Future<void> _load() async {
     setState(() => _state = _State.loading);
     var file = widget.pdf;
-    if (file.isPending) {
-      final fetcher = ref.read(photoFetchProvider);
-      if (!await fetcher.isInAccount(file.id)) return _show(_State.onItsWay, PdfResult.notHereYet);
-      if (!mounted) return;
-      setState(() => _state = _State.downloading);
-      switch (await fetcher.fetch(file)) {
-        case PhotoFetch.done:
-          _downloaded = true;
-          file = Attachment(id: file.id, filePath: AttachmentStore.storedName(file.id), mimeType: file.mimeType);
-        case PhotoFetch.offline || PhotoFetch.denied:
-          return _show(_State.offline, PdfResult.offline);
-        case PhotoFetch.missing || PhotoFetch.unreadable:
-          return _show(_State.failed, PdfResult.failed);
-      }
-    }
     try {
+      if (file.isPending) file = await AttachmentStore.arrived(file) ?? file;
+      if (!mounted) return;
+      if (file.isPending) {
+        final fetcher = ref.read(photoFetchProvider);
+        if (!await fetcher.isInAccount(file.id)) return _show(_State.onItsWay, PdfResult.notHereYet);
+        if (!mounted) return;
+        setState(() => _state = _State.downloading);
+        switch (await fetcher.fetch(file)) {
+          case PhotoFetch.done:
+            _downloaded = true;
+            file = Attachment(id: file.id, filePath: AttachmentStore.storedName(file.id), mimeType: file.mimeType);
+          case PhotoFetch.offline || PhotoFetch.denied:
+            return _show(_State.offline, PdfResult.offline);
+          case PhotoFetch.missing || PhotoFetch.unreadable:
+            return _show(_State.failed, PdfResult.failed);
+        }
+      }
       final bytes = await AttachmentStore.read(file, opened: true);
       if (mounted) setState(() => _bytes = bytes);
     } on Object catch (e) {
-      debugPrint('pdf ${file.id} unreadable: $e');
+      debugPrint('pdf ${file.id} not opened: $e');
       _show(_State.failed, PdfResult.failed);
     }
   }

@@ -65,11 +65,13 @@ abstract final class ReminderStore {
     return found;
   }
 
-  static Future<void> _delete(File f) async {
+  /// False when it was already gone.
+  static Future<bool> _delete(File f) async {
     try {
       await f.delete();
+      return true;
     } on FileSystemException {
-      // Already gone.
+      return false;
     }
   }
 
@@ -92,7 +94,9 @@ abstract final class ReminderStore {
     return out;
   }
 
-  static Future<void> drop(Snooze s) async => _delete(File(p.join((await _dir()).path, _nameFor(s.memoryId))));
+  static Future<void> drop(Snooze s) async {
+    await _delete(File(p.join((await _dir()).path, _nameFor(s.memoryId))));
+  }
 
   static Future<void> noteTap(LaterTap tap) => _write('$_tap${DateTime.now().microsecondsSinceEpoch}', {
     'button': tap.button.name,
@@ -100,12 +104,13 @@ abstract final class ReminderStore {
     'snoozed': tap.snoozed,
   });
 
-  /// The taps since last time, which are then forgotten.
+  /// The taps since last time, which are then forgotten. Two calls at once
+  /// share them out: each tap goes to the one that deleted it.
   static Future<List<LaterTap>> takeTaps() async {
     final buttons = ReminderButton.values.asNameMap();
     final out = <LaterTap>[];
     for (final (file, json) in await _all(_tap)) {
-      await _delete(file);
+      if (!await _delete(file)) continue;
       final button = buttons[json['button']], days = json['days'];
       if (button != null && days is int) out.add((button: button, daysLeft: days, snoozed: json['snoozed'] == true));
     }

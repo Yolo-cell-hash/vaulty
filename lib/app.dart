@@ -98,11 +98,13 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   /// A reminder may have been put off from its button while the app was in the
   /// background: say so in usage data, and plan reminders with it.
   Future<void> _pickUpLaterTaps() async {
+    if (!ref.read(settingsProvider).onboarded) return;
     // Null until the choice about usage data is known; its first answer picks
     // the taps up instead (usageProvider).
-    if (!ref.read(settingsProvider).onboarded || ref.read(usageAllowedProvider) == null) return;
-    if (await reportLaterTaps() == 0 || !mounted) return;
-    if (ref.read(vaultProvider).hasValue) ref.read(vaultProvider.notifier).reschedule();
+    final tapped = ref.read(usageAllowedProvider) != null && await reportLaterTaps() > 0;
+    // One that was saved but never scheduled comes back whatever that choice.
+    if (!tapped && !await NotificationService.lostSnooze()) return;
+    if (mounted && ref.read(vaultProvider).hasValue) ref.read(vaultProvider.notifier).reschedule();
   }
 
   void _onLifecycle(AppLifecycleState s) {

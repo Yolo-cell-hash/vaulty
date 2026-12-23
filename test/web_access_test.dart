@@ -25,6 +25,7 @@ import 'package:vaulty/web/viewer_app.dart';
 import 'package:vaulty/web/viewer_controller.dart';
 import 'package:vaulty/web/viewer_server.dart';
 import 'package:vaulty/web/web_editor.dart';
+import 'package:vaulty/widgets/pdf_tile.dart';
 
 /// The website: the QR code, the sealed hand-over of the vault key, the vault
 /// used in the browser like on another phone, and the phone's side of it.
@@ -532,6 +533,81 @@ void main() {
       expect(find.text('Bike lock code'), findsNothing);
     });
 
+    testWidgets('files of a hidden item stay covered, and aren’t fetched, until asked', (tester) async {
+      await tester.runAsync(
+        () => world.addItem('a', 'Flat', sensitive: true, photo: _pixel, pdf: (Uint8List(900), 'Lease 2026.pdf')),
+      );
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      final semantics = tester.ensureSemantics();
+      await tester.tap(find.text('Flat'));
+      await settle(tester);
+
+      expect(find.textContaining('Lease'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Lease')), findsNothing);
+      expect(find.bySemanticsLabel('Hidden photo. Show'), findsOneWidget);
+      expect(world.photoReads, isEmpty, reason: 'nothing of either is downloaded');
+
+      await tester.tap(find.bySemanticsLabel('Hidden PDF. Show'));
+      await settle(tester);
+      expect(find.byType(PdfTile), findsOneWidget);
+      expect(find.bySemanticsLabel('PDF, Lease 2026.pdf'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Hidden')), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('an open PDF or photo closes with the session, even while it loads', (tester) async {
+      for (final (what, loading) in [('a PDF', false), ('a PDF still loading', true), ('a photo', false)]) {
+        world = _World();
+        await tester.runAsync(
+          () => what == 'a photo'
+              ? world.addItem('a', 'Flat', photo: _pixel)
+              : world.addItem('a', 'Flat', pdf: (Uint8List(900), 'Lease.pdf')),
+        );
+        final controller = await pump(tester);
+        await approve(tester, controller);
+        // Drawing pages needs PDFium, so the page here is the one that says
+        // the PDF didn't load. It holds the same place.
+        if (what != 'a photo') world.photos.clear();
+        if (loading) world.photoGate = Completer<void>();
+        await tester.tap(find.text('Flat'));
+        await settle(tester);
+        await tester.tap(what == 'a photo' ? find.byType(Image) : find.byType(PdfTile));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(Dialog), findsOneWidget, reason: what);
+
+        await tester.runAsync(() => WebApproval.revoke('u1', world.browser.me!));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(Dialog), findsNothing, reason: what);
+        expect(find.text('Your phone signed this computer out'), findsOneWidget, reason: what);
+        world.photoGate?.complete();
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: what);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('an item typed too late closes with the session, and leaves the page that says so', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Home wifi password is sunshine22');
+      await tester.pump();
+      // Signed out, and the save is what finds out.
+      world.records['u1']!.clear();
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Just say it.'), findsNothing);
+      expect(find.text('Your phone signed this computer out'), findsOneWidget);
+      expect(world.stored, isEmpty);
+      await tester.pump(const Duration(seconds: 10)); // The message goes again.
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('adds, edits and deletes an item from the page', (tester) async {
       final controller = await pump(tester);
       await approve(tester, controller);
@@ -759,6 +835,11 @@ void main() {
   });
 }
 
+/// A photo of one pixel.
+final _pixel = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
+
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -795,6 +876,12 @@ class _World implements WebSessionServer, ItemServer {
   final stored = <String, RemoteItem>{};
   final photos = <String, Uint8List>{};
 
+  /// The photos and PDFs the website asked for.
+  final photoReads = <String>[];
+
+  /// Holds those requests back until it completes.
+  Completer<void>? photoGate;
+
   /// The version the last write said it replaced.
   int? lastPrevious;
   final links = <String, _Link>{};
@@ -816,17 +903,21 @@ class _World implements WebSessionServer, ItemServer {
     bool sensitive = false,
     int version = 1,
     Uint8List? photo,
+    (Uint8List, String)? pdf,
     DateTime? expiry,
     MemoryCategory category = MemoryCategory.staticFact,
   }) async {
     final key = VaultCrypto.newKey();
     final refs = <PhotoRef>[];
-    if (photo != null) {
+    Future<void> upload(Uint8List bytes, String mimeType, [String? name]) async {
       final photoId = nextId('photo');
       final photoKey = VaultCrypto.newKey();
-      photos[photoId] = await VaultCrypto.sealPhoto(photo, photoKey, uid: 'u1', photoId: photoId);
-      refs.add(PhotoRef(id: photoId, mimeType: 'image/jpeg', key: photoKey, size: photos[photoId]!.length));
+      photos[photoId] = await VaultCrypto.sealPhoto(bytes, photoKey, uid: 'u1', photoId: photoId);
+      refs.add(PhotoRef(id: photoId, mimeType: mimeType, key: photoKey, size: photos[photoId]!.length, name: name));
     }
+
+    if (photo != null) await upload(photo, 'image/jpeg');
+    if (pdf case (final bytes, final name)) await upload(bytes, Attachment.pdfType, name);
     final memory = Memory(
       id: id,
       title: title,
@@ -988,6 +1079,8 @@ class _Browser implements ViewerServer {
   @override
   Future<Uint8List?> photo(String uid, String photoId, {required int maxBytes}) async {
     if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
+    world.photoReads.add(photoId);
+    await world.photoGate?.future;
     return world.photos[photoId];
   }
 

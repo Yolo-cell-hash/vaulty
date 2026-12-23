@@ -338,6 +338,19 @@ void main() {
     expect((bill.category, bill.recurrence), (MemoryCategory.subscription, Recurrence.monthly));
   });
 
+  test('words about something else running out don’t make a renewal a one-off', () {
+    for (final text in [
+      'Monthly subscription contract\nRenews on 5 January 2027\nUnused credits expire after cancellation',
+      'Monthly membership contract\nExpires if unpaid. Renews on 5 January 2027',
+    ]) {
+      final p = parser.parseOcr(text);
+      expect(p.expiry, DateTime(2027, 1, 5));
+      expect((p.category, p.recurrence), (MemoryCategory.subscription, Recurrence.monthly), reason: text);
+    }
+    final lease = parser.parseOcr('Residential Lease\nMonthly rent: 1,250\nEnd date: 14 March 2027');
+    expect((lease.expiry, lease.recurrence), (DateTime(2027, 3, 14), Recurrence.none));
+  });
+
   test('an amount keeps its commas, and other commas still end a value', () {
     String? value(String text) => parser.parseOcr(text).fields.firstOrNull?.$2;
     expect(value('Lease\nMonthly rent: 1,250'), '1,250');

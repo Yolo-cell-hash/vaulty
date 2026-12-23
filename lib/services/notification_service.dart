@@ -539,16 +539,36 @@ class NotificationService {
   /// Whether a reminder about the same item already comes on [next]'s day. One
   /// that was put off earlier is dropped instead: the new time wins.
   static Future<bool> _comingAnyway(ReminderNote next) async {
+    var coming = false;
     for (final waiting in await _plugin.pendingNotificationRequests()) {
       final other = ReminderNote.decode(waiting.payload);
       if (other == null || other.memoryId != next.memoryId) continue;
       if (other.snoozed) {
         await _plugin.cancel(id: waiting.id);
       } else if (daysBetween(other.day, next.day) == 0) {
-        return true;
+        coming = true; // Keep looking: an older put-off one may be waiting too.
       }
     }
-    return false;
+    return coming;
+  }
+
+  /// Whether a put-off reminder was written down but nothing is waiting to
+  /// bring it back, because [putOff] was cut short. The app then has to plan
+  /// reminders again.
+  static Future<bool> lostSnooze({DateTime? now}) async {
+    try {
+      final from = now ?? DateTime.now();
+      final saved = [
+        for (final s in await ReminderStore.snoozes())
+          if (s.at.isAfter(from)) s,
+      ];
+      if (saved.isEmpty) return false;
+      final waiting = [for (final r in await _plugin.pendingNotificationRequests()) ?ReminderNote.decode(r.payload)];
+      return saved.any((s) => !waiting.any((n) => n.memoryId == s.memoryId && daysBetween(n.day, s.at) == 0));
+    } on Object catch (e) {
+      debugPrint('put-off reminders not checked: $e');
+      return false;
+    }
   }
 
   static Future<void> cancelAll() async {

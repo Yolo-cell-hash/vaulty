@@ -220,7 +220,7 @@ sealing bound to account and id, photos reaching the other phone, items backed u
 removed on both phones at once, deletes, an item kept after a delete, photos too big or over the account's space,
 lost connections and refusals, lost or swapped photos, and accounts kept apart. `test/encrypted_image_test.dart`
 covers the placeholder for a photo still downloading. `test/pdf_test.dart` covers PDFs: which files are accepted, names,
-the v12 upgrade, large files and how an item's page hides them. `test/reminder_buttons_test.dart` covers the buttons on
+reading typed and scanned pages, the v12 upgrade, large files, one still on its way, and how an item's page hides them. `test/reminder_buttons_test.dart` covers the buttons on
 reminders: which ones show, putting off, planning and *Renewed it* behind the lock screen. `test/reminder_wake_test.dart`
 covers what they need on iOS while the app is closed. [rules_test](rules_test) checks [storage.rules](storage.rules)
 against the Storage emulator: own folder only, written once, id shape, sizes, content type and metadata.

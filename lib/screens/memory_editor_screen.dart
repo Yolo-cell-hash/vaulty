@@ -187,11 +187,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
             ),
           );
     if (from == null || !mounted) return;
-    final a = switch (from) {
-      _AddFrom.camera => await _photoFrom(ImageSource.camera),
-      _AddFrom.library => await _photoFrom(ImageSource.gallery),
-      _AddFrom.pdf => await _pdf(),
-    };
+    final a = await _fileFrom(from);
     if (a == null) return;
     if (!mounted) return AttachmentStore.remove(a);
     _created.add(a);
@@ -200,9 +196,23 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     if (a.isPdf) Analytics.track(UsageEvent.pdfAdded(isNew: widget.isNew));
   }
 
+  Future<Attachment?> _fileFrom(_AddFrom from) async {
+    try {
+      return await switch (from) {
+        _AddFrom.camera => _photoFrom(ImageSource.camera),
+        _AddFrom.library => _photoFrom(ImageSource.gallery),
+        _AddFrom.pdf => _pdf(),
+      };
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
   Future<Attachment?> _photoFrom(ImageSource source) async {
     final file = await OcrService.pickImage(source);
-    return file == null ? null : AttachmentStore.importFile(file);
+    if (file == null) return null;
+    if (mounted) setState(() => _adding = true);
+    return AttachmentStore.importFile(file);
   }
 
   Future<Attachment?> _pdf() async {
@@ -218,8 +228,6 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     } on Object catch (e) {
       debugPrint('pdf not added: $e');
       toast('Couldn’t add that PDF. Try again.', icon: G.warning);
-    } finally {
-      if (mounted) setState(() => _adding = false);
     }
     return null;
   }
@@ -385,7 +393,8 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                   child: VButton(
                     label: widget.isNew ? 'Save to vault' : 'Save changes',
                     busy: _saving,
-                    onPressed: _save,
+                    // A file still being encrypted would be left out.
+                    onPressed: _adding ? null : _save,
                   ),
                 ),
               ],
@@ -656,7 +665,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
             ),
           Pressable(
             onTap: _adding ? null : _addFile,
-            semanticLabel: _adding ? 'Adding the PDF' : 'Add a photo or PDF',
+            semanticLabel: _adding ? 'Adding the file' : 'Add a photo or PDF',
             child: Container(
               width: 104,
               decoration: BoxDecoration(

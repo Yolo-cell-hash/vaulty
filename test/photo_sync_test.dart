@@ -246,6 +246,41 @@ void main() {
       expect(other.local.single.name, 'Lease.pdf', reason: 'and gets it back from a phone that has it');
     });
 
+    test('gets its name back in the account after such a phone dropped it', () async {
+      a.put(memory('m1').copyWith(attachments: [pdf(p1)]));
+      a.files[p1] = jpeg(4);
+      await a.sync(uid);
+
+      // The other phone's copy, as an older version of the app saves it.
+      Future<({Memory memory, Uint8List key, List<PhotoRef> photos})> open(RemoteItem r) async {
+        final key = await VaultCrypto.openItemKey(r.keyBox!, vaultKey, uid: uid, itemId: r.id);
+        final box = await VaultCrypto.openItem(r.box!, key, uid: uid, itemId: r.id, itemVersion: r.version);
+        final item = ItemSync.decodeItem(box)!;
+        return (memory: item.memory, key: key, photos: item.photos);
+      }
+
+      final before = items.stored[uid]!['m1']!;
+      final was = await open(before);
+      expect(was.photos.single.name, 'Lease.pdf');
+      final edited = ItemSync.encode(
+        was.memory.copyWith(title: 'Flat lease', updatedAt: DateTime.utc(2026, 1, 1, 10)),
+        photos: [for (final p in was.photos) PhotoRef(id: p.id, mimeType: p.mimeType, key: p.key, size: p.size)],
+      );
+      final sealed = await VaultCrypto.sealItem(edited, was.key, uid: uid, itemId: 'm1', itemVersion: 2);
+      await items.put(uid, RemoteItem(id: 'm1', version: 2, keyBox: before.keyBox, box: sealed), previousVersion: 1);
+
+      await a.sync(uid);
+      expect((a.mine['m1']!.title, a.mine['m1']!.attachments.single.name), ('Flat lease', 'Lease.pdf'));
+      final after = await open(items.stored[uid]!['m1']!);
+      expect((after.memory.title, after.photos.single.name), ('Flat lease', 'Lease.pdf'));
+      final version = items.stored[uid]!['m1']!.version;
+      await a.sync(uid);
+      expect(items.stored[uid]!['m1']!.version, version, reason: 'sent once, not on every sync');
+
+      await b.sync(uid);
+      expect(b.mine['m1']!.attachments.single.name, 'Lease.pdf', reason: 'a new phone gets it too');
+    });
+
     test('a name from another device is cleaned before it is shown', () {
       final json = PhotoRef(id: p1, mimeType: Attachment.pdfType, key: VaultCrypto.newKey(), size: 100).toJson();
       expect(json.containsKey('name'), isFalse);

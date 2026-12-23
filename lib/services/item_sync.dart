@@ -239,7 +239,7 @@ class ItemSync {
       if (m != null && e != null && e.version == r.version && !_newer(m.updatedAt, e.updated)) {
         if (records == null) continue;
         final named = listedFor[id] ?? const <String>{};
-        if (_sameIds(listable(m.attachments).map((p) => p.id), named)) {
+        if (_same(listable(m.attachments).map((p) => p.id), named)) {
           onServer[id] = named;
           continue;
         }
@@ -274,8 +274,10 @@ class ItemSync {
       final merged = (
         listing: photoMerge.listing,
         local: photoMerge.local,
-        listingChanged: !_sameIds(photoMerge.listing.map((p) => p.id), theirs.photos.map((p) => p.id)),
-        localChanged: !_sameIds(photoMerge.local.map((a) => a.id), m.attachments.map((a) => a.id)),
+        // Names count too: a phone from before PDFs drops them, and one that
+        // still has them puts them back.
+        listingChanged: !_same(photoMerge.listing.map((p) => (p.id, p.name)), theirs.photos.map((p) => (p.id, p.name))),
+        localChanged: !_same(photoMerge.local.map((a) => (a.id, a.name)), m.attachments.map((a) => (a.id, a.name))),
       );
 
       if (listEquals(_body(m, marks[id]), _body(theirs.memory, theirs.conflict))) {
@@ -477,7 +479,8 @@ class ItemSync {
     conflict: mark,
   );
 
-  static bool _sameIds(Iterable<String> a, Iterable<String> b) {
+  /// The same things, in any order.
+  static bool _same<T>(Iterable<T> a, Iterable<T> b) {
     final left = a.toList(), right = b.toSet();
     return left.length == right.length && left.every(right.contains);
   }

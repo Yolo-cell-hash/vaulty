@@ -1382,7 +1382,9 @@ class _Details extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final p in photos)
-                if (p.isPdf)
+                if (hidden)
+                  _HiddenFile(isPdf: p.isPdf, onShow: onShow)
+                else if (p.isPdf)
                   SizedBox(
                     height: 96,
                     child: PdfTile(
@@ -1508,6 +1510,38 @@ class _DetailRow extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// A photo or PDF of an item whose details are hidden: nothing of the file,
+/// not even a PDF's name, is drawn, read out or downloaded.
+class _HiddenFile extends StatelessWidget {
+  const _HiddenFile({required this.isPdf, required this.onShow});
+
+  final bool isPdf;
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.vc;
+    final shape = BorderRadius.circular(isPdf ? Radii.m : 14);
+    return Semantics(
+      button: true,
+      label: isPdf ? 'Hidden PDF. Show' : 'Hidden photo. Show',
+      child: Material(
+        color: c.sunken,
+        borderRadius: shape,
+        child: InkWell(
+          onTap: onShow,
+          borderRadius: shape,
+          child: SizedBox(
+            width: isPdf ? 132 : 104,
+            height: isPdf ? 96 : 76,
+            child: Center(child: VIcon(G.eyeOff, size: 22, color: c.inkFaint)),
+          ),
+        ),
       ),
     );
   }

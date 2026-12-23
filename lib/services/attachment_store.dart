@@ -139,6 +139,14 @@ class AttachmentStore {
   /// old full path from before an app update; only its file name counts.
   static Future<File> fileOf(String stored) async => File(p.join((await _dir()).path, p.basename(stored)));
 
+  /// [a] with its file, once that has reached this phone; null until then. For
+  /// a page that still holds the item from before a sync brought the file.
+  static Future<Attachment?> arrived(Attachment a) async {
+    final stored = storedName(a.id);
+    if (!await (await fileOf(stored)).exists()) return null;
+    return Attachment(id: a.id, filePath: stored, mimeType: a.mimeType, name: a.name);
+  }
+
   /// Encrypts [source] into the vault and deletes the plaintext original.
   static Future<Attachment> importFile(File source, {String mimeType = 'image/jpeg', String? name}) async {
     final bytes = await source.readAsBytes();

@@ -26,7 +26,8 @@ class PdfReading {
   /// It needs a password to open, so nothing was read. It can still be kept.
   final bool locked;
 
-  /// Its pages are pictures, and the text came from reading those.
+  /// None of the pages read had text of its own: they're pictures, and
+  /// [text] came from reading those.
   final bool scanned;
 
   /// The start of [text], for the item's notes: enough to search by without
@@ -77,8 +78,8 @@ abstract final class PdfService {
     }
   }
 
-  /// Reads the text of the first pages. A scan has none, so its pages are
-  /// drawn and read like a photo. Throws when the file is damaged.
+  /// Reads the text of the first pages. A scanned page has none, so it's drawn
+  /// and read like a photo. Throws when the file is damaged.
   static Future<PdfReading> read(Uint8List bytes) async {
     await pdfrxFlutterInitialize();
     final PdfDocument doc;
@@ -88,21 +89,47 @@ abstract final class PdfService {
       return const PdfReading(locked: true);
     }
     try {
-      final text = StringBuffer();
-      for (final page in doc.pages.take(_textPages)) {
-        final part = (await page.loadText())?.fullText.trim() ?? '';
-        if (part.isNotEmpty) text.writeln(part);
-        if (text.length >= _maxText) break;
-      }
-      if (text.toString().trim().isNotEmpty) return PdfReading(text: _tidy(text.toString()));
-
-      for (final page in doc.pages.take(_scannedPages)) {
-        text.writeln(await _readPicture(page));
-      }
-      return PdfReading(text: _tidy(text.toString()), scanned: true);
+      return await readPages(
+        doc.pages,
+        typed: (page) async => (await page.loadText())?.fullText ?? '',
+        pictured: _readPicture,
+      );
     } finally {
       await doc.dispose();
     }
+  }
+
+  /// The text of the first pages, in order: what each holds as text ([typed]),
+  /// or, for the first few that hold none, what can be read off a picture of it
+  /// ([pictured]). So a signed page scanned into a typed contract counts too.
+  @visibleForTesting
+  static Future<PdfReading> readPages<T>(
+    Iterable<T> pages, {
+    required Future<String> Function(T page) typed,
+    required Future<String> Function(T page) pictured,
+  }) async {
+    final text = StringBuffer();
+    var hasTyped = false, pictures = 0;
+    (Object, StackTrace)? failed;
+    for (final page in pages.take(_textPages)) {
+      var part = (await typed(page)).trim();
+      if (part.isNotEmpty) {
+        hasTyped = true;
+      } else if (pictures < _scannedPages) {
+        pictures++;
+        try {
+          part = (await pictured(page)).trim();
+        } on Object catch (e, stack) {
+          debugPrint('scanned page not read: $e');
+          failed ??= (e, stack);
+        }
+      }
+      if (part.isNotEmpty) text.writeln(part);
+      if (text.length >= _maxText) break;
+    }
+    // One bad page doesn't lose the others, but nothing at all is a failure.
+    if (failed case (final e, final stack) when text.isEmpty) Error.throwWithStackTrace(e, stack);
+    return PdfReading(text: _tidy(text.toString()), scanned: !hasTyped);
   }
 
   static Future<String> _readPicture(PdfPage page) async {

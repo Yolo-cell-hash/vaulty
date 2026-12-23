@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -13,17 +14,24 @@ import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/capture/capture_sheet.dart';
 import 'package:vaulty/screens/capture/draft.dart';
+import 'package:vaulty/screens/capture/scan_screen.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
+import 'package:vaulty/screens/memory_editor_screen.dart';
+import 'package:vaulty/screens/pdf_screen.dart';
 import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/auth_service.dart';
 import 'package:vaulty/services/pdf_file.dart';
+import 'package:vaulty/services/pdf_service.dart';
 import 'package:vaulty/services/photo_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/services/vault_keys.dart';
+import 'package:vaulty/state/sync_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/web/web_pdf.dart';
+import 'package:vaulty/widgets/common.dart';
 import 'package:vaulty/widgets/pdf_tile.dart';
+import 'package:vaulty/widgets/pdf_view.dart';
 
 /// PDFs in the vault: what's accepted, how they're named, stored and shown.
 /// Drawing the pages needs PDFium, so that part is checked on devices.
@@ -81,6 +89,38 @@ void main() {
     expect(filesTitle([pdf]), 'PDF');
     expect(filesTitle([pdf, pdf]), 'PDFs');
     expect(filesTitle([photo, pdf]), 'Photos & PDFs');
+  });
+
+  group('reading', () {
+    // A page is what it holds as text, and what a picture of it shows.
+    Future<PdfReading> read(List<(String, String)> pages, {List<int>? drawn, int? bad}) => PdfService.readPages(
+      pages.indexed,
+      typed: (page) async => page.$2.$1,
+      pictured: (page) async {
+        drawn?.add(page.$1);
+        if (page.$1 == bad) throw StateError('no picture');
+        return page.$2.$2;
+      },
+    );
+
+    test('a scanned page among typed ones is read too, in its place', () async {
+      final drawn = <int>[];
+      final r = await read([('Lease', ''), (' ', 'Signed 4 May 2026'), ('Terms', '')], drawn: drawn);
+      expect((r.text, r.scanned), ('Lease\nSigned 4 May 2026\nTerms', false));
+      expect(drawn, [1], reason: 'pages with text aren’t drawn');
+    });
+
+    test('a scan is read from its first two pages', () async {
+      final drawn = <int>[];
+      final r = await read([for (var i = 0; i < 6; i++) ('', 'Page $i')], drawn: drawn);
+      expect((r.text, r.scanned), ('Page 0\nPage 1', true));
+      expect(drawn, [0, 1]);
+    });
+
+    test('a page that can’t be drawn doesn’t lose the others', () async {
+      expect((await read([('Lease', ''), ('', 'x')], bad: 1)).text, 'Lease');
+      await expectLater(read([('', 'x')], bad: 0), throwsStateError, reason: 'nothing at all was read');
+    });
   });
 
   group('storage', () {
@@ -161,6 +201,78 @@ void main() {
       expect(String.fromCharCodes(onDisk.take(4096)), isNot(contains('SECRETWORDS')));
       AttachmentStore.clearCache();
       expect(await AttachmentStore.read(a), pdf);
+    });
+
+    // The page opened with the item as it was before a sync brought the file.
+    testWidgets('a PDF that arrived since its page opened is found by “Try again”', (tester) async {
+      final lease = await _openPending(tester, PhotoFetcher(isInAccount: (_) async => false, fetch: _noFetch));
+      expect(find.text('Still on its way'), findsOneWidget);
+      // Not a readable PDF: drawing one needs PDFium. It only has to be opened.
+      await tester.runAsync(() => AttachmentStore.importBytes(bytes('%PDF-1.7'), id: lease.id));
+      await tester.tap(find.text('Try again'));
+      await _settle(tester, until: find.byType(PdfView));
+      expect(find.byType(PdfView), findsOneWidget);
+      expect(find.text('Still on its way'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+    });
+
+    testWidgets('an error while downloading a PDF can be tried again', (tester) async {
+      var asked = 0;
+      await _openPending(
+        tester,
+        PhotoFetcher(
+          isInAccount: (_) async => ++asked == 1 ? throw StateError('no account') : true,
+          fetch: (_) async => throw StateError('no database'),
+        ),
+      );
+      expect(find.text('This PDF couldn’t be loaded'), findsOneWidget, reason: 'not a spinner for ever');
+      await tester.tap(find.text('Try again'));
+      await _settle(tester);
+      expect(asked, 2);
+      expect(find.text('This PDF couldn’t be loaded'), findsOneWidget);
+    });
+
+    testWidgets('an item can’t be saved while its PDF is still being encrypted', (tester) async {
+      final before = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _Picker(() async => _Picked(bytes('%PDF-1.7')));
+      addTearDown(() => FilePickerPlatform.instance = before);
+      final disk = Completer<Directory>();
+      AttachmentStore.supportDirectory = () => disk.future;
+      // Tall enough to show the whole editor.
+      tester.view.physicalSize = const Size(1200, 6000);
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(() => _Settings(false)),
+            vaultProvider.overrideWith(() => _Vault([])),
+            tagsProvider.overrideWith((ref) async => const <Tag>[]),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light),
+            home: MemoryEditorScreen(
+              initial: Memory(id: 'm', title: 'Flat', createdAt: now, updatedAt: now),
+              isNew: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      VButton save() => tester.widget(find.widgetWithText(VButton, 'Save to vault'));
+      expect(save().onPressed, isNotNull);
+      await tester.tap(find.text('Photo or PDF'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose a PDF'));
+      await _settle(tester);
+      expect(find.text('Encrypting'), findsOneWidget);
+      expect(save().onPressed, isNull);
+
+      disk.complete(root);
+      await _settle(tester, until: find.byType(PdfTile));
+      expect(find.byType(PdfTile), findsOneWidget);
+      expect(save().onPressed, isNotNull);
     });
 
     test('files kept open in memory stay under a limit', () async {
@@ -257,7 +369,7 @@ void main() {
   // Each platform shows messages its own way, and only one of them worked here
   // at first: on iPhone, "Add a PDF" did nothing at all.
   testWidgets('Add a PDF opens the picker, and says why a file was refused', (tester) async {
-    final picker = _RefusingPicker();
+    final picker = _Picker(() async => throw const PdfRefused(PdfRefusal.notAPdf));
     final before = FilePickerPlatform.instance;
     FilePickerPlatform.instance = picker;
     addTearDown(() => FilePickerPlatform.instance = before);
@@ -286,6 +398,75 @@ void main() {
     await tester.pump(const Duration(seconds: 10)); // The message goes again.
     await tester.pumpAndSettle();
   }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
+  // Opening a reminder while the picker is up closes the sheet under it.
+  testWidgets('a choice made after the sheet closed leaves the page on top alone', (tester) async {
+    final before = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = before);
+    for (final (what, answer) in <(String, Future<PlatformFile?> Function())>[
+      ('a PDF', () async => _Picked(bytes('%PDF-1.7'))),
+      ('nothing', () async => null),
+      ('a refused file', () async => _Picked(bytes('PK'))),
+    ]) {
+      final chosen = Completer<void>();
+      FilePickerPlatform.instance = _Picker(() => chosen.future.then((_) => answer()));
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [settingsProvider.overrideWith(() => _Settings(false))],
+          child: MaterialApp(
+            navigatorKey: nav,
+            theme: AppTheme.build(Brightness.light),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(onPressed: () => showCaptureSheet(context), child: const Text('go')),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add a PDF'));
+      await tester.pump();
+      nav.currentState!.popUntil((r) => r.isFirst);
+      unawaited(
+        nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Passport')))),
+      );
+      chosen.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 10)); // A message goes again.
+      await tester.pumpAndSettle();
+      expect(find.text('Passport'), findsOneWidget, reason: what);
+      expect(find.byType(ScanScreen), findsNothing, reason: what);
+    }
+  });
+
+  testWidgets('a PDF’s tile opens from the keyboard, unless it only shows a name', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.build(Brightness.light),
+        home: Row(
+          children: [
+            const SizedBox(height: 120, child: PdfTile(name: 'a.pdf', onTap: null)),
+            SizedBox(
+              height: 120,
+              child: PdfTile(name: 'b.pdf', onTap: () => opened++),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final focused = FocusManager.instance.primaryFocus!.context!;
+    expect(focused.findAncestorWidgetOfExactType<PdfTile>()?.name, 'b.pdf');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(opened, 2);
+  });
 
   testWidgets('on the website, a PDF that doesn’t arrive can be tried again, and Escape closes it', (tester) async {
     var loads = 0;
@@ -336,8 +517,57 @@ class _Vault extends VaultNotifier {
   Future<List<Memory>> build() async => _seed;
 }
 
-/// A picker whose chosen file turns out not to be a PDF.
-class _RefusingPicker extends FilePickerPlatform {
+Future<PhotoFetch> _noFetch(Attachment a) async => fail('nothing to download');
+
+/// Opens a PDF whose file isn't on this phone yet.
+Future<Attachment> _openPending(WidgetTester tester, PhotoFetcher fetcher) async {
+  const lease = Attachment(id: 'lease', filePath: '', mimeType: Attachment.pdfType, name: 'Lease.pdf');
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [photoFetchProvider.overrideWithValue(fetcher)],
+      child: MaterialApp(
+        theme: AppTheme.build(Brightness.light),
+        home: const PdfScreen(pdf: lease),
+      ),
+    ),
+  );
+  await _settle(tester);
+  return lease;
+}
+
+/// Lets real file work finish between frames, for as long as [until] needs.
+Future<void> _settle(WidgetTester tester, {Finder? until}) async {
+  for (var i = 0; i < 6 || (until != null && until.evaluate().isEmpty && i < 100); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// A chosen file, held in memory.
+final class _Picked extends PlatformFile {
+  _Picked(this.bytes);
+  final Uint8List bytes;
+
+  @override
+  String get name => 'Lease.pdf';
+
+  @override
+  Uri get uri => Uri.parse('content://lease');
+
+  @override
+  Future<int?> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A picker that answers with [answer].
+class _Picker extends FilePickerPlatform {
+  _Picker(this.answer);
+  final Future<PlatformFile?> Function() answer;
   List<String>? asked;
 
   @override
@@ -355,6 +585,6 @@ class _RefusingPicker extends FilePickerPlatform {
     WebOptions webOptions = const WebOptions(),
   }) async {
     asked = allowedExtensions;
-    throw const PdfRefused(PdfRefusal.notAPdf);
+    return answer();
   }
 }

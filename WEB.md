@@ -109,7 +109,9 @@ One-time setup, signed in to Firebase as the account that owns the project:
   expired: it reads and opens items, saves edits as the next version, adds items with new item keys, deletes with a
   tombstone, and seals photos before uploading them. A change a phone made meanwhile is never overwritten; the page
   says so and reads again. It drops the vault key and every decrypted item when the session ends, the phone signs it
-  out or the person signs out. Phones pick up its changes like any other device's.
+  out or the person signs out, and closes whatever was open over the page, such as a photo or PDF. While an item's
+  details are hidden, its photos and PDFs are covered too, and not downloaded. Phones pick up its changes like any
+  other device's.
 - **Rules** ([firestore.rules](firestore.rules), [storage.rules](storage.rules)): only the owner's phone can approve,
   once, for up to an hour; while its session record is open the browser can read and write items with the same
   checks as a phone, and fetch and add photos, but it can't remove an item document, list or delete photos, or

@@ -40,14 +40,20 @@ class _CaptureSheet extends ConsumerWidget {
       presentFlow<void>(nav.context, screen, page);
     }
 
+    // A picker can outlast this sheet: opening a reminder closes it. What's on
+    // top then isn't ours to close or cover.
+    bool stillHere() => context.mounted && (ModalRoute.of(context)?.isCurrent ?? false);
+
     Future<void> scan(ImageSource source) async {
       final from = source == ImageSource.camera ? CaptureSource.camera : CaptureSource.photos;
       Analytics.track(UsageEvent.captureStarted(from));
       final file = await OcrService.pickImage(source);
-      if (file == null) {
-        nav.pop();
+      if (!stillHere()) {
+        // Nothing will take it into the vault, so its copy goes.
+        await file?.delete().then<void>((_) {}, onError: (Object e) => debugPrint('photo not cleared: $e'));
         return;
       }
+      if (file == null) return nav.pop();
       open(AppScreen.scan, (_) => ScanScreen(image: file, source: from));
     }
 
@@ -56,15 +62,16 @@ class _CaptureSheet extends ConsumerWidget {
       final toast = toaster(context);
       try {
         final pdf = await PdfService.pick();
+        if (!stillHere()) return;
         if (pdf == null) return nav.pop();
         open(AppScreen.pdfImport, (_) => ScanScreen.pdf(pdf));
       } on PdfRefused catch (e) {
         Analytics.track(UsageEvent.pdfRefused(e.why));
-        nav.pop();
+        if (stillHere()) nav.pop();
         toast(e.message, icon: G.warning);
       } on Object catch (e) {
         debugPrint('pdf not picked: $e');
-        nav.pop();
+        if (stillHere()) nav.pop();
         toast('Couldn’t open that file. Try again.', icon: G.warning);
       }
     }
