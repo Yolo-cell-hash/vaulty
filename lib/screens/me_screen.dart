@@ -262,7 +262,7 @@ class MeScreen extends ConsumerWidget {
               ListRow(
                 title: 'Delete all memories',
                 subtitle: account == null
-                    ? 'Every memory, photo, person and group on this phone'
+                    ? 'Every memory, photo, PDF, person and group on this phone'
                     : 'From this phone, your other phones and your account',
                 glyph: G.trash,
                 danger: true,
@@ -292,6 +292,8 @@ class MeScreen extends ConsumerWidget {
     );
   }
 
+  static bool _askingForCalendar = false;
+
   /// Turning on asks for calendar access, says where the calendar will sync
   /// if it isn't kept on the phone, then fills it. Turning off deletes it.
   Future<void> _setCalendarSync(BuildContext context, WidgetRef ref, bool on) async {
@@ -300,30 +302,47 @@ class MeScreen extends ConsumerWidget {
     final settings = ref.read(settingsProvider.notifier);
     if (!on) {
       try {
-        await vault.stopCalendarSync();
-        toast('Removed the Vaulty calendar', icon: G.calendar);
+        if (await vault.stopCalendarSync()) {
+          toast('Removed the Vaulty calendar', icon: G.calendar);
+        } else {
+          toast(
+            'Turned off. Allow calendar access so Vaulty can remove its calendar',
+            icon: G.calendar,
+            action: const ToastAction('Settings', CalendarService.openSettings),
+          );
+        }
       } catch (e) {
         toast('Couldn’t remove the calendar: $e', icon: G.warning);
       }
       return;
     }
-    if (!await _calendarAccess(toast)) return;
-    final home = await CalendarService.home();
-    if (!home.local) {
-      if (!context.mounted) return;
-      final ok = await confirmDialog(
-        context,
-        title: 'Sync with ${home.name}?',
-        message:
-            'Your phone keeps its calendars in ${home.name}, so the Vaulty calendar will sync there too. '
-            'It holds titles and dates only. Details, numbers and photos stay in Vaulty.',
-        confirm: 'Turn on',
-      );
-      if (!ok) return;
+    // The switch moves once this is settled. Until then another tap would ask
+    // all of it again.
+    if (_askingForCalendar) return;
+    _askingForCalendar = true;
+    try {
+      if (!await _calendarAccess(toast)) return;
+      final home = await CalendarService.home();
+      if (!home.local) {
+        if (!context.mounted) return;
+        final ok = await confirmDialog(
+          context,
+          title: 'Sync with ${home.name}?',
+          message:
+              'Your phone keeps its calendars in ${home.name}, so the Vaulty calendar will sync there too. '
+              'It holds titles and dates only. Details, numbers, photos and PDFs stay in Vaulty.',
+          confirm: 'Turn on',
+        );
+        if (!ok) return;
+      }
+      await settings.change((s) => s.copyWith(calendarSync: true));
+    } finally {
+      _askingForCalendar = false;
     }
-    await settings.change((s) => s.copyWith(calendarSync: true));
     try {
       final count = await vault.syncCalendar();
+      // Turned off again before it started.
+      if (count == null) return;
       Haptics.success();
       toast(
         count == 0
@@ -332,7 +351,12 @@ class MeScreen extends ConsumerWidget {
         icon: G.calendar,
       );
     } catch (e) {
-      await settings.change((s) => s.copyWith(calendarSync: false));
+      // Nothing half-made stays behind.
+      try {
+        await vault.stopCalendarSync();
+      } catch (e) {
+        debugPrint('calendar removal failed: $e');
+      }
       toast('Couldn’t set up the calendar: $e', icon: G.warning);
     }
   }
@@ -420,9 +444,9 @@ class MeScreen extends ConsumerWidget {
       context,
       title: 'Delete all memories?',
       message: signedIn
-          ? 'Every memory, photo, person and group will be deleted here, on your other phones and from your '
+          ? 'Every memory, photo, PDF, person and group will be deleted here, on your other phones and from your '
                 'account. Your account, recovery key and settings stay. This can’t be undone.'
-          : 'Every memory, photo, person and group will be deleted from this phone. Your settings stay. '
+          : 'Every memory, photo, PDF, person and group will be deleted from this phone. Your settings stay. '
                 'This can’t be undone.',
       confirm: 'Delete all',
     );

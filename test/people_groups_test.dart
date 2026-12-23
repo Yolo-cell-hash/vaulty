@@ -177,7 +177,12 @@ void main() {
     });
 
     test('someone only a memory mentions gets a profile when put in a group', () async {
-      await vault.save(memory('a', tags: const [Tag(id: 't-dad', name: 'Dad', kind: TagKind.person)]));
+      await vault.save(
+        memory(
+          'a',
+          tags: const [Tag(id: 't-dad', name: 'Dad', kind: TagKind.person)],
+        ),
+      );
       final family = await vault.addGroup('Family');
       final dad = await person('Dad');
 
@@ -335,8 +340,8 @@ void main() {
         onOpen: VaultDatabase.onOpen,
       );
       // Groups need no new column or table of their own (v11 is the photo
-      // cache, which came later).
-      expect(VaultDatabase.schemaVersion, 11);
+      // cache and v12 PDF names, which came later).
+      expect(VaultDatabase.schemaVersion, 12);
       final before = await databaseFactoryFfi.openDatabase(path, options: options());
       VaultDatabase.useForTesting(before);
       const repo = MemoryRepository();
@@ -415,7 +420,10 @@ void main() {
             upcomingEventsProvider.overrideWith((ref) async => const []),
             selectedGroupProvider.overrideWith(() => _Picked(picked)),
           ],
-          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: Scaffold(body: child)),
+          child: MaterialApp(
+            theme: AppTheme.build(Brightness.light),
+            home: Scaffold(body: child),
+          ),
         ),
       );
       await tester.pump();

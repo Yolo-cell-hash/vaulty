@@ -129,6 +129,10 @@ they have none; use it wherever a person shows), `NewPersonBubble` (the glass **
 highlights row) and `PersonSheet` (name, photo and groups, to add or edit someone). A person's page offers the kinds of thing
 to add as chips under their name, and the same list behind its bottom button.
 
+PDFs show as `PdfTile` (`lib/widgets/pdf_tile.dart`): the `file` glyph and the name on a sunken tile, next to an item's
+photos, never a preview of a page. They open in `PdfView` (`lib/widgets/pdf_view.dart`), a pushed page in the app and a
+dialog on the website. It says what's wrong with `PdfNotice`, and asks for a PDF's own password in place of the pages.
+
 Groups of people (Family, Work, Friends, or anything someone makes) live in `lib/widgets/group_widgets.dart`.
 `GroupChips` sits above Coming up and People on the home screen, and under the Radar's title: All, then each group as
 the same glass pill filters as `UnderlineTabs`, then an Edit pill that opens `GroupsSheet` (add, rename, delete).
@@ -155,6 +159,7 @@ the system font (SF on iOS). iOS components pick up brand violet as their tint.
 | Rename, edit name | Bottom sheet with a field | Alert with a text field, like renaming an album in Photos |
 | "More" (…) | Sheet of rows | Pull-down menu anchored to the button |
 | Photo source | Sheet of rows | Action sheet with Cancel |
+| Reminder buttons | Actions under the notification | Shown when the notification is held or pulled down |
 | Date and time | Material calendar and clock | Wheels in a panel with Cancel and Done |
 | Capture, scan, edit | Pushed page | Sheet that stacks the page behind it as a card; swipe down to close, held while there are unsaved changes |
 | Short tasks (reminders, renew, tags, passphrase) | Bottom sheet | Bottom sheet with the iOS grabber and dim, over everything |

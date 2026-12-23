@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'services/reminder_wake.dart';
 import 'services/secure_keys.dart';
 import 'services/settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ReminderWake.untilOpened();
   await _OrientationLock.instance.apply();
   WidgetsBinding.instance.addObserver(_OrientationLock.instance);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

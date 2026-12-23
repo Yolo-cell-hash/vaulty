@@ -62,7 +62,7 @@ class UsageSheet extends StatelessWidget {
                     const FeatureLine(glyph: G.check, text: 'Phone model, app version, rough location and a random ID'),
                     const FeatureLine(
                       glyph: G.lock,
-                      text: 'Never your titles, details, names, dates, photos or searches',
+                      text: 'Never your titles, details, names, dates, photos, PDFs or searches',
                     ),
                   ],
                 ),

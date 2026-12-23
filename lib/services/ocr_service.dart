@@ -1,11 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:uuid/uuid.dart';
 
 import 'auth_service.dart';
 
@@ -31,22 +29,31 @@ class OcrService {
     return x == null ? null : File(x.path);
   }
 
-  /// Reads a photo held in memory. The recognizer only takes files, so there's
-  /// one for as long as that takes.
-  static Future<String> recognizeBytes(Uint8List jpeg) async {
-    final file = File(p.join((await getTemporaryDirectory()).path, '${const Uuid().v4()}.jpg'));
+  static Future<String> recognize(File image) => _read(InputImage.fromFilePath(image.path));
+
+  /// Reads a photo held in memory, without it ever becoming a file.
+  static Future<String> recognizePhoto(Uint8List photo) async {
+    final codec = await ui.instantiateImageCodec(photo);
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
     try {
-      await file.writeAsBytes(jpeg, flush: true);
-      return await recognize(file);
+      final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (rgba == null) return '';
+      return await recognizePixels(rgba.buffer.asUint8List(), width: image.width, height: image.height);
     } finally {
-      if (await file.exists()) await file.delete();
+      image.dispose();
     }
   }
 
-  static Future<String> recognize(File image) async {
+  /// Reads a picture held in memory, as raw RGBA: a scanned PDF's page is
+  /// drawn and read without ever becoming a file.
+  static Future<String> recognizePixels(Uint8List rgba, {required int width, required int height}) =>
+      _read(InputImage.fromBitmap(bitmap: rgba, width: width, height: height));
+
+  static Future<String> _read(InputImage image) async {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final result = await recognizer.processImage(InputImage.fromFilePath(image.path));
+      final result = await recognizer.processImage(image);
       return result.blocks.map((b) => b.lines.map((l) => l.text).join('\n')).join('\n');
     } finally {
       await recognizer.close();

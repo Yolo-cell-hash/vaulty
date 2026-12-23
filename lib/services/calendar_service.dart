@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/memory.dart';
@@ -17,7 +18,11 @@ class CalendarEntry {
     final d = m.expiryDate!;
     return CalendarEntry(
       memoryId: m.id,
-      title: m.isOccasion ? m.title : (m.isRecurring ? '${m.title} renews' : '${m.title} expires'),
+      title: switch (m.dateKind) {
+        DateKind.event => m.title,
+        DateKind.due => '${m.title} due',
+        DateKind.expiry => m.isRecurring ? '${m.title} renews' : '${m.title} expires',
+      },
       date: DateTime(d.year, d.month, d.day),
       recurrence: m.recurrence,
     );
@@ -33,9 +38,9 @@ class CalendarEntry {
   /// Repeats on a day some months lack, which Vaulty moves to the month's last
   /// day. Android needs a rule of its own for that (`rule` in CalendarBridge.kt).
   bool get fallsBackToMonthEnd => switch (recurrence) {
-    Recurrence.monthly => date.day > 28,
+    Recurrence.monthly || Recurrence.quarterly || Recurrence.halfYearly => date.day > 28,
     Recurrence.yearly => date.month == DateTime.february && date.day == 29,
-    Recurrence.none => false,
+    Recurrence.none || Recurrence.weekly => false,
   };
 
   /// Changes whenever the event needs rewriting. The suffix rewrites events
@@ -170,12 +175,18 @@ abstract final class CalendarService {
   /// Which event holds which memory, and what was last written to it.
   static const _mapKey = 'calendar_events';
 
+  /// Every calendar Vaulty made on this phone and hasn't deleted yet.
+  static const _madeKey = 'calendar_made';
+
   static const note = 'Added by Vaulty. The details stay in the app.';
 
   /// How many days of events the Radar shows, today included.
   static const lookAhead = 7;
 
-  static bool get supported => Platform.isAndroid || Platform.isIOS;
+  static bool get supported => supportedForTesting ?? (Platform.isAndroid || Platform.isIOS);
+
+  @visibleForTesting
+  static bool? supportedForTesting;
 
   static Future<bool> hasAccess() async => supported && (await _channel.invokeMethod<bool>('hasAccess') ?? false);
 
@@ -251,6 +262,22 @@ abstract final class CalendarService {
     });
     final id = made?['id'] as String?;
     if (id == null) throw StateError('No calendar to write to');
+    // Written down before anything else can fail, so it can always be removed;
+    // any other one still around goes now.
+    final ids = await _madeIds();
+    if (!ids.contains(id)) await _saveMadeIds({...ids, id});
+    final others = ids.where((other) => other != id).toList();
+    if (others.isNotEmpty) {
+      try {
+        for (final other in others) {
+          await _channel.invokeMethod<void>('removeCalendar', {'id': other});
+        }
+        await _saveMadeIds({id});
+      } on PlatformException catch (e) {
+        debugPrint('removing an old calendar failed, trying again next time: $e');
+      }
+    }
+
     // A new (or emptied) calendar has none of the events we remember.
     final map = made?['fresh'] == true || id != calendarId ? <String, (String, String)>{} : await _loadMap();
 
@@ -272,14 +299,31 @@ abstract final class CalendarService {
     return id;
   }
 
-  /// Deletes Vaulty's calendar and everything in it.
+  /// Deletes Vaulty's calendar and everything in it, with any other calendar
+  /// Vaulty made on this phone. Those stay written down until they're really
+  /// gone: without calendar access nothing can be deleted yet.
   static Future<void> removeCalendar(String calendarId) async {
     await _queue;
     if (supported) {
-      await _channel.invokeMethod<void>('removeCalendar', {'id': calendarId.isEmpty ? null : calendarId});
+      final ids = {...await _madeIds(), if (calendarId.isNotEmpty) calendarId};
+      if (ids.isNotEmpty) await _saveMadeIds(ids);
+      if (ids.isEmpty) await _channel.invokeMethod<void>('removeCalendar', {'id': null});
+      for (final id in ids) {
+        await _channel.invokeMethod<void>('removeCalendar', {'id': id});
+      }
+      if (await hasAccess()) await _saveMadeIds(const {});
     }
     await SecureKeys.write(_mapKey, null);
   }
+
+  /// Whether a calendar Vaulty made may still be on this phone.
+  static Future<bool> leftBehind() async => supported && (await _madeIds()).isNotEmpty;
+
+  /// The ids of the calendars Vaulty made on this phone and hasn't deleted.
+  static Future<Set<String>> _madeIds() async =>
+      (await SecureKeys.read(_madeKey))?.split('\n').where((id) => id.isNotEmpty).toSet() ?? {};
+
+  static Future<void> _saveMadeIds(Set<String> ids) => SecureKeys.write(_madeKey, ids.isEmpty ? null : ids.join('\n'));
 
   static Future<Map<String, (String, String)>> _loadMap() async {
     final raw = await SecureKeys.read(_mapKey);

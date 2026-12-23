@@ -12,12 +12,6 @@ medium, low.
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
-| [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) | Import from calendar: the Import button fills the whole screen and hides the list of dates | UI | high | Open | Round 15, Android + iOS |
-| [#79](https://github.com/Yolo-cell-hash/vaulty/issues/79) | iPhone calendar sync: a double tap, or on and off quickly, leaves a Vaulty calendar the app forgets. Its titles and dates stay after turning sync off or signing out, and import brings them back as duplicates | functional | high | Open | Round 15, iOS |
-| [#80](https://github.com/Yolo-cell-hash/vaulty/issues/80) | Prices with thousands separators are saved wrong (₹2,500 becomes ₹2,50; ₹1,00,000 becomes ₹1,00) | functional | high | Open | Round 15, Android |
-| [#81](https://github.com/Yolo-cell-hash/vaulty/issues/81) | Card numbers and some lock codes aren't recognised as private, so they show in titles and notes; Aadhaar numbers are labelled Phone | functional | high | Open | Round 15, Android |
-| [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) | Onboarding: a double tap on Turn on reminders skips the account step | functional | medium | Open | Round 15, Android |
-| [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) | Quick capture misses weekdays ("next Tuesday") and some dates ("renews 5th"), and says appointments expire | functional | medium | Open | Round 15, Android + iOS |
 | [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) | Emoji cut in half ("�") at the end of long group names and titles | UI | low | Open | Round 15, Android + iOS |
 | [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) | Recovery key screen: the Close button does nothing | UI | low | Open | Round 15, Android |
 | [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) | Search: "wifi" doesn't find "Wi-Fi" | functional | low | Open | Round 15, Android |
@@ -27,6 +21,12 @@ medium, low.
 
 Fixed:
 
+- Medium, from Round 15: [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) a double tap in onboarding skipping a step and
+  [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) dates and times quick capture missed, and appointments that "expire".
+- High, from Round 15: [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) the Import button covering the dates,
+  [#79](https://github.com/Yolo-cell-hash/vaulty/issues/79) calendars left behind by iPhone calendar sync,
+  [#80](https://github.com/Yolo-cell-hash/vaulty/issues/80) prices with thousands separators and
+  [#81](https://github.com/Yolo-cell-hash/vaulty/issues/81) card numbers and lock codes that weren't private.
 - [#37](https://github.com/Yolo-cell-hash/vaulty/issues/37) Passwords and other secrets ended up in item titles, shown unmasked on cards (high): the parser keeps them in the masked details.
 - [#23](https://github.com/Yolo-cell-hash/vaulty/issues/23) Approve this phone hung on "Asking…" in debug builds (high).
 - [#35](https://github.com/Yolo-cell-hash/vaulty/issues/35) Debug builds: saves and deletes could skip sync (medium), fixed by #36.
@@ -64,3 +64,6 @@ Fixed:
   warning at sign-out, and signing in as a second account over another's vault.
   Unit tests cover all three; the device round (6) didn't cut the network.
 - Mandatory sign-in on the Android emulator (round 6 ran on iPhone only).
+- PDFs and reminder buttons on real phones and in a release build. On iPhone also
+  picking a PDF with Apple's own file picker, which stays blank for Vaulty on a
+  simulator; the picker was replaced for the test.

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../models/memory.dart';
 import 'account_service.dart' show SignInMethod;
 import 'firebase_app.dart';
+import 'pdf_file.dart' show PdfRefusal;
 import 'personalization.dart';
 
 /// Every screen, as it's named in reports.
@@ -20,10 +21,12 @@ enum AppScreen {
   capture,
   quickCapture,
   scan,
+  pdfImport,
   editor,
   // Everything else.
   item,
   photo,
+  pdf,
   renew,
   reminders,
   person,
@@ -56,9 +59,22 @@ enum AppScreen {
 }
 
 /// Where a new item came from.
-enum CaptureSource { typed, camera, photos, template, example, personPage, shared }
+enum CaptureSource { typed, camera, photos, pdf, template, example, personPage, shared }
 
 enum ScanResult { nothing, text, date, failed }
+
+/// What came of reading a PDF as it was added. [locked]: it has a password of
+/// its own, so it was kept unread.
+enum PdfImportResult { nothing, text, date, locked, failed }
+
+/// How opening a PDF from the vault went.
+enum PdfResult { shown, notHereYet, offline, failed }
+
+/// In place of a number of days, for a date that has gone by.
+enum DaysLeft { passed }
+
+/// A button on a reminder.
+enum ReminderButton { renewed, remindTomorrow, remindNextWeek }
 
 /// Which kind of notification was tapped.
 enum NudgeKind { item }
@@ -73,6 +89,7 @@ enum UsageProperty {
   datedCount,
   repeatingCount,
   photoCount,
+  pdfCount,
   peopleCount,
   calendarSync,
   calendarOnRadar,
@@ -121,6 +138,20 @@ final class UsageEvent {
 
   UsageEvent.scanFinished(ScanResult result) : this._('scan_finished', {'result': result});
 
+  /// A PDF was picked for a new item and read. [scanned]: its pages were
+  /// pictures.
+  UsageEvent.pdfImported(PdfImportResult result, {bool scanned = false})
+    : this._('pdf_import_finished', {'result': result, 'is_scan': scanned});
+
+  /// A PDF went onto an item. [isNew]: one still being added.
+  UsageEvent.pdfAdded({required bool isNew}) : this._('pdf_added', {'is_new': isNew});
+
+  /// A picked file couldn't be kept: over the size limit, or not a PDF.
+  UsageEvent.pdfRefused(PdfRefusal why) : this._('pdf_refused', {'reason': why});
+
+  UsageEvent.pdfOpened(PdfResult result, {required bool hadPassword, required bool downloaded})
+    : this._('pdf_opened', {'result': result, 'has_password': hadPassword, 'downloaded': downloaded});
+
   UsageEvent.itemAdded(Memory item, CaptureSource source) : this._('item_added', {'added_by': source, ..._shape(item)});
 
   UsageEvent.itemEdited(Memory item) : this._('item_edited', _shape(item));
@@ -133,7 +164,8 @@ final class UsageEvent {
 
   UsageEvent.itemArchived({required bool archived}) : this._(archived ? 'item_archived' : 'item_unarchived');
 
-  UsageEvent.itemRenewed() : this._('item_renewed');
+  /// [fromReminder]: started from a reminder's "Renewed it" button.
+  UsageEvent.itemRenewed({bool fromReminder = false}) : this._('item_renewed', {'from_reminder': fromReminder});
 
   UsageEvent.secretRevealed() : this._('secret_revealed');
 
@@ -172,7 +204,18 @@ final class UsageEvent {
 
   UsageEvent.calendarEventOpened() : this._('calendar_event_opened');
 
-  UsageEvent.notificationOpened(NudgeKind kind) : this._('reminder_opened', {'kind': kind});
+  /// [snoozed]: the reminder had been put off before.
+  UsageEvent.notificationOpened(NudgeKind kind, {bool snoozed = false})
+    : this._('reminder_opened', {'kind': kind, 'is_snoozed': snoozed});
+
+  /// [daysLeft]: how long before the date the reminder came, as a range, or
+  /// that the date had passed.
+  UsageEvent.reminderButton(ReminderButton button, {required int daysLeft, required bool snoozed})
+    : this._('reminder_button_tapped', {
+        'button': button,
+        'days_left': daysLeft < 0 ? DaysLeft.passed : daysLeft,
+        'is_snoozed': snoozed,
+      });
 
   UsageEvent.remindersChanged() : this._('reminders_changed');
 
@@ -204,7 +247,8 @@ final class UsageEvent {
     'has_date': m.hasExpiry,
     'repeats': m.recurrence,
     'is_secret': m.isSensitive,
-    'has_photo': m.attachments.isNotEmpty,
+    'has_photo': m.attachments.any((a) => !a.isPdf),
+    'has_pdf': m.attachments.any((a) => a.isPdf),
     'has_person_or_tag': m.tags.isNotEmpty,
   };
 

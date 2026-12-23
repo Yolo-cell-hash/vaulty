@@ -76,11 +76,12 @@ void main() {
       );
       await tester.pumpAndSettle(); // let MaterialApp's theme change finish animating
       final dark = brightness == Brightness.dark;
-      Color fill(Type type) => (tester
-                  .widget<Container>(find.descendant(of: find.byType(type), matching: find.byType(Container)).first)
-                  .decoration!
-              as BoxDecoration)
-          .color!;
+      Color fill(Type type) =>
+          (tester
+                      .widget<Container>(find.descendant(of: find.byType(type), matching: find.byType(Container)).first)
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
       // Apple: black on light, white on dark.
       expect(fill(AppleSignInButton), dark ? Colors.white : Colors.black);
       // Google: its own light and dark fills.
@@ -91,10 +92,10 @@ void main() {
   });
 
   test('the iPhone Google client ID and its URL scheme match', () {
-    final scheme = RegExp(r'^GOOGLE_REVERSED_CLIENT_ID *= *(.*)$', multiLine: true)
-        .firstMatch(File('ios/Flutter/GoogleSignIn.xcconfig').readAsStringSync())!
-        .group(1)!
-        .trim();
+    final scheme = RegExp(
+      r'^GOOGLE_REVERSED_CLIENT_ID *= *(.*)$',
+      multiLine: true,
+    ).firstMatch(File('ios/Flutter/GoogleSignIn.xcconfig').readAsStringSync())!.group(1)!.trim();
     // Both empty until Google on iPhone is set up; then one is the other reversed.
     final reversed = googleIosClientId.split('.').reversed.join('.');
     expect(scheme, googleIosClientId.isEmpty ? isEmpty : reversed);

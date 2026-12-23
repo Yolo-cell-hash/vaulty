@@ -265,6 +265,38 @@ void main() {
       expect(editor.initial.rawContent, contains('HX-20931'));
     });
 
+    /// Opening a PDF works in the background, in real time.
+    Future<void> readPdf(WidgetTester tester, Finder until) async {
+      for (var i = 0; i < 50 && until.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await settle(tester);
+    }
+
+    testWidgets('a PDF that can’t be opened is left out, and what came with it is kept', (tester) async {
+      final damaged = ('application/pdf', 'policy.pdf', '%PDF-1.7 and then nothing'.codeUnits);
+      inbox.put(
+        '1',
+        layOut(text: 'HOME INSURANCE POLICY\nPolicy no: HX-20931\nValid until 14 March 2031', files: [damaged]),
+      );
+      await pump(tester);
+      await readPdf(tester, find.byType(MemoryEditorScreen));
+      final editor = tester.widget<MemoryEditorScreen>(find.byType(MemoryEditorScreen));
+      expect(editor.initial.expiryDate, DateTime(2031, 3, 14));
+      expect(editor.initial.attachments, isEmpty);
+      expect(editor.notice, contains('left out'));
+    });
+
+    testWidgets('a PDF that can’t be opened says so on its own', (tester) async {
+      inbox.put('1', layOut(files: [('application/pdf', 'policy.pdf', '%PDF-1.7 and then nothing'.codeUnits)]));
+      await pump(tester);
+      await readPdf(tester, find.textContaining('share it again'));
+      expect(find.text('policy.pdf'), findsOneWidget);
+      expect(find.textContaining('share it again'), findsOneWidget);
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+    });
+
     testWidgets('waits for the lock, then opens', (tester) async {
       inbox.put('1', layOut(text: 'Gym locker 42'));
       await pump(tester, lock: true);
