@@ -329,11 +329,19 @@ void main() {
     });
 
     test('a weekday is still a password', () {
-      for (final text in ['wifi password is friday', 'Password: friday']) {
+      for (final text in ['wifi password is friday', 'Password: friday', 'wifi password friday']) {
         final p = parser.parseText(text);
         expect(field(p, 'Password'), 'friday', reason: text);
         expect(p.expiry, isNull, reason: text);
         expect(p.title.toLowerCase(), isNot(contains('friday')), reason: text);
+      }
+    });
+
+    test('and a day to change a password is a date', () {
+      for (final text in ['Change wifi password by Friday', 'Reset bank PIN on Friday']) {
+        final p = parser.parseText(text);
+        expect(p.expiry, DateTime(2026, 12, 25), reason: text);
+        expect(p.fields, isEmpty, reason: text);
       }
     });
 

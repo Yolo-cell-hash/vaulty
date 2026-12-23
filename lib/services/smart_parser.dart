@@ -615,7 +615,12 @@ class SmartParser {
   static final _sinceRe = RegExp(r'\bsince\s+(?:the\s+)?$', caseSensitive: false);
   static final _expiredRe = RegExp(r'\b(?:expired|ended|lapsed)\s+(?:on\s+)?(?:the\s+)?$', caseSensitive: false);
 
-  static final _passwordKw = RegExp(r'\b(?:password|passcode|pass\s?phrase|pin|pwd|cvv)\b', caseSensitive: false);
+  /// A password that is a weekday: "password is friday", "PIN: monday" and,
+  /// with no "on" or "by" in between, "password friday".
+  static final _passwordIsRe = RegExp(
+    r'\b(?:password|passcode|pass\s?phrase|pin|pwd)\b(?:[^,;.\n]*(?:\bis|[:=])\s*$|(\s+)$)',
+    caseSensitive: false,
+  );
 
   /// Days that go by a weekday's name but aren't one ("Black Friday").
   static const _namedDays = r'(?<!\b(?:black|good|cyber|easter|palm|ash|holy|maundy|shrove|super|last|tgi)\s+)';
@@ -639,8 +644,9 @@ class SmartParser {
     final rangeBefore = RegExp('\\b(?:$_dayNames)$range\$', caseSensitive: false);
     for (final m in re.allMatches(text)) {
       final before = text.substring(0, m.start);
-      // "Wifi password is friday" is a password.
-      if (rangeBefore.hasMatch(before) || _passwordKw.hasMatch(before)) continue;
+      if (rangeBefore.hasMatch(before)) continue;
+      final password = _passwordIsRe.firstMatch(before);
+      if (password != null && (password[1] == null || m[4] != null)) continue;
       final lead = m[1]?.toLowerCase();
       final name = (m[2] ?? m[3] ?? m[4])!.toLowerCase();
       final weekday = const ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(name.substring(0, 3)) + 1;
