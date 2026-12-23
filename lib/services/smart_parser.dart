@@ -106,6 +106,8 @@ class SmartParser {
     caseSensitive: false,
   );
 
+  static final _untilRe = RegExp(r'(?<!\bvalid\s+)\b(?:until|till)\b', caseSensitive: false);
+
   static final _subscriptionKw = RegExp(
     r'\b(subscription|subscribed?|renews?|renewal(?!\s+(?:appointment|appt|interview|slot|form|application|fee)\b)|monthly|yearly|annual(?:ly)?|per\s+month|membership|billing|billed|netflix|spotify|prime|youtube|disney|hulu|icloud|google\s+one|gym|chatgpt|apple\s+music|hotstar|zee5|sonyliv|adobe|notion|dropbox|patreon|xbox|playstation|nintendo)\b|/\s*(?:mo|month|yr|year)\b',
     caseSensitive: false,
@@ -321,7 +323,10 @@ class SmartParser {
       title = _withoutSecrets(title, fields);
     }
 
-    var category = categoryFor(text, hasDate: expiry != null);
+    // "Yoga every Monday until 5 Mar" stops then; it isn't a document that runs
+    // out.
+    final about = _everyDayNameRe.hasMatch(text) ? text.replaceAll(_untilRe, ' ') : text;
+    var category = categoryFor(about, hasDate: expiry != null);
     // "Gym class every Monday" and "Gym every Monday" aren't subscriptions: they
     // don't renew.
     if (category == MemoryCategory.subscription &&

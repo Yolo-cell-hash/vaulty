@@ -345,6 +345,7 @@ void main() {
       said.forEach((text, day) {
         final p = parser.parseText(text);
         expect((p.title, p.recurrence), ('Yoga', Recurrence.weekly), reason: text);
+        expect(p.category, MemoryCategory.other, reason: '$text: not a document that renews');
         expect(p.expiry, DateTime.parse(day), reason: text);
       });
     });
