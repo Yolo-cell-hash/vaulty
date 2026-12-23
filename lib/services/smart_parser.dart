@@ -49,11 +49,14 @@ class _Span {
 }
 
 class _DateHit extends _Span {
-  _DateHit(super.start, super.end, this.date, {this.isStart = false}) : super(cut: start);
+  _DateHit(super.start, super.end, this.date, {this.isStart = false, this.repeats = false}) : super(cut: start);
   final DateTime date;
 
   /// When something began ("since 1 Dec"), not a day to be reminded of.
   final bool isStart;
+
+  /// The first of many ("every Monday"), whatever other dates are around.
+  final bool repeats;
 }
 
 class _Field extends _Span {
@@ -149,6 +152,13 @@ class SmartParser {
     caseSensitive: false,
   );
 
+  /// Other cadences Vaulty has no repeat for. Not a bare "daily", which is
+  /// often part of a name ("Daily Mail").
+  static final _noSuchRepeatRe = RegExp(
+    r'\b(?:(?:every|each)\s+(?:day|weekday|weekend|morning|evening|night|fortnight)|fortnightly|bi-?\s?weekly)\b',
+    caseSensitive: false,
+  );
+
   /// The repeat "every N ..." stands for: none when Vaulty has no such repeat.
   static Recurrence _everyN(RegExpMatch m) {
     final word = m[1]!.toLowerCase();
@@ -205,7 +215,10 @@ class SmartParser {
     if (r != Recurrence.none || category != MemoryCategory.subscription) return r;
     // "Every 2 weeks" is a cadence too, just not one of ours. And a passport or
     // an insurance that renews doesn't do so every month.
-    return _oneOffKw.hasMatch(text) || _everyNRe.hasMatch(text) || _docKw.hasMatch(text)
+    return _oneOffKw.hasMatch(text) ||
+            _everyNRe.hasMatch(text) ||
+            _noSuchRepeatRe.hasMatch(text) ||
+            _docKw.hasMatch(text)
         ? Recurrence.none
         : Recurrence.monthly;
   }
@@ -518,7 +531,7 @@ class SmartParser {
 
   List<_DateHit> _findDates(String text) {
     final hits = <_DateHit>[];
-    void add(int s, int e, DateTime? d, {bool hasYear = true}) {
+    void add(int s, int e, DateTime? d, {bool hasYear = true, bool repeats = false}) {
       if (d == null) return;
       final before = text.substring(0, s);
       final since = _sinceRe.firstMatch(before);
@@ -526,7 +539,7 @@ class SmartParser {
       // not the next one.
       final past = since != null || _expiredRe.hasMatch(before);
       if (past && !hasYear && d.isAfter(_today)) d = _clamped(d.year - 1, d.month, d.day);
-      final hit = _DateHit(since?.start ?? s, e, d, isStart: since != null);
+      final hit = _DateHit(since?.start ?? s, e, d, isStart: since != null, repeats: repeats);
       if (hits.any((h) => h.overlaps(hit))) return;
       hits.add(hit);
     }
@@ -573,28 +586,9 @@ class SmartParser {
       if (!_expiryKw.hasMatch(before)) continue;
       add(m.start, m.end, DateTime(2000 + int.parse(m[2]!), int.parse(m[1]!) + 1, 0));
     }
-    // today / tomorrow
-    for (final m in RegExp(r'\b(today|tonight|tomorrow)\b', caseSensitive: false).allMatches(text)) {
-      final isTomorrow = m[1]!.toLowerCase() == 'tomorrow';
-      add(m.start, m.end, _today.add(Duration(days: isTomorrow ? 1 : 0)));
-    }
-    // in 3 months / in a week
+    // on the 5th, renews 5th, Tuesday 5th → next occurrence of that day of month
     for (final m in RegExp(
-      r'\bin\s+(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month|year)s?\b',
-      caseSensitive: false,
-    ).allMatches(text)) {
-      final raw = m[1]!.toLowerCase();
-      final n = int.tryParse(raw) ?? _numberWords[raw] ?? 1;
-      add(m.start, m.end, _shift(m[2]!.toLowerCase(), n));
-    }
-    _addWeekdays(text, add);
-    // next week / next month / next year
-    for (final m in RegExp(r'\bnext\s+(week|month|year)\b', caseSensitive: false).allMatches(text)) {
-      add(m.start, m.end, _shift(m[1]!.toLowerCase(), 1));
-    }
-    // on the 5th, renews 5th → next occurrence of that day of month
-    for (final m in RegExp(
-      r'(?:\b(?:on\s+)?the\s+|(?<=\b(?:renew(?:s|al)?|due|expires?|ends?|billed|paid|by|on|every|each)\s+))'
+      '(?:\\b(?:on\\s+)?the\\s+|(?<=\\b(?:renew(?:s|al)?|due|expires?|ends?|billed|paid|by|on|every|each|$_dayNames)\\s+))'
       r'(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:floor|street|st|avenue|ave|road|rd|cross|main|block|grade|birthday|anniversary|time)\b)',
       caseSensitive: false,
     ).allMatches(text)) {
@@ -606,6 +600,26 @@ class SmartParser {
       }
       add(m.start, m.end, d);
     }
+    _joinWeekdays(text, hits);
+    // today / tomorrow
+    for (final m in RegExp(r'\b(today|tonight|tomorrow)\b', caseSensitive: false).allMatches(text)) {
+      final isTomorrow = m[1]!.toLowerCase() == 'tomorrow';
+      add(m.start, m.end, _shift('day', isTomorrow ? 1 : 0));
+    }
+    // in 3 months / in a week
+    for (final m in RegExp(
+      r'\bin\s+(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month|year)s?\b',
+      caseSensitive: false,
+    ).allMatches(text)) {
+      final raw = m[1]!.toLowerCase();
+      final n = int.tryParse(raw) ?? _numberWords[raw] ?? 1;
+      add(m.start, m.end, _shift(m[2]!.toLowerCase(), n));
+    }
+    _addWeekdays(text, hits, add);
+    // next week / next month / next year
+    for (final m in RegExp(r'\bnext\s+(week|month|year)\b', caseSensitive: false).allMatches(text)) {
+      add(m.start, m.end, _shift(m[1]!.toLowerCase(), 1));
+    }
 
     hits.sort((a, b) => a.start.compareTo(b.start));
     return hits;
@@ -613,6 +627,10 @@ class SmartParser {
 
   /// Right before a date: when something began, or that it's over.
   static final _sinceRe = RegExp(r'\bsince\s+(?:the\s+)?$', caseSensitive: false);
+  static final _fromRe = RegExp(
+    r'\b(?:from|start(?:s|ing)?(?:\s+(?:from|on))?|beginning(?:\s+(?:from|on))?)\s+(?:the\s+)?$',
+    caseSensitive: false,
+  );
   static final _expiredRe = RegExp(r'\b(?:expired|ended|lapsed)\s+(?:on\s+)?(?:the\s+)?$', caseSensitive: false);
 
   /// A password that is a weekday: "password is friday", "PIN: monday" and,
@@ -630,7 +648,9 @@ class SmartParser {
   /// A short name ("Fri") needs a word like "on" before it, as "sun" and "sat"
   /// are words too. A full one on its own needs a time or the end of a phrase
   /// after it, so "Sunday Times" isn't a date. "Monday to Friday" is a range.
-  void _addWeekdays(String text, void Function(int s, int e, DateTime? d) add) {
+  ///
+  /// "Every Monday from 5 Jan" starts on the first Monday from then.
+  void _addWeekdays(String text, List<_DateHit> hits, void Function(int s, int e, DateTime? d, {bool repeats}) add) {
     const clock = r'\d{1,2}(?:[:.]\d{2})?';
     const range = r'\s*(?:-|–|to|till|until|through|thru)\s*';
     final re = RegExp(
@@ -650,8 +670,21 @@ class SmartParser {
       final lead = m[1]?.toLowerCase();
       final name = (m[2] ?? m[3] ?? m[4])!.toLowerCase();
       final weekday = const ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(name.substring(0, 3)) + 1;
+      final every = lead == 'every' || lead == 'each';
+      if (every) {
+        final from = hits.where((h) => h.isStart || _fromRe.hasMatch(text.substring(0, h.start))).firstOrNull?.date;
+        if (from != null) {
+          final first = from.day + (weekday - from.weekday) % 7;
+          add(m.start, m.end, DateTime(from.year, from.month, first), repeats: true);
+          continue;
+        }
+      }
       final int days;
-      if (lead == 'next' || m[5] != null) {
+      if (_sinceRe.hasMatch(before) || _expiredRe.hasMatch(before)) {
+        // "Since Friday", "expired on Friday": the last one.
+        final ago = (_today.weekday - weekday) % 7;
+        days = ago == 0 ? -7 : -ago;
+      } else if (lead == 'next' || m[5] != null) {
         // The one in next week, which starts on Monday.
         days = 7 - _today.weekday + weekday;
       } else {
@@ -659,12 +692,29 @@ class SmartParser {
         // On a Friday, "on Friday" is next week's; "this Friday" is today.
         days = ahead == 0 && lead == null ? 7 : ahead;
       }
-      add(m.start, m.end, DateTime(_today.year, _today.month, _today.day + days));
+      add(m.start, m.end, DateTime(_today.year, _today.month, _today.day + days), repeats: every);
+    }
+  }
+
+  /// "Tuesday 5 Jan", "Friday, Jan 8": the weekday belongs to the date after
+  /// it, which wins.
+  void _joinWeekdays(String text, List<_DateHit> hits) {
+    final re = RegExp(
+      '$_namedDays(?<!\\w)(?:(?:on|by|every|each|this|next|coming)\\s+){0,2}\\(?(?:$_dayNames)\\)?[,.]?\\s+(?:on\\s+)?(?:the\\s+)?\$',
+      caseSensitive: false,
+    );
+    for (final (i, h) in hits.indexed) {
+      final m = re.firstMatch(text.substring(0, h.start));
+      if (m == null || _passwordIsRe.hasMatch(text.substring(0, m.start))) continue;
+      hits[i] = _DateHit(m.start, h.end, h.date, isStart: h.isStart);
     }
   }
 
   DateTime? _pickExpiry(String text, List<_DateHit> dates, {required bool preferKeywordOnly}) {
     if (dates.isEmpty) return null;
+    // "Yoga every Monday until 5 Mar" is next on Monday.
+    final weekly = dates.where((d) => d.repeats).firstOrNull;
+    if (weekly != null && !preferKeywordOnly && detectRecurrence(text) == Recurrence.weekly) return weekly.date;
     // A date shortly after an expiry keyword wins.
     for (final kw in _expiryKw.allMatches(text)) {
       final near = dates.where((d) => d.start >= kw.end && d.start - kw.end <= 28).toList();
@@ -701,8 +751,8 @@ class SmartParser {
   }
 
   DateTime _shift(String unit, int n) => switch (unit) {
-    'day' => _today.add(Duration(days: n)),
-    'week' => _today.add(Duration(days: 7 * n)),
+    'day' => DateTime(_today.year, _today.month, _today.day + n),
+    'week' => DateTime(_today.year, _today.month, _today.day + 7 * n),
     'month' => DateTime(_today.year, _today.month + n, _today.day),
     _ => DateTime(_today.year + n, _today.month, _today.day),
   };

@@ -312,6 +312,43 @@ void main() {
       said.forEach((text, day) => expect(date(text), DateTime.parse(day), reason: text));
     });
 
+    test('a weekday next to a date is part of it, and the date wins', () {
+      const said = {
+        'Dentist on Tuesday 5 Jan 2027 at 4pm': '2027-01-05',
+        'Dentist Tuesday 5 Jan': '2027-01-05',
+        'Dentist Tue, 5 January': '2027-01-05',
+        'Dentist on Tuesday the 5th': '2027-01-05',
+        'Dentist Tuesday 5th': '2027-01-05',
+        'Dentist next Tuesday 5 Jan': '2027-01-05',
+        'Dentist Friday, Jan 8': '2027-01-08',
+        'Dentist (Fri) 8 Jan': '2027-01-08',
+        'Dentist by Friday 08/01/2027': '2027-01-08',
+        'Dentist 8 Jan Friday': '2027-01-08',
+        'Black Friday 27 Nov 2027': '2027-11-27',
+      };
+      said.forEach((text, day) {
+        final p = parser.parseText(text);
+        expect(p.expiry, DateTime.parse(day), reason: text);
+        expect(p.title, text.startsWith('Black') ? 'Black Friday' : 'Dentist', reason: text);
+      });
+    });
+
+    test('a weekly day starts from, and isn’t moved by, another date', () {
+      const said = {
+        'Yoga every Monday': '2026-12-28',
+        'Yoga every Monday 11 Jan': '2027-01-11',
+        'Yoga every Monday from 5 Jan': '2027-01-11', // a Tuesday
+        'Yoga every Monday starting on the 4th': '2027-01-04',
+        'Yoga every Monday until 5 Mar': '2026-12-28',
+        'Yoga every Monday since 5 Oct': '2026-10-05',
+      };
+      said.forEach((text, day) {
+        final p = parser.parseText(text);
+        expect((p.title, p.recurrence), ('Yoga', Recurrence.weekly), reason: text);
+        expect(p.expiry, DateTime.parse(day), reason: text);
+      });
+    });
+
     test('names of days that aren’t dates', () {
       for (final text in [
         'Black Friday sale list',
@@ -372,6 +409,13 @@ void main() {
       expect(netflix.recurrence, Recurrence.monthly);
     });
 
+    test('a weekday looks back too after "since" and "expired"', () {
+      expect(date('Netflix monthly since Friday'), DateTime(2026, 12, 18));
+      expect(date('Loan since Friday'), isNull);
+      expect(date('Passport expired on Friday'), DateTime(2026, 12, 18));
+      expect(date('Passport expired Wednesday'), DateTime(2026, 12, 16)); // said on a Wednesday
+    });
+
     test('"expired" is a word for the date, and looks back', () {
       final p = parser.parseText('Passport expired 5 Nov');
       expect(p.title, 'Passport');
@@ -405,6 +449,15 @@ void main() {
       });
       final noDate = parser.parseText('Change filter every 6 months');
       expect((noDate.title, noDate.expiry), ('Change Filter Every 6 Months', null));
+    });
+
+    test('a subscription with a cadence there’s no repeat for isn’t monthly', () {
+      for (final often in ['every day', 'every weekday', 'every 2 weeks', 'every other week', 'fortnightly']) {
+        final p = parser.parseText('Netflix $often from 5 Jan');
+        expect((p.expiry, p.recurrence), (DateTime(2027, 1, 5), Recurrence.none), reason: often);
+        expect(p.title.toLowerCase(), 'netflix $often', reason: 'still there to read');
+      }
+      expect(parser.parseText('Daily Mail subscription 5 Jan').recurrence, Recurrence.monthly);
     });
 
     test('a class or a weekly habit isn’t a subscription', () {

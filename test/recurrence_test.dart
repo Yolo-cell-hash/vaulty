@@ -3,6 +3,17 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/smart_parser.dart';
 
 void main() {
+  // Only tells in a time zone where the clocks change: also run with
+  // TZ=America/New_York.
+  test('days are counted by the calendar, not in hours', () {
+    for (var i = 0; i < 400; i++) {
+      final day = DateTime(2026, 9, 23 + i);
+      expect(daysBetween(day, DateTime(2026, 9, 24 + i)), 1, reason: '$day');
+      expect(SmartParser(now: day).parseText('Call Joe tomorrow').expiry, DateTime(2026, 9, 24 + i), reason: '$day');
+    }
+    expect(daysBetween(DateTime(2027, 3, 14, 23), DateTime(2027, 3, 15, 1)), 1);
+  });
+
   group('occurrenceOnOrAfter', () {
     final today = DateTime(2026, 9, 23);
 

@@ -1753,10 +1753,7 @@ class _YearStrip extends StatelessWidget {
                                     message: '${m.title}, ${webDate(d)}',
                                     child: _Dot(
                                       hollow: m.isRecurring,
-                                      color: switch (urgencyFor(
-                                        d.difference(DateUtils.dateOnly(now)).inDays,
-                                        recurring: m.isRecurring,
-                                      )) {
+                                      color: switch (urgencyFor(daysBetween(now, d), recurring: m.isRecurring)) {
                                         Urgency.expired || Urgency.urgent => kHeroAlert,
                                         Urgency.soon => kHeroSoon,
                                         Urgency.chill => kOnHero.withValues(alpha: .92),

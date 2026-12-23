@@ -147,15 +147,18 @@ DateTime _clampedDay(int year, int month, int day) {
   return DateTime(year, month, day > last ? last : day);
 }
 
+/// Calendar days from [from] to [to]. Counted in UTC: where the clocks change,
+/// a local day isn't always 24 hours, and a short one would count as none.
+int daysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
 /// First occurrence of [anchor] repeating by [r] that falls on or after [from].
 DateTime occurrenceOnOrAfter(DateTime anchor, Recurrence r, DateTime from) {
   final a = DateTime(anchor.year, anchor.month, anchor.day);
   final f = DateTime(from.year, from.month, from.day);
   if (r == Recurrence.none || !a.isBefore(f)) return a;
   if (r == Recurrence.weekly) {
-    // In UTC: where the clocks change, a local week isn't always 7 × 24 hours.
-    final gone = DateTime.utc(f.year, f.month, f.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
-    return DateTime(a.year, a.month, a.day + (gone + 6) ~/ 7 * 7);
+    return DateTime(a.year, a.month, a.day + (daysBetween(a, f) + 6) ~/ 7 * 7);
   }
   // Always counted from the first date, so the 31st comes back after a short
   // month.
@@ -406,7 +409,10 @@ class Memory {
   }
 
   /// Whole days until [nextDate], relative to the local calendar day.
-  int? get daysLeft => nextDate?.difference(_today).inDays;
+  int? get daysLeft {
+    final next = nextDate;
+    return next == null ? null : daysBetween(_today, next);
+  }
 
   Urgency? get urgency {
     final d = daysLeft;
