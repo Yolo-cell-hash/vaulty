@@ -3,6 +3,17 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/smart_parser.dart';
 
 void main() {
+  // Only tells in a time zone where the clocks change: also run with
+  // TZ=America/New_York.
+  test('days are counted by the calendar, not in hours', () {
+    for (var i = 0; i < 400; i++) {
+      final day = DateTime(2026, 9, 23 + i);
+      expect(daysBetween(day, DateTime(2026, 9, 24 + i)), 1, reason: '$day');
+      expect(SmartParser(now: day).parseText('Call Joe tomorrow').expiry, DateTime(2026, 9, 24 + i), reason: '$day');
+    }
+    expect(daysBetween(DateTime(2027, 3, 14, 23), DateTime(2027, 3, 15, 1)), 1);
+  });
+
   group('occurrenceOnOrAfter', () {
     final today = DateTime(2026, 9, 23);
 
@@ -33,6 +44,41 @@ void main() {
     test('future anchors are returned as-is; one-offs never move', () {
       expect(occurrenceOnOrAfter(DateTime(2027, 1, 1), Recurrence.monthly, today), DateTime(2027, 1, 1));
       expect(occurrenceOnOrAfter(DateTime(2020, 1, 1), Recurrence.none, today), DateTime(2020, 1, 1));
+    });
+
+    test('weekly, on the same weekday', () {
+      final thursday = DateTime(2026, 9, 17);
+      expect(occurrenceOnOrAfter(thursday, Recurrence.weekly, today), DateTime(2026, 9, 24));
+      expect(occurrenceOnOrAfter(thursday, Recurrence.weekly, DateTime(2026, 9, 24)), DateTime(2026, 9, 24));
+      expect(occurrenceOnOrAfter(thursday, Recurrence.weekly, DateTime(2026, 9, 25)), DateTime(2026, 10, 1));
+      // Through both clock changes of a year, wherever this runs.
+      for (var i = 0; i < 400; i++) {
+        final from = DateTime(2026, 9, 17 + i);
+        final next = occurrenceOnOrAfter(thursday, Recurrence.weekly, from);
+        expect((next.weekday, next.hour), (DateTime.thursday, 0), reason: '$from');
+        expect(next.isBefore(from), isFalse, reason: '$from');
+        expect(next.isAfter(DateTime(from.year, from.month, from.day + 6)), isFalse, reason: '$from');
+      }
+    });
+
+    test('every 3 and 6 months, counted from the first date', () {
+      final jan = DateTime(2026, 1, 10);
+      expect(occurrenceOnOrAfter(jan, Recurrence.quarterly, today), DateTime(2026, 10, 10));
+      expect(occurrenceOnOrAfter(jan, Recurrence.halfYearly, today), DateTime(2027, 1, 10));
+      expect(occurrenceOnOrAfter(jan, Recurrence.halfYearly, DateTime(2026, 7, 10)), DateTime(2026, 7, 10));
+      expect(occurrenceOnOrAfter(jan, Recurrence.halfYearly, DateTime(2026, 7, 11)), DateTime(2027, 1, 10));
+      // The 31st comes back after a shorter month.
+      final late = DateTime(2026, 8, 31);
+      expect(occurrenceOnOrAfter(late, Recurrence.quarterly, today), DateTime(2026, 11, 30));
+      expect(occurrenceOnOrAfter(late, Recurrence.halfYearly, today), DateTime(2027, 2, 28));
+      expect(occurrenceOnOrAfter(late, Recurrence.halfYearly, DateTime(2027, 3, 1)), DateTime(2027, 8, 31));
+    });
+
+    test('are stored by name, and one this version doesn’t know reads as none', () {
+      for (final r in Recurrence.values) {
+        expect(Recurrence.fromDb(r.dbValue), r);
+      }
+      expect(Recurrence.fromDb('FORTNIGHTLY'), Recurrence.none);
     });
   });
 

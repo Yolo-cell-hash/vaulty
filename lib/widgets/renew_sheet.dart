@@ -100,7 +100,7 @@ class _RenewSheetState extends State<_RenewSheet> {
   Widget build(BuildContext context) {
     final c = context.vc;
     final fmt = DateFormat('EEEE, d MMMM yyyy');
-    final days = DateUtils.dateOnly(_date).difference(DateUtils.dateOnly(DateTime.now())).inDays;
+    final days = daysBetween(DateTime.now(), _date);
     return Padding(
       padding: EdgeInsets.fromLTRB(Space.page, 0, Space.page, MediaQuery.viewInsetsOf(context).bottom + 16),
       child: SafeArea(

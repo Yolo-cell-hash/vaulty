@@ -22,7 +22,7 @@ them off with `AccountService.enabledForTesting`.
   Signing in as another account over a vault that holds items asks to erase it first, and without a yes undoes the
   sign-in, so one account's items never go up to another. Deleting the account erases the vault from the phone, so
   nothing is left to go up to the next account signed in.
-- **Signing out** (You → Account) syncs once more, then erases the vault from the phone: items, photos, reminders, the
+- **Signing out** (You → Account) syncs once more, then erases the vault from the phone: items, photos, PDFs, reminders, the
   sync records and the owner. If anything hasn't reached the account (the ledgers show unsent items, deletes or
   photos, or the last sync failed), it warns first. The app returns to onboarding's sign-in; the phone's settings
   stay. Signing back in restores everything.
@@ -48,7 +48,7 @@ them off with `AccountService.enabledForTesting`.
   password, as Firebase requires. For Apple it also revokes Vaulty's Apple sign-in, which App Review checks. Once the
   account is gone, the phone is erased as at sign-out and the app returns to onboarding's sign-in. A delete that fails
   or is cancelled erases nothing.
-- **Delete all memories** (You, `VaultNotifier.deleteAll`) deletes every memory, photo, person and group, archived ones
+- **Delete all memories** (You, `VaultNotifier.deleteAll`) deletes every memory, photo, PDF, person and group, archived ones
   and those in their undo window included, and keeps the database, the sync ledgers, the owner, the keys and the
   settings. Sync then sees every id in the ledger as deleted here and sends tombstones, and the photo sweep deletes the
   server photos no item names, so the other phones and the account empty too and nobody needs approving again.
@@ -70,7 +70,7 @@ them off with `AccountService.enabledForTesting`.
   a change (after the undo window), on sign-in and from You → Account → Sync now, only in the foreground. A local
   ledger (`sync_items`) tells a delete here from a new item there. Deletes leave a tombstone. Deleting the account
   deletes the backup too.
-- **Photo cache** ([photo_cache.dart](lib/data/photo_cache.dart), schema v11): a phone keeps about 150 MB of photos.
+- **Photo cache** ([photo_cache.dart](lib/data/photo_cache.dart), schema v11): a phone keeps about 150 MB of photos and PDFs.
   Past that, photos not opened for a while leave the phone, but only ones already safe in the account (uploaded,
   listed by their item, not too big to back up); people's photos and anything opened in the last ten minutes stay.
   Opening one downloads it again (a spinner on the usual download placeholder); offline it shows a "cloud off"

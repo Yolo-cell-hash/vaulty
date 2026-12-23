@@ -235,9 +235,8 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
   Widget _row(_Candidate c) {
     final picked = _picked.contains(c.event.id);
     final repeats = switch (c.memory.recurrence) {
-      Recurrence.yearly => '  ·  Yearly',
-      Recurrence.monthly => '  ·  Monthly',
       Recurrence.none => '',
+      final r => '  ·  ${r.label}',
     };
     final where = c.event.calendarName.isEmpty ? '' : '  ·  ${c.event.calendarName}';
     return Semantics(

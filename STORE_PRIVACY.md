@@ -7,7 +7,7 @@ The answers to give in App Store Connect ("App Privacy") and Play Console ("Data
 1. **Google Analytics** (added December 2026) reports how the app is used, on both platforms. [ANALYTICS.md](ANALYTICS.md) lists every event. Google lists what its SDK collects here: [Android](https://support.google.com/analytics/answer/11582702), [iOS](https://support.google.com/analytics/answer/10285841).
 2. **Google ML Kit** text recognition is built to send diagnostics to Google: [Android](https://developers.google.com/ml-kit/android-data-disclosure), [iOS](https://developers.google.com/ml-kit/ios-data-disclosure).
 3. **Update checks** on iOS ask Apple's App Store lookup for Vaulty's own listing (see [Update checks](#update-checks)).
-4. **Accounts are required** (December 2026, [ACCOUNTS.md](ACCOUNTS.md)): Firebase Authentication keeps an account ID, the email address and the name if Apple or Google shares it. The vault goes to the account only encrypted on the phone, with keys we never hold (KEYS.md): sealed items in Firestore, sealed photos in Cloud Storage, the vault key sealed under the recovery key.
+4. **Accounts are required** (December 2026, [ACCOUNTS.md](ACCOUNTS.md)): Firebase Authentication keeps an account ID, the email address and the name if Apple or Google shares it. The vault goes to the account only encrypted on the phone, with keys we never hold (KEYS.md): sealed items in Firestore, sealed photos and PDFs in Cloud Storage, the vault key sealed under the recovery key.
 
 5. **The paid plan** (December 2026, [BILLING.md](BILLING.md)): our server keeps which store and plan an account paid with, when it renews or ends, and the store's purchase number. The stores take the payment. The answers below already include it, so they don't change on the day it goes on sale.
 6. **Invitations** (December 2026, [INVITES.md](INVITES.md)): our server keeps an account's invite code and which account invited it. Both are part of **User ID** below, used for App Functionality, so they add no new answer.
@@ -68,9 +68,9 @@ Choose these data types:
 | Diagnostics → **Performance Data** | ML Kit: latency and other performance metrics | No | No | Analytics |
 | Diagnostics → **Other Diagnostic Data** | ML Kit: device model and OS, app version, API configuration, event types, error codes | No | No | Analytics |
 
-The encrypted vault (sealed items, photos and vault key) is stored with us, but we hold no key to it. Apple counts data as collected when the developer can access it, so it is left out. ⚠️ Check Apple's current App Privacy guidance on end-to-end encrypted data before submitting; if in doubt, declare **User Content → Other User Content**, linked, for App Functionality.
+The encrypted vault (sealed items, photos, PDFs and vault key) is stored with us, but we hold no key to it. Apple counts data as collected when the developer can access it, so it is left out. ⚠️ Check Apple's current App Privacy guidance on end-to-end encrypted data before submitting; if in doubt, declare **User Content → Other User Content**, linked, for App Functionality.
 
-Everything else: **not collected**. That covers other contact info, readable user content, photos, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and payment details (the store handles those). Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
+Everything else: **not collected**. That covers other contact info, readable user content, photos, PDFs, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and payment details (the store handles those). Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
 
 The resulting label reads **"Data Linked to You: Purchases, Contact Info, Identifiers"** and **"Data Not Linked to You: Location, Identifiers, Usage Data, Diagnostics"**, with no tracking section. Add `NSPrivacyCollectedDataTypeEmailAddress`, `NSPrivacyCollectedDataTypeName` and `NSPrivacyCollectedDataTypeUserID` (linked, not tracking, App Functionality) to `ios/Runner/PrivacyInfo.xcprivacy` to match.
 
@@ -86,7 +86,7 @@ Also in App Store Connect:
 
 ## Google Play: Data safety
 
-Play counts data as **collected** only when it is transmitted off the device. The account is, and usage data is. The vault goes only end-to-end encrypted, which Play doesn't count as collected; OCR images and results never leave the phone. ⚠️ Confirm Play's guidance on end-to-end encrypted data still says so before relying on it.
+Play counts data as **collected** only when it is transmitted off the device. The account is, and usage data is. The vault goes only end-to-end encrypted, which Play doesn't count as collected; OCR images and results never leave the phone. That covers Play's **Files and docs** type too: a PDF someone adds goes up only sealed, like a photo. ⚠️ Confirm Play's guidance on end-to-end encrypted data still says so before relying on it.
 
 | Question | Answer |
 |---|---|
@@ -94,7 +94,7 @@ Play counts data as **collected** only when it is transmitted off the device. Th
 | Is all of the user data collected by your app encrypted in transit? | **Yes** |
 | Account creation | **My app allows users to create an account**: login via **Username and password** and **OAuth** (Apple and Google) |
 | Delete account URL | The website's `/delete-account/` page, for now https://vaulty-e33af.web.app/delete-account/ (required) |
-| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. **You → Delete all memories** also deletes every item and photo from the account while keeping the account. Usage data can't be tied to an account; turning the switch off resets its ID. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (You → Account → Delete account) and at the URL above. **You → Delete all memories** also deletes every item, photo and PDF from the account while keeping the account. Usage data can't be tied to an account; turning the switch off resets its ID. |
 
 | Data type | Collected | Shared | Ephemeral | Required | Purpose |
 |---|---|---|---|---|---|
@@ -133,7 +133,7 @@ Other Play Console items:
 |---|---|
 | Account: ID, email, name if shared, provider | To Firebase Authentication |
 | Vault items | Only sealed on the phone (each under its own key, locked by the vault key), to Firestore, with a version, a change time and a deleted flag. |
-| Photos | Only sealed on the phone, to Cloud Storage for Firebase |
+| Photos and PDFs | Only sealed on the phone, to Cloud Storage for Firebase. A PDF's file name goes inside its sealed item. |
 | Paid plan | The store's proof of purchase goes to our server, which checks it with Google or against Apple's signature and keeps the store, plan, dates and purchase number. The store gets a one-way code made from the account ID. |
 | Invitations | A friend's code goes to our server, which keeps the account's own code and which account invited it. The app never reads contacts: sharing goes through the phone's share sheet. |
 | Vault key | Only sealed under the recovery key, to Firestore; also to iCloud Keychain (iPhone) or Block Store (Android), in the user's own account |
@@ -141,7 +141,7 @@ Other Play Console items:
 | OCR text | Never, except as part of a sealed item |
 | Your name and reminder times | Never. Stored in the Keychain or Keystore. |
 | Usage data: screens, taps, goals, which features are on, rough counts | To Google Analytics, unless the person says no or switches it off |
-| Notifications | Local scheduler only. They show titles, never field values. |
+| Notifications | Local scheduler only. They show titles, never field values. Their buttons work on the phone. |
 | ML Kit diagnostics | Android: never, because their way out is removed. iOS: sent to Google, not linked to the person. |
 | Calendar events | Read on the phone when importing or showing them on the Radar, and not saved unless imported. The Vaulty calendar holds titles and dates only: on Android it's local to the phone; on iOS it syncs only if the user's calendars do, and the app says so first. |
 | Update check | Android: through the Play Store app. iOS: a lookup to Apple with the app's identifier and store country, nothing else. |

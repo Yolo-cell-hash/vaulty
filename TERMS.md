@@ -1,6 +1,6 @@
 # Vaulty Terms of Use
 
-_Last updated: 23 December 2026_
+_Last updated: 24 December 2026_
 
 > **Draft.** These terms need a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows them at /terms/.
 
@@ -38,7 +38,7 @@ Don't:
 
 - break the law with Vaulty, or store anything you have no right to hold;
 - try to get into another person's account or vault, or into our systems, beyond what Vaulty lets you do;
-- interfere with Vaulty, overload it, or get around its limits, such as the storage limit for photos;
+- interfere with Vaulty, overload it, or get around its limits, such as the storage limit for photos and PDFs;
 - copy, resell or reverse-engineer Vaulty, except where the law allows it.
 
 We may suspend or close an account that breaks these rules, and we'll tell you why unless the law stops us.
@@ -53,7 +53,7 @@ If you buy Vaulty Plus:
 - **Payment.** You buy it from the App Store or Google Play, which charges the account you use there. The store's own terms apply too. We never see your card details.
 - **Renewal.** It renews by itself each month or year, at the price then in force, until you cancel. If the price goes up, the store tells you first and asks you to agree where the law or its rules require that.
 - **Cancelling.** Cancel in the App Store's or Google Play's subscription settings, at least 24 hours before it renews. You keep the plan until the end of the time you've paid for. **Removing the app, signing out or deleting your Vaulty account doesn't cancel it.**
-- **When it ends.** Nothing is deleted. If you have more photos than the free room holds, they stay, and new ones wait on your phone until there's room.
+- **When it ends.** Nothing is deleted. If you have more photos and PDFs than the free room holds, they stay, and new ones wait on your phone until there's room.
 - **Refunds.** The store handles refunds, under its own rules and the law where you live. If a purchase is refunded, the plan ends. [TO FILL: the lawyer should check the EU and UK 14-day right to withdraw and how the stores handle it.]
 - **One account.** A plan belongs to one Vaulty account at a time, and works on every phone signed in to it.
 

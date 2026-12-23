@@ -42,7 +42,7 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 class _VaultyAppState extends ConsumerState<VaultyApp> {
   late final AppLifecycleListener _lifecycle;
   final _screens = ScreenObserver();
-  StreamSubscription<String>? _taps;
+  StreamSubscription<ReminderTap>? _taps;
   bool _obscured = false;
   DateTime? _hiddenAt;
 
@@ -62,8 +62,8 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   Future<void> _openLaunchNotification() async {
     try {
       await NotificationService.init();
-      final payload = NotificationService.takeLaunchPayload();
-      if (payload != null) _openFromNotification(payload);
+      final tap = NotificationService.takeLaunchTap();
+      if (tap != null) _openFromNotification(tap);
     } catch (e) {
       debugPrint('notifications unavailable: $e');
     }
@@ -76,16 +76,38 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     super.dispose();
   }
 
-  void _openFromNotification(String payload) {
+  void _openFromNotification(ReminderTap tap) {
     if (!ref.read(settingsProvider).onboarded) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = rootNavigatorKey.currentState;
       if (nav == null) return;
       // Back from the item lands on home, not on whatever was open before.
       nav.popUntil((r) => r.isFirst);
-      nav.push(screenRoute<void>(AppScreen.item, (_) => MemoryDetailScreen(memoryId: payload)));
-      Analytics.track(UsageEvent.notificationOpened(NudgeKind.item));
+      nav.push(
+        screenRoute<void>(
+          AppScreen.item,
+          (_) => MemoryDetailScreen(memoryId: tap.memoryId, renewDue: tap.renewed ? tap.note?.due : null),
+        ),
+      );
+      final note = tap.note;
+      Analytics.track(
+        tap.renewed && note != null
+            ? UsageEvent.reminderButton(ReminderButton.renewed, daysLeft: note.daysLeft, snoozed: note.snoozed)
+            : UsageEvent.notificationOpened(NudgeKind.item, snoozed: note?.snoozed ?? false),
+      );
     });
+  }
+
+  /// A reminder may have been put off from its button while the app was in the
+  /// background: say so in usage data, and plan reminders with it.
+  Future<void> _pickUpLaterTaps() async {
+    if (!ref.read(settingsProvider).onboarded) return;
+    // Null until the choice about usage data is known; its first answer picks
+    // the taps up instead (usageProvider).
+    final tapped = ref.read(usageAllowedProvider) != null && await reportLaterTaps() > 0;
+    // One that was saved but never scheduled comes back whatever that choice.
+    if (!tapped && !await NotificationService.lostSnooze()) return;
+    if (mounted && ref.read(vaultProvider).hasValue) ref.read(vaultProvider.notifier).reschedule();
   }
 
   void _onLifecycle(AppLifecycleState s) {
@@ -93,6 +115,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     if (s == AppLifecycleState.resumed) ref.invalidate(calendarAccessProvider);
     // Item sync listens only while the app is open (does nothing with accounts off).
     if (s == AppLifecycleState.resumed) ref.read(itemSyncProvider.notifier).resumed();
+    if (s == AppLifecycleState.resumed) unawaited(_pickUpLaterTaps());
     if (s == AppLifecycleState.paused) ref.read(itemSyncProvider.notifier).paused();
     final settings = ref.read(settingsProvider);
     if (!settings.lockEnabled || AuthService.externalFlowActive) {

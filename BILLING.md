@@ -19,7 +19,7 @@ trace of the plan and never talks to either store about purchases.
 
 Rules worth knowing:
 
-- **Nothing is deleted when a plan ends.** Photos stay; new ones wait on the phone until there's room.
+- **Nothing is deleted when a plan ends.** Photos and PDFs stay; new ones wait on the phone until there's room.
 - **One purchase, one account.** A second account can't use it until the first is deleted. **Restore purchases** can move
   one that no account is using.
 - **Paid, but the server can't be reached:** the app keeps the purchase unfinished and tries again by itself. If no account

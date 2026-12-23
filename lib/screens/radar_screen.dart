@@ -69,26 +69,26 @@ class RadarScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _Stat(value: groups[2].$2.length, label: 'Soon'),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _Stat(value: groups[3].$2.length, label: 'Later'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Stat(value: urgent, label: 'Urgent', color: urgent > 0 ? c.danger : null),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Stat(value: groups[2].$2.length, label: 'Soon'),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Stat(value: groups[3].$2.length, label: 'Later'),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
+        ),
         if (radar.isEmpty && events.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -134,7 +134,7 @@ class RadarScreen extends ConsumerWidget {
             child: Text(
               radar.isEmpty
                   ? ''
-                  : 'Swipe right when you’ve renewed something, left to archive. Birthdays and subscriptions roll over on their own.',
+                  : 'Swipe right when you’ve renewed something, left to archive. Birthdays and anything that repeats roll over on their own.',
               style: context.type.caption.copyWith(color: c.inkFaint),
             ),
           ),
@@ -200,7 +200,7 @@ class _SwipeToArchive extends ConsumerWidget {
     // Nothing to swipe while the vault is read-only.
     if (ref.watch(readOnlyProvider)) return child;
     final c = context.vc;
-    final renewable = !memory.isRecurring;
+    final renewable = memory.canRenew;
     if (context.isCupertino) {
       // iOS rows reveal buttons: tap one, or swipe all the way through.
       return SwipeActions(

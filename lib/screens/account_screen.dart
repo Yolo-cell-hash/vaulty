@@ -123,14 +123,14 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  /// Every item is sealed on this phone before it goes; photos stay here.
+  /// Every item is sealed on this phone before it goes, photos and PDFs too.
   static String _syncLine(SyncStatus sync) {
     if (sync.running) return 'Syncing…';
     if (sync.error != null) return sync.error!;
     if (sync.photoNote != null) return sync.photoNote!;
     if (sync.live) return 'Up to date. Changes reach your other phones on their own';
-    if (sync.lastSynced != null) return 'Up to date. Items and photos are encrypted before they leave this phone';
-    return 'Items and photos are encrypted before they leave this phone';
+    if (sync.lastSynced != null) return 'Up to date. Items, photos and PDFs are encrypted before they leave this phone';
+    return 'Items, photos and PDFs are encrypted before they leave this phone';
   }
 
   /// Conflict copies to look at, oldest first.
@@ -334,7 +334,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 }
 
-/// How full photo storage is, as a percentage only.
+/// How full photo and PDF storage is, as a percentage only.
 class _StorageCard extends ConsumerWidget {
   const _StorageCard();
 
@@ -377,11 +377,11 @@ class _StorageCard extends ConsumerWidget {
                 Text(
                   used >= 1
                       ? Billing.enabled && use.planQuota == null
-                            ? 'New photos stay on this phone until you remove some or get more room.'
-                            : 'New photos stay on this phone until you remove some.'
+                            ? 'New photos and PDFs stay on this phone until you remove some or get more room.'
+                            : 'New photos and PDFs stay on this phone until you remove some.'
                       : use.doubled || use.planQuota != null
-                      ? 'Storage is almost full. Removing photos you no longer need frees space.'
-                      : 'Storage is almost full. Invite a friend to double it, or remove photos you no longer need.',
+                      ? 'Storage is almost full. Removing photos and PDFs you no longer need frees space.'
+                      : 'Storage is almost full. Invite a friend to double it, or remove photos and PDFs you no longer need.',
                   style: context.type.caption,
                 ),
               ],

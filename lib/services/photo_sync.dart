@@ -12,6 +12,10 @@ import 'vault_keys.dart';
 
 /// Encrypted photo sync (phase 2 of the online plan).
 ///
+/// PDFs travel exactly the same way: everything here called a photo is any
+/// file kept with an item, and a PDF only adds its file name to the sealed
+/// box ([PhotoRef.name]).
+///
 /// Each photo gets its own random 256-bit key, made on the phone the first
 /// time the photo is backed up. The photo is sealed under that key
 /// (XChaCha20-Poly1305, associated data `vaulty/v1/photo/<uid>/<photoId>`)
@@ -407,10 +411,14 @@ class PhotoSync {
 /// One photo as an item's sealed box names it.
 @immutable
 class PhotoRef {
-  const PhotoRef({required this.id, required this.mimeType, required this.key, required this.size});
+  const PhotoRef({required this.id, required this.mimeType, required this.key, required this.size, this.name});
 
   final String id;
   final String mimeType;
+
+  /// A PDF's own file name; null for photos. Sealed with the item, so the
+  /// server never sees it. Phones from before PDFs leave it out.
+  final String? name;
 
   /// The photo's own key, readable only inside the item's sealed box.
   final Uint8List key;
@@ -418,7 +426,20 @@ class PhotoRef {
   /// Size of the sealed photo on the server, in bytes.
   final int size;
 
-  Map<String, Object> toJson() => {'id': id, 'mimeType': mimeType, 'key': base64Encode(key), 'size': size};
+  /// The same file, named [name] when this one has no name of its own.
+  PhotoRef named(String? name) =>
+      this.name != null || name == null ? this : PhotoRef(id: id, mimeType: mimeType, key: key, size: size, name: name);
+
+  /// What a device shows for this file until it has downloaded.
+  Attachment get placeholder => Attachment(id: id, filePath: '', mimeType: mimeType, name: name);
+
+  Map<String, Object> toJson() => {
+    'id': id,
+    'mimeType': mimeType,
+    'key': base64Encode(key),
+    'size': size,
+    'name': ?name,
+  };
 
   /// Null for anything that isn't a well-formed entry.
   static PhotoRef? fromJson(Object? raw) {
@@ -434,7 +455,14 @@ class PhotoRef {
     if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead || size > PhotoSync.maxSealedBytes) {
       return null;
     }
-    return PhotoRef(id: id, mimeType: mime, key: bytes, size: size);
+    final name = raw['name'];
+    return PhotoRef(
+      id: id,
+      mimeType: mime,
+      key: bytes,
+      size: size,
+      name: name is String ? Attachment.cleanName(name) : null,
+    );
   }
 }
 
@@ -587,12 +615,13 @@ abstract final class PhotoMerge {
       final listable = record != null && record.uploaded && !record.localOnly;
       final theirs = there[a.id];
       if (theirs != null) {
-        listing.add(theirs);
-        kept.add(a);
+        // A phone from before PDFs drops the name when it saves the item.
+        listing.add(theirs.named(a.name));
+        kept.add(a.name == null ? a.withName(theirs.name) : a);
       } else if (!listable) {
         kept.add(a); // Not uploaded yet, or too big: stays here, unlisted.
       } else if (!record.listed) {
-        listing.add(record.ref); // Added here.
+        listing.add(record.ref.named(a.name)); // Added here.
         kept.add(a);
       }
       // Otherwise the agreed copy named it and the server's doesn't: removed
@@ -602,7 +631,7 @@ abstract final class PhotoMerge {
       if (here.contains(r.id)) continue;
       if (records[r.id]?.listed ?? false) continue; // Removed here.
       listing.add(r); // Added on another phone: a placeholder until it arrives.
-      kept.add(Attachment(id: r.id, filePath: '', mimeType: r.mimeType));
+      kept.add(r.placeholder);
     }
     return (listing: listing, local: kept);
   }
@@ -611,6 +640,6 @@ abstract final class PhotoMerge {
   /// only as a tombstone): every uploaded one.
   static List<PhotoRef> listable(List<Attachment> local, Map<String, PhotoRecord> records) => [
     for (final a in local)
-      if (records[a.id] case final r? when r.uploaded && !r.localOnly) r.ref,
+      if (records[a.id] case final r? when r.uploaded && !r.localOnly) r.ref.named(a.name),
   ];
 }

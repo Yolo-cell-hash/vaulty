@@ -10,6 +10,7 @@ import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/analytics.dart';
 import 'package:vaulty/services/consent_region.dart';
 import 'package:vaulty/services/firebase_ios.dart';
+import 'package:vaulty/services/pdf_file.dart';
 import 'package:vaulty/services/personalization.dart';
 import 'package:vaulty/services/plan.dart';
 import 'package:vaulty/services/settings.dart';
@@ -87,7 +88,13 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.deleteUndone(),
   UsageEvent.itemArchived(archived: true),
   UsageEvent.itemArchived(archived: false),
-  UsageEvent.itemRenewed(),
+  for (final fromReminder in [true, false]) UsageEvent.itemRenewed(fromReminder: fromReminder),
+  for (final r in PdfImportResult.values) UsageEvent.pdfImported(r, scanned: true),
+  UsageEvent.pdfAdded(isNew: true),
+  for (final r in PdfRefusal.values) UsageEvent.pdfRefused(r),
+  for (final r in PdfResult.values) UsageEvent.pdfOpened(r, hadPassword: false, downloaded: true),
+  for (final b in ReminderButton.values)
+    for (final days in [-3, 0, 1, 30]) UsageEvent.reminderButton(b, daysLeft: days, snoozed: true),
   UsageEvent.secretRevealed(),
   UsageEvent.detailCopied(),
   UsageEvent.searched(found: 0),
@@ -106,7 +113,7 @@ List<UsageEvent> everyEvent() => [
   UsageEvent.calendarSync(on: true),
   UsageEvent.calendarOnRadar(on: true),
   UsageEvent.calendarEventOpened(),
-  for (final k in NudgeKind.values) UsageEvent.notificationOpened(k),
+  for (final k in NudgeKind.values) UsageEvent.notificationOpened(k, snoozed: true),
   UsageEvent.remindersChanged(),
   UsageEvent.appLock(on: true),
   for (final t in ThemeMode.values) UsageEvent.themeChanged(t),
@@ -136,11 +143,7 @@ void main() {
   group('what is sent', () {
     test('never includes anything from the vault', () {
       final vault = [item(expiry: DateTime(2031, 3, 15)), item(secret: true)];
-      final profile = usageProfile(
-        AppSettings(name: 'PRIVATE name', goals: Goals.all),
-        vault,
-        people: 1,
-      );
+      final profile = usageProfile(AppSettings(name: 'PRIVATE name', goals: Goals.all), vault, people: 1);
       final all = '${everyEvent()} $profile';
       expect(all, isNot(contains('PRIVATE')));
       expect(all, isNot(contains('2031')));
@@ -194,8 +197,29 @@ void main() {
         'repeats': 'yearly',
         'is_secret': 'no',
         'has_photo': 'yes',
+        'has_pdf': 'no',
         'has_person_or_tag': 'yes',
       });
+    });
+
+    test('a PDF is told apart from a photo, and never named', () {
+      const pdf = Attachment(id: 'p', filePath: 'p.vault', mimeType: Attachment.pdfType, name: 'PRIVATE.pdf');
+      final event = UsageEvent.itemEdited(item().copyWith(attachments: const [pdf]));
+      expect((event.details['has_photo'], event.details['has_pdf']), ('no', 'yes'));
+      expect('$event', isNot(contains('PRIVATE')));
+      final profile = usageProfile(const AppSettings(), [
+        item().copyWith(attachments: const [pdf]),
+        item(),
+      ], people: 0);
+      expect((profile[UsageProperty.photoCount], profile[UsageProperty.pdfCount]), ('1-3', '1-3'));
+    });
+
+    test('a reminder button says which, and roughly how long was left', () {
+      Map<String, String> details(int days) =>
+          UsageEvent.reminderButton(ReminderButton.remindTomorrow, daysLeft: days, snoozed: false).details;
+      expect(details(30), {'button': 'remind_tomorrow', 'days_left': '11-30', 'is_snoozed': 'no'});
+      expect(details(0)['days_left'], '0');
+      expect(details(-2)['days_left'], 'passed');
     });
 
     test('a vault is rough numbers and which features are on', () {
@@ -324,16 +348,32 @@ void main() {
 
       test('is asked on and after the date, by region', () {
         for (final now in [start, start.add(const Duration(days: 400))]) {
-          expect(mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: now), isTrue, reason: '$now');
-          expect(mustAskFirst(country: 'in', timeZone: null, now: now), isTrue, reason: '$now');
-          expect(mustAskFirst(country: 'IN', timeZone: 'America/New_York', now: now), isTrue, reason: '$now');
+          expect(
+            mustAskFirst(country: 'IN', timeZone: 'Asia/Kolkata', now: now),
+            isTrue,
+            reason: '$now',
+          );
+          expect(
+            mustAskFirst(country: 'in', timeZone: null, now: now),
+            isTrue,
+            reason: '$now',
+          );
+          expect(
+            mustAskFirst(country: 'IN', timeZone: 'America/New_York', now: now),
+            isTrue,
+            reason: '$now',
+          );
         }
       });
 
       test('or by time zone, old name included', () {
         expect(mustAskFirst(country: 'US', timeZone: 'Asia/Kolkata', now: start), isTrue);
         expect(mustAskFirst(country: 'US', timeZone: 'Asia/Calcutta', now: start), isTrue);
-        expect(mustAskFirst(country: 'GB', timeZone: 'Asia/Kolkata', now: lastMomentBefore), isTrue, reason: 'Europe still asks');
+        expect(
+          mustAskFirst(country: 'GB', timeZone: 'Asia/Kolkata', now: lastMomentBefore),
+          isTrue,
+          reason: 'Europe still asks',
+        );
       });
 
       test('a local time is compared as the same moment', () {

@@ -158,7 +158,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       const SizedBox(height: 22),
       const FeatureLine(glyph: G.phone, text: 'One plan for all the phones on your account'),
       const FeatureLine(glyph: G.lock, text: 'Encrypted on your phone first, so we can’t see them'),
-      const FeatureLine(glyph: G.archive, text: 'If you stop paying, nothing is deleted. New photos wait for room'),
+      const FeatureLine(
+        glyph: G.archive,
+        text: 'If you stop paying, nothing is deleted. New photos and PDFs wait for room',
+      ),
       const SizedBox(height: 14),
       if (ended != null) ...[
         NoteCard(

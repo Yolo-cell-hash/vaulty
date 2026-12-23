@@ -113,7 +113,11 @@ void main() {
           if (c.method == 'zonedSchedule') c.arguments as Map,
       ];
       expect(scheduled, isNotEmpty);
-      expect(scheduled.map((a) => a['payload']).toSet(), {'passport'}, reason: 'no backup reminder is scheduled');
+      expect(
+        {for (final a in scheduled) NotificationService.memoryIdFrom(a['payload'] as String)},
+        {'passport'},
+        reason: 'no backup reminder is scheduled',
+      );
       final channels = {for (final a in scheduled) ((a['platformSpecifics'] as Map)['channelId'])};
       expect(channels, {'expiry_radar'});
     });
@@ -125,7 +129,7 @@ void main() {
       expect(NotificationService.memoryIdFrom('vaulty:backup'), isNull);
     });
 
-    test('an item reminder opens its memory', () {
+    test('an item reminder opens its memory, scheduled by an older build or not', () {
       expect(NotificationService.memoryIdFrom('passport'), 'passport');
     });
 

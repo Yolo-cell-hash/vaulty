@@ -693,12 +693,15 @@ class VChip extends StatelessWidget {
               VIcon(icon!, size: 15, color: selected ? c.onInk : c.inkSoft),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
-              style: context.type.caption.copyWith(
-                fontSize: 13.5,
-                color: selected ? c.onInk : c.ink,
-                fontWeight: FontWeight.w500,
+            // With large text, a long label wraps instead of running off the phone.
+            Flexible(
+              child: Text(
+                label,
+                style: context.type.caption.copyWith(
+                  fontSize: 13.5,
+                  color: selected ? c.onInk : c.ink,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],
