@@ -127,7 +127,12 @@ void main() {
     test('adding someone already there gives them the photo instead of a second person', () async {
       await container.read(vaultProvider.future);
       final vault = container.read(vaultProvider.notifier);
-      await vault.save(memory('a', tags: const [Tag(id: 't-mom', name: 'Mom', kind: TagKind.person)]));
+      await vault.save(
+        memory(
+          'a',
+          tags: const [Tag(id: 't-mom', name: 'Mom', kind: TagKind.person)],
+        ),
+      );
       final photo = await AttachmentStore.importBytes(photoBytes, id: 'p1');
 
       final again = await vault.addPerson('mom', photo: photo);
@@ -254,10 +259,7 @@ void main() {
             tagsProvider.overrideWith((ref) async => tags),
             archivedProvider.overrideWith((ref) async => const []),
           ],
-          child: MaterialApp(
-            theme: AppTheme.build(Brightness.light),
-            home: child,
-          ),
+          child: MaterialApp(theme: AppTheme.build(Brightness.light), home: child),
         ),
       );
       await tester.pump();
@@ -364,7 +366,9 @@ void main() {
       await pump(
         tester,
         const TagScreen(tagId: 't-mom'),
-        items: [memory('a', tags: const [mom])],
+        items: [
+          memory('a', tags: const [mom]),
+        ],
       );
 
       for (final chip in ['Birthday', 'Date', 'Fact', 'Size', 'Photo', 'Type it']) {

@@ -263,7 +263,7 @@ class MeScreen extends ConsumerWidget {
               ListRow(
                 title: 'Delete all memories',
                 subtitle: account == null
-                    ? 'Every memory, photo, person and group on this phone'
+                    ? 'Every memory, photo, PDF, person and group on this phone'
                     : 'From this phone, your other phones and your account',
                 glyph: G.trash,
                 danger: true,
@@ -331,7 +331,7 @@ class MeScreen extends ConsumerWidget {
           title: 'Sync with ${home.name}?',
           message:
               'Your phone keeps its calendars in ${home.name}, so the Vaulty calendar will sync there too. '
-              'It holds titles and dates only. Details, numbers and photos stay in Vaulty.',
+              'It holds titles and dates only. Details, numbers, photos and PDFs stay in Vaulty.',
           confirm: 'Turn on',
         );
         if (!ok) return;
@@ -445,9 +445,9 @@ class MeScreen extends ConsumerWidget {
       context,
       title: 'Delete all memories?',
       message: signedIn
-          ? 'Every memory, photo, person and group will be deleted here, on your other phones and from your '
+          ? 'Every memory, photo, PDF, person and group will be deleted here, on your other phones and from your '
                 'account. Your account, recovery key and settings stay. This can’t be undone.'
-          : 'Every memory, photo, person and group will be deleted from this phone. Your settings stay. '
+          : 'Every memory, photo, PDF, person and group will be deleted from this phone. Your settings stay. '
                 'This can’t be undone.',
       confirm: 'Delete all',
     );

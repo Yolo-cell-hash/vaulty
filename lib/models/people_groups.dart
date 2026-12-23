@@ -48,7 +48,10 @@ class PeopleGroup {
 
   @override
   bool operator ==(Object other) =>
-      other is PeopleGroup && other.id == id && other.name == name && other.itemIds.length == itemIds.length &&
+      other is PeopleGroup &&
+      other.id == id &&
+      other.name == name &&
+      other.itemIds.length == itemIds.length &&
       other.itemIds.containsAll(itemIds);
 
   @override
@@ -86,7 +89,11 @@ List<PeopleGroup> groupsFrom(Iterable<Memory> hidden) {
     final sorted = [...items]..sort(oldestFirst);
     groups.add((
       sorted.first,
-      PeopleGroup(id: sorted.first.id, name: cleanGroupName(sorted.first.title), itemIds: {for (final m in sorted) m.id}),
+      PeopleGroup(
+        id: sorted.first.id,
+        name: cleanGroupName(sorted.first.title),
+        itemIds: {for (final m in sorted) m.id},
+      ),
     ));
   }
   groups.sort((a, b) => oldestFirst(a.$1, b.$1));

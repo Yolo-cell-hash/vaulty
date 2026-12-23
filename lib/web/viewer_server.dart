@@ -164,7 +164,7 @@ class FirestoreViewerServer implements ViewerServer {
     } on FirebaseException catch (e) {
       throw switch (e.code) {
         'permission-denied' || 'unauthenticated' || 'unauthorized' => const ViewerSessionGone(),
-        'quota-exceeded' => const ViewerServerError('Your photo storage is full.'),
+        'quota-exceeded' => const ViewerServerError('Your photo and PDF storage is full.'),
         'unavailable' || 'deadline-exceeded' || 'retry-limit-exceeded' => const ViewerServerError(
           'Couldn’t reach Vaulty. Check your connection and try again.',
         ),

@@ -328,6 +328,38 @@ void main() {
     expect(parser.parseText('Wall paint #F4EFE6').tags, isEmpty);
   });
 
+  test('a document that runs out is a document, whatever it costs a month', () {
+    final lease = parser.parseOcr('Residential Lease\nExpiry date: 14 March 2027\nMonthly rent: 1,250');
+    expect((lease.category, lease.recurrence), (MemoryCategory.expiryDoc, Recurrence.none));
+    expect(lease.expiry, DateTime(2027, 3, 14));
+    final policy = parser.parseOcr('CAR INSURANCE POLICY\nValid until: 09 February 2027\nAnnual premium: 12,499');
+    expect((policy.category, policy.recurrence), (MemoryCategory.expiryDoc, Recurrence.none));
+    final bill = parser.parseOcr('Netflix membership\nBilled monthly\nRenews on 5 January 2027');
+    expect((bill.category, bill.recurrence), (MemoryCategory.subscription, Recurrence.monthly));
+  });
+
+  test('words about something else running out don’t make a renewal a one-off', () {
+    for (final text in [
+      'Monthly subscription contract\nRenews on 5 January 2027\nUnused credits expire after cancellation',
+      'Monthly membership contract\nExpires if unpaid. Renews on 5 January 2027',
+    ]) {
+      final p = parser.parseOcr(text);
+      expect(p.expiry, DateTime(2027, 1, 5));
+      expect((p.category, p.recurrence), (MemoryCategory.subscription, Recurrence.monthly), reason: text);
+    }
+    final lease = parser.parseOcr('Residential Lease\nMonthly rent: 1,250\nEnd date: 14 March 2027');
+    expect((lease.expiry, lease.recurrence), (DateTime(2027, 3, 14), Recurrence.none));
+  });
+
+  test('an amount keeps its commas, and other commas still end a value', () {
+    String? value(String text) => parser.parseOcr(text).fields.firstOrNull?.$2;
+    expect(value('Lease\nMonthly rent: 1,250'), '1,250');
+    expect(value('Policy\nPremium: 12,499.50, paid yearly'), '12,499.50');
+    expect(value('Policy\nSum insured: ₹5,00,000'), '₹5,00,000');
+    expect(value('Sizes: 8, 9, 10'), '8');
+    expect(value('Seats: 12,14'), '12');
+  });
+
   test('search terms strip filler', () {
     expect(MemoryRepository.searchTerms("What's Mom's shoe size?"), ['mom', 'shoe', 'size']);
     expect(MemoryRepository.searchTerms('Passport expiry'), ['passport', 'exp']);

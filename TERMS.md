@@ -1,6 +1,6 @@
 # Vaulty Terms of Use
 
-_Last updated: 18 December 2026_
+_Last updated: 22 December 2026_
 
 > **Draft.** These terms need a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows them at /terms/.
 
@@ -38,7 +38,7 @@ Don't:
 
 - break the law with Vaulty, or store anything you have no right to hold;
 - try to get into another person's account or vault, or into our systems, beyond what Vaulty lets you do;
-- interfere with Vaulty, overload it, or get around its limits, such as the storage limit for photos;
+- interfere with Vaulty, overload it, or get around its limits, such as the storage limit for photos and PDFs;
 - copy, resell or reverse-engineer Vaulty, except where the law allows it.
 
 We may suspend or close an account that breaks these rules, and we'll tell you why unless the law stops us.

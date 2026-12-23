@@ -113,7 +113,12 @@ abstract final class VaultCrypto {
       nonce: randomBytes(_nonceLength),
       aad: utf8.encode(aad),
     );
-    return Uint8List.fromList([version, ...box.nonce, ...box.cipherText, ...box.mac.bytes]);
+    final cipherText = box.cipherText;
+    return Uint8List(overhead + cipherText.length)
+      ..[0] = version
+      ..setAll(1, box.nonce)
+      ..setAll(1 + _nonceLength, cipherText)
+      ..setAll(1 + _nonceLength + cipherText.length, box.mac.bytes);
   }
 
   static Future<Uint8List> open(List<int> sealed, {required List<int> key, required String aad}) async {
@@ -154,10 +159,19 @@ abstract final class VaultCrypto {
   }
 
   /// An item's own key sealed under the vault key, to keep next to the item.
-  static Future<Uint8List> sealItemKey(List<int> itemKey, List<int> vaultKey, {required String uid, required String itemId}) =>
-      seal(itemKey, key: vaultKey, aad: itemKeyAad(uid, itemId));
+  static Future<Uint8List> sealItemKey(
+    List<int> itemKey,
+    List<int> vaultKey, {
+    required String uid,
+    required String itemId,
+  }) => seal(itemKey, key: vaultKey, aad: itemKeyAad(uid, itemId));
 
-  static Future<Uint8List> openItemKey(List<int> sealed, List<int> vaultKey, {required String uid, required String itemId}) async {
+  static Future<Uint8List> openItemKey(
+    List<int> sealed,
+    List<int> vaultKey, {
+    required String uid,
+    required String itemId,
+  }) async {
     final key = await open(sealed, key: vaultKey, aad: itemKeyAad(uid, itemId));
     if (key.length != keyLength) throw const SealError();
     return key;
@@ -183,15 +197,37 @@ abstract final class VaultCrypto {
 
   /// A photo's bytes sealed under that photo's own key. Photos never change,
   /// so there's no version: the photo id alone names the box.
-  static Future<Uint8List> sealPhoto(List<int> bytes, List<int> photoKey, {required String uid, required String photoId}) =>
-      seal(bytes, key: photoKey, aad: photoAad(uid, photoId));
+  static Future<Uint8List> sealPhoto(
+    List<int> bytes,
+    List<int> photoKey, {
+    required String uid,
+    required String photoId,
+  }) => _offMain(_sealJob, (bytes, photoKey, photoAad(uid, photoId)));
 
-  static Future<Uint8List> openPhoto(List<int> sealed, List<int> photoKey, {required String uid, required String photoId}) =>
-      open(sealed, key: photoKey, aad: photoAad(uid, photoId));
+  static Future<Uint8List> openPhoto(
+    List<int> sealed,
+    List<int> photoKey, {
+    required String uid,
+    required String photoId,
+  }) => _offMain(_openJob, (sealed, photoKey, photoAad(uid, photoId)));
+
+  static Future<Uint8List> _sealJob(_Job job) => seal(job.$1, key: job.$2, aad: job.$3);
+  static Future<Uint8List> _openJob(_Job job) => open(job.$1, key: job.$2, aad: job.$3);
+
+  /// A large file (a PDF can be 10 MB) is worked on in another isolate, so
+  /// the screen never freezes while it's sealed or opened. Browsers have none
+  /// and do it in place.
+  static Future<Uint8List> _offMain(Future<Uint8List> Function(_Job) work, _Job job) =>
+      job.$1.length < _inBackground ? work(job) : compute(work, job);
+
+  static const _inBackground = 1024 * 1024;
 
   /// Bytes a sealed box adds: the version byte, the nonce and the tag.
   static const overhead = 1 + _nonceLength + _tagLength;
 }
+
+/// Bytes to seal or open, the key, and the associated data.
+typedef _Job = (List<int>, List<int>, String);
 
 /// Handing the vault key to a new phone (KEYS.md, device approval).
 ///
