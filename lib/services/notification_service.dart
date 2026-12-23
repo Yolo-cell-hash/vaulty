@@ -37,7 +37,9 @@ List<PlannedReminder> planReminders(List<Memory> memories, ReminderDefaults defa
     final offsets = m.effectiveOffsets(defaults);
     if (offsets.isEmpty) continue;
     final minutes = m.effectiveMinutes(defaults);
-    for (final occurrence in m.upcomingDates(m.isRecurring ? 2 : 1)) {
+    // Weekly ones a month ahead: opening the app plans the rest.
+    final count = m.recurrence == Recurrence.weekly ? 4 : (m.isRecurring ? 2 : 1);
+    for (final occurrence in m.upcomingDates(count)) {
       for (final days in offsets) {
         final at = DateTime(occurrence.year, occurrence.month, occurrence.day - days, minutes ~/ 60, minutes % 60);
         if (at.isAfter(now)) planned.add(PlannedReminder(m, occurrence, days, at));
@@ -168,7 +170,7 @@ class NotificationService {
       final (m, occurrence, days) = (p.memory, p.occurrence, p.offsetDays);
       final at = tz.TZDateTime.from(p.at, tz.local);
       final id = rnd.nextInt(1 << 30);
-      final (title, body) = _copy(m, occurrence, days);
+      final (title, body) = reminderWords(m, occurrence, days);
       try {
         await _plugin.zonedSchedule(
           id: id,
@@ -194,7 +196,9 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  static (String, String) _copy(Memory m, DateTime occurrence, int days) {
+  /// The title and text of a reminder [days] before [occurrence].
+  @visibleForTesting
+  static (String, String) reminderWords(Memory m, DateTime occurrence, int days) {
     final t = m.title;
     String inDays(String verb) => switch (days) {
       0 => '$verb today',
@@ -213,6 +217,20 @@ class NotificationService {
         7 => ('$t is in a week', 'Perfect time to plan something.'),
         _ => ('$t is in $days days', 'Early birds get the best gifts.'),
       };
+    }
+    switch (m.dateKind) {
+      case DateKind.event:
+        return (
+          inDays('$t is'),
+          days == 0 ? 'It’s today. Details are in your vault.' : 'A heads-up, so it doesn’t sneak up on you.',
+        );
+      case DateKind.due:
+        return (
+          inDays('$t is due'),
+          days == 0 ? 'Last call. Sort it out today, then relax.' : 'Sort it out early and forget about it.',
+        );
+      case DateKind.expiry:
+        break;
     }
     if (m.isRecurring) {
       return (

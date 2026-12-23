@@ -415,7 +415,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                     Text(e == null ? 'Add a date' : dateFmt.format(e), style: context.type.item),
                     const SizedBox(height: 2),
                     Text(
-                      e == null ? 'Expiry, renewal, birthday…' : 'Tap to change the date',
+                      e == null ? 'Expiry, appointment, birthday…' : 'Tap to change the date',
                       style: context.type.caption,
                     ),
                   ],
@@ -441,21 +441,20 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
         ),
         if (e != null) ...[
           const SizedBox(height: 12),
-          Row(
+          Text('Repeats', style: context.type.caption),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Text('Repeats', style: context.type.caption),
-              const SizedBox(width: 12),
               for (final r in Recurrence.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: VChip(
-                    label: r.label,
-                    selected: _recurrence == r,
-                    onTap: () {
-                      setState(() => _recurrence = r);
-                      _touch();
-                    },
-                  ),
+                VChip(
+                  label: r.label,
+                  selected: _recurrence == r,
+                  onTap: () {
+                    setState(() => _recurrence = r);
+                    _touch();
+                  },
                 ),
             ],
           ),

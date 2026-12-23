@@ -140,7 +140,10 @@ final class CalendarBridge: NSObject, FlutterPlugin {
     // too short, so plain rules do. Android needs more: see CalendarBridge.kt.
     switch args["recurrence"] as? String {
     case "YEARLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)]
+    case "HALF_YEARLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .monthly, interval: 6, end: nil)]
+    case "QUARTERLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .monthly, interval: 3, end: nil)]
     case "MONTHLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: nil)]
+    case "WEEKLY": event.recurrenceRules = [EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)]
     default: event.recurrenceRules = nil
     }
     // A fetched repeating event is its first occurrence, so this covers the series.

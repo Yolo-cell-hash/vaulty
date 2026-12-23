@@ -50,13 +50,22 @@ void main() {
 
     test('titles read like the notifications, and never carry details', () {
       final passport = CalendarEntry.of(item('Passport', date: DateTime(2031, 3, 15)));
-      final netflix = CalendarEntry.of(item('Netflix', date: DateTime(2026, 1, 5), recurrence: Recurrence.monthly));
+      final netflix = CalendarEntry.of(
+        item(
+          'Netflix',
+          date: DateTime(2026, 1, 5),
+          recurrence: Recurrence.monthly,
+          category: MemoryCategory.subscription,
+        ),
+      );
       final birthday = CalendarEntry.of(
         item('Joe’s birthday', date: DateTime(1998, 9, 24), recurrence: Recurrence.yearly),
       );
       expect(passport.title, 'Passport expires');
       expect(netflix.title, 'Netflix renews');
       expect(birthday.title, 'Joe’s birthday');
+      expect(CalendarEntry.of(item('Dentist', date: DateTime(2027, 1, 5))).title, 'Dentist');
+      expect(CalendarEntry.of(item('Electricity bill', date: DateTime(2027, 1, 5))).title, 'Electricity bill due');
       expect(birthday.date, DateTime(1998, 9, 24), reason: 'a series starts on the date entered');
       for (final e in [passport, netflix, birthday]) {
         expect(e.toArgs().values.join(' '), isNot(contains('K1234567')));
@@ -86,8 +95,11 @@ void main() {
         expect(late.fingerprint, endsWith('|month-end'));
       }
       // Everything else keeps the fingerprint it was first written with.
-      expect(entry(DateTime(2026, 1, 28), Recurrence.monthly).fingerprint, 'Rent renews|2026-1-28|MONTHLY');
+      expect(entry(DateTime(2026, 1, 28), Recurrence.monthly).fingerprint, 'Rent due|2026-1-28|MONTHLY');
       expect(entry(DateTime(2026, 1, 31), Recurrence.yearly).fallsBackToMonthEnd, isFalse);
+      expect(entry(DateTime(2026, 1, 31), Recurrence.quarterly).fallsBackToMonthEnd, isTrue);
+      expect(entry(DateTime(2026, 1, 31), Recurrence.halfYearly).fallsBackToMonthEnd, isTrue);
+      expect(entry(DateTime(2026, 1, 31), Recurrence.weekly).fallsBackToMonthEnd, isFalse);
       expect(entry(DateTime(2028, 2, 29), Recurrence.none).fallsBackToMonthEnd, isFalse);
     });
   });
