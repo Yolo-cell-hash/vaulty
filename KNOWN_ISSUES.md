@@ -24,6 +24,9 @@ medium, low.
 
 Fixed:
 
+- Medium, "Type it" losing or blocking what was typed: [#118](https://github.com/Yolo-cell-hash/vaulty/issues/118) kept text deleted by another "Type it",
+  [#119](https://github.com/Yolo-cell-hash/vaulty/issues/119) text lost after "Edit details" and
+  [#120](https://github.com/Yolo-cell-hash/vaulty/issues/120) a failed save leaving Save spinning, with no way to close.
 - Low, from Round 15: [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) emoji cut in half,
   [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) the recovery key's dead Close button,
   [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) "wifi" not finding "Wi-Fi",

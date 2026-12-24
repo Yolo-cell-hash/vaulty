@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../models/memory.dart';
 import '../../services/analytics.dart';
+import '../../services/draft_store.dart';
 import '../../services/ocr_service.dart';
 import '../../services/pdf_file.dart';
 import '../../services/pdf_service.dart';
@@ -93,9 +94,13 @@ class _CaptureSheet extends ConsumerWidget {
                   title: 'Type it',
                   subtitle: 'Say it naturally. Dates and details get picked up.',
                   glyph: G.pen,
-                  onTap: () {
+                  onTap: () async {
                     Analytics.track(UsageEvent.captureStarted(CaptureSource.typed));
-                    open(AppScreen.quickCapture, (_) => const QuickCaptureScreen());
+                    // Anything left unsaved last time comes back first (#118).
+                    final draft = await DraftStore.load();
+                    if (!stillHere()) return;
+                    final (screen, page) = typeIt(draft);
+                    open(screen, page);
                   },
                 ),
                 ListRow(

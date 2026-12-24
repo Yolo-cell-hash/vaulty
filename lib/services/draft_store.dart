@@ -2,13 +2,29 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/memory.dart';
 import 'analytics.dart' show CaptureSource;
 import 'attachment_store.dart';
+import 'memory_json.dart';
 
-typedef TypedDraft = ({String text, CaptureSource source});
+/// Something typed into "Type it" that isn't saved yet.
+@immutable
+class TypedDraft {
+  const TypedDraft({required this.id, this.text = '', this.source = CaptureSource.typed, this.item});
+
+  /// Names its file, so each screen only ever touches its own.
+  final String id;
+
+  final String text;
+  final CaptureSource source;
+
+  /// The item as it stood in the editor, once "Edit details" was tapped.
+  final Memory? item;
+}
 
 /// What was being typed into "Type it" when the app went to the background,
 /// as the phone may close it there (#109). Encrypted like the photos: what
@@ -19,7 +35,11 @@ abstract final class DraftStore {
   @visibleForTesting
   static Future<Directory> Function() supportDirectory = getApplicationSupportDirectory;
 
-  static Future<File> _file() async => File(p.join((await supportDirectory()).path, 'typed.draft'));
+  static const _end = '.draft';
+
+  static String newId() => 'typed-${DateTime.now().microsecondsSinceEpoch}';
+
+  static Future<File> _file(String id) async => File(p.join((await supportDirectory()).path, '$id$_end'));
 
   /// One at a time and in order, so a draft that's still being written can't
   /// come back after it was cleared.
@@ -43,32 +63,94 @@ abstract final class DraftStore {
   }
 
   static Future<void> save(TypedDraft draft) => _inTurn<void>(() async {
-    final clear = utf8.encode(jsonEncode({'text': draft.text, 'source': draft.source.name}));
-    final file = await _file();
+    final item = draft.item;
+    final clear = utf8.encode(
+      jsonEncode({
+        'text': draft.text,
+        'source': draft.source.name,
+        if (item != null) ...{
+          'item': MemoryJson.toJson(item, {for (final a in item.attachments) a.id}),
+          // Where the photos and PDFs added in the editor are on this phone.
+          'files': {for (final a in item.attachments) a.id: a.filePath},
+        },
+      }),
+    );
+    final file = await _file(draft.id);
     final part = File('${file.path}.part');
     await part.writeAsBytes(await AttachmentStore.seal(clear), flush: true);
     await part.rename(file.path);
   });
 
+  /// The one kept last, if any is waiting.
   static Future<TypedDraft?> load() => _inTurn(() async {
-    final file = await _file();
-    if (!await file.exists()) return null;
-    try {
-      final json = jsonDecode(utf8.decode(await AttachmentStore.unseal(await file.readAsBytes())));
-      final text = (json as Map)['text'] as String;
-      final source = CaptureSource.values.asNameMap()[json['source']] ?? CaptureSource.typed;
-      return text.trim().isEmpty ? null : (text: text, source: source);
-    } on Object {
+    final waiting = [
+      for (final f in await _all())
+        if (f.path.endsWith(_end)) (f, f.lastModifiedSync()),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (file, _) in waiting) {
+      try {
+        final draft = _read(
+          p.basenameWithoutExtension(file.path),
+          await AttachmentStore.unseal(await file.readAsBytes()),
+        );
+        if (draft != null) return draft;
+      } on PlatformException {
+        // The key store didn't answer. It may next time.
+        rethrow;
+      } on Object catch (e) {
+        debugPrint('draft unreadable: ${e.runtimeType}');
+      }
       // Never to be read again: its key is gone, or it's damaged.
       await file.delete();
-      rethrow;
+    }
+    return null;
+  });
+
+  static TypedDraft? _read(String id, Uint8List clear) {
+    final json = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
+    final text = json['text'] as String, item = json['item'] as Map<String, dynamic>?;
+    if (text.trim().isEmpty && item == null) return null;
+    return TypedDraft(
+      id: id,
+      text: text,
+      source: CaptureSource.values.asNameMap()[json['source']] ?? CaptureSource.typed,
+      item: item == null ? null : _itemFrom(item, json['files'] as Map<String, dynamic>),
+    );
+  }
+
+  static Memory _itemFrom(Map<String, dynamic> json, Map<String, dynamic> files) {
+    final item = MemoryJson.fromJson(json);
+    return item.copyWith(
+      attachments: [
+        for (final a in item.attachments)
+          Attachment(id: a.id, filePath: files[a.id] as String, mimeType: a.mimeType, name: a.name),
+      ],
+    );
+  }
+
+  static Future<List<File>> _all() async {
+    final dir = await supportDirectory();
+    if (!await dir.exists()) return const [];
+    return [
+      await for (final f in dir.list())
+        if (f is File && _name.hasMatch(p.basename(f.path))) f,
+    ];
+  }
+
+  /// `typed.draft` is from before each screen had its own.
+  static final _name = RegExp(r'^typed(-\d+)?\.draft(\.part)?$');
+
+  static Future<void> clear(String id) => _inTurn<void>(() async {
+    final file = await _file(id);
+    for (final f in [file, File('${file.path}.part')]) {
+      if (await f.exists()) await f.delete();
     }
   });
 
-  static Future<void> clear() => _inTurn<void>(() async {
-    final file = await _file();
-    for (final f in [file, File('${file.path}.part')]) {
-      if (await f.exists()) await f.delete();
+  /// Everything, when the vault is erased from this phone.
+  static Future<void> wipe() => _inTurn<void>(() async {
+    for (final f in await _all()) {
+      await f.delete();
     }
   });
 }

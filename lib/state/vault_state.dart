@@ -654,7 +654,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       debugPrint('calendar removal failed: $e');
     }
     await AttachmentStore.wipe();
-    await DraftStore.clear();
+    await DraftStore.wipe();
     await VaultDatabase.destroy();
     _profiles = const [];
     state = const AsyncData([]);

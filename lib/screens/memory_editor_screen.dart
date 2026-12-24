@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
+import '../services/draft_store.dart';
 import '../services/ocr_service.dart';
 import '../services/pdf_file.dart';
 import '../services/pdf_service.dart';
@@ -20,9 +21,11 @@ import '../widgets/flow_sheet.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/memory_cards.dart';
 import '../widgets/pdf_tile.dart';
+import '../widgets/read_only.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/tag_widgets.dart';
 import 'capture/draft.dart';
+import 'capture/draft_keeper.dart';
 import 'pdf_screen.dart';
 
 /// Where a file added in the editor comes from.
@@ -61,6 +64,7 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
     this.notice,
     this.source = CaptureSource.typed,
     this.pickDateFirst = false,
+    this.draftId,
   });
 
   final Memory initial;
@@ -77,6 +81,9 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
 
   /// Where a new item came from.
   final CaptureSource source;
+
+  /// The draft kept for this item, when it comes from "Type it" (#119).
+  final String? draftId;
 
   @override
   ConsumerState<MemoryEditorScreen> createState() => _MemoryEditorScreenState();
@@ -105,6 +112,13 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   /// A PDF is being encrypted, which can take a moment for a large one.
   bool _adding = false;
 
+  late final _draft = widget.draftId == null
+      ? null
+      : DraftKeeper(
+          id: widget.draftId,
+          unsaved: (id) => _unsaved ? TypedDraft(id: id, source: widget.source, item: _edited) : null,
+        );
+
   static const _suggestedKeys = <MemoryCategory, List<String>>{
     MemoryCategory.staticFact: ['Brand', 'Color', 'Code', 'Model', 'Password'],
     MemoryCategory.expiryDoc: ['Policy #', 'Passport #', 'License #', 'Issued by', 'Phone'],
@@ -116,6 +130,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   @override
   void initState() {
     super.initState();
+    _draft; // Starts listening.
     if (widget.pickDateFirst) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _pickDate();
@@ -125,6 +140,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
 
   @override
   void dispose() {
+    _draft?.dispose();
     _title.dispose();
     _notes.dispose();
     for (final r in _rows) {
@@ -141,7 +157,10 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   bool get _unsaved => _dirty || (widget.isNew && _attachments.isNotEmpty);
 
   Future<bool> _confirmDiscard() async {
-    if (!_unsaved) return true;
+    if (!_unsaved) {
+      _draft?.finish();
+      return true;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
@@ -150,6 +169,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       destructive: true,
     );
     if (ok) {
+      _draft?.finish();
       Analytics.track(UsageEvent.editDiscarded(isNew: widget.isNew));
       for (final a in _created) {
         await AttachmentStore.remove(a);
@@ -237,14 +257,21 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     return null;
   }
 
-  Future<void> _save() async {
-    final title = _title.text.trim();
-    if (title.isEmpty) {
-      showToast(context, 'Give it a name first', icon: G.pen);
-      return;
-    }
-    setState(() => _saving = true);
-    final meta = <MetaEntry>[
+  /// The item as it stands on this page.
+  Memory get _edited => widget.initial.copyWith(
+    title: _title.text.trim(),
+    rawContent: _notes.text.trim(),
+    category: _category,
+    isSensitive: _sensitive,
+    expiryDate: _expiry,
+    clearExpiry: _expiry == null,
+    recurrence: _expiry == null ? Recurrence.none : _recurrence,
+    remind: _remind,
+    reminderOffsets: _reminderOffsets,
+    clearReminderOffsets: _reminderOffsets == null,
+    reminderMinutes: _reminderMinutes,
+    clearReminderMinutes: _reminderMinutes == null,
+    metadata: [
       for (final r in _rows)
         // A label alone, such as one left blank in a template, isn't kept (#87).
         if (r.value.text.trim().isNotEmpty)
@@ -253,32 +280,33 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
             key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(),
             value: r.value.text.trim(),
           ),
-    ];
-    final memory = widget.initial.copyWith(
-      title: title,
-      rawContent: _notes.text.trim(),
-      category: _category,
-      isSensitive: _sensitive,
-      expiryDate: _expiry,
-      clearExpiry: _expiry == null,
-      recurrence: _expiry == null ? Recurrence.none : _recurrence,
-      remind: _remind,
-      reminderOffsets: _reminderOffsets,
-      clearReminderOffsets: _reminderOffsets == null,
-      reminderMinutes: _reminderMinutes,
-      clearReminderMinutes: _reminderMinutes == null,
-      metadata: meta,
-      attachments: _attachments,
-      tags: _tags,
-    );
-    await ref.read(vaultProvider.notifier).save(memory);
+    ],
+    attachments: [..._attachments],
+    tags: [..._tags],
+  );
+
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    if (title.isEmpty) {
+      showToast(context, 'Give it a name first', icon: G.pen);
+      return;
+    }
+    setState(() => _saving = true);
+    final toast = toaster(context);
+    final memory = _edited;
+    try {
+      await ref.read(vaultProvider.notifier).save(memory);
+    } on Object catch (e) {
+      if (mounted) setState(() => _saving = false);
+      return tellNotSaved(toast, e);
+    }
+    _draft?.finish();
     Analytics.track(widget.isNew ? UsageEvent.itemAdded(memory, widget.source) : UsageEvent.itemEdited(memory));
     for (final a in _created.where((a) => !_attachments.contains(a))) {
       await AttachmentStore.remove(a);
     }
     if (!mounted) return;
     Haptics.success();
-    final toast = toaster(context);
     if (widget.isNew) ReviewService.maybeAsk(ref);
     closeFlow(context);
     toast(widget.isNew ? 'Saved “$title”' : 'Updated “$title”');

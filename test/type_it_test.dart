@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/screens/capture/capture_sheet.dart';
 import 'package:vaulty/screens/capture/quick_capture_screen.dart';
+import 'package:vaulty/screens/memory_editor_screen.dart';
 import 'package:vaulty/services/analytics.dart';
 import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/draft_store.dart';
@@ -16,10 +19,10 @@ import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/common.dart';
 import 'package:vaulty/widgets/flow_sheet.dart';
 
-/// "Type it" never loses what was typed without asking (#109).
+/// "Type it" never loses what was typed without asking (#109, #118 to #120).
 void main() {
   late Directory folder;
-  File file() => File(p.join(folder.path, 'typed.draft'));
+  List<File> files() => folder.listSync().whereType<File>().toList();
 
   setUp(() {
     folder = Directory.systemTemp.createTempSync('vaulty_draft');
@@ -33,38 +36,108 @@ void main() {
   });
 
   group('the draft', () {
-    const draft = (text: 'Locker PIN 4821', source: CaptureSource.personPage);
+    const draft = TypedDraft(id: 'typed-1', text: 'Locker PIN 4821', source: CaptureSource.personPage);
 
     test('comes back as it was, and is never readable on the phone', () async {
       await DraftStore.save(draft);
-      expect(String.fromCharCodes(file().readAsBytesSync()), isNot(contains('4821')));
-      expect(await DraftStore.load(), draft);
-      await DraftStore.clear();
+      expect(String.fromCharCodes(files().single.readAsBytesSync()), isNot(contains('4821')));
+      final back = (await DraftStore.load())!;
+      expect((back.id, back.text, back.source, back.item), (draft.id, draft.text, draft.source, null));
+      await DraftStore.clear(draft.id);
       expect(folder.listSync(), isEmpty);
       expect(await DraftStore.load(), isNull);
     });
 
     test('one still being written does not come back after it is cleared', () async {
       final saving = DraftStore.save(draft);
-      await DraftStore.clear();
+      await DraftStore.clear(draft.id);
       await saving;
       expect(folder.listSync(), isEmpty);
     });
 
-    test('one that cannot be read is dropped', () async {
+    test('one that cannot be read is dropped, and the next one opens', () async {
       await DraftStore.save(draft);
+      File(p.join(folder.path, 'typed-2.draft')).writeAsBytesSync([1, 2, 3]);
+      expect((await DraftStore.load())?.text, draft.text);
+      expect(files(), hasLength(1));
       AttachmentStore.useKeyForTesting(SecretKey(List.filled(32, 8)));
       expect(await DraftStore.load(), isNull);
-      expect(file().existsSync(), isFalse);
+      expect(files(), isEmpty);
+    });
+
+    test('one is kept when the key store does not answer', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await DraftStore.save(draft);
+      AttachmentStore.useKeyForTesting(null);
+      const storage = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(storage, (_) async => throw PlatformException(code: 'locked'));
+      addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+      expect(await DraftStore.load(), isNull);
+      AttachmentStore.useKeyForTesting(SecretKey(List.filled(32, 7)));
+      expect((await DraftStore.load())?.text, draft.text);
+    });
+
+    test('each has its own: the last one kept comes first, and clearing it leaves the other (#118)', () async {
+      await DraftStore.save(draft);
+      await DraftStore.save(const TypedDraft(id: 'typed-0', text: 'Kept later'));
+      File(p.join(folder.path, 'typed-1.draft')).setLastModifiedSync(DateTime.now().subtract(const Duration(hours: 1)));
+      expect((await DraftStore.load())?.text, 'Kept later');
+      await DraftStore.clear('typed-0');
+      expect((await DraftStore.load())?.text, draft.text);
+    });
+
+    test('one kept by the version before is still found, and erasing the vault takes them all', () async {
+      await DraftStore.save(draft);
+      files().single.renameSync(p.join(folder.path, 'typed.draft'));
+      final old = (await DraftStore.load())!;
+      expect(old.text, draft.text);
+      await DraftStore.save(const TypedDraft(id: 'typed-5', text: 'Another'));
+      File(p.join(folder.path, 'typed-6.draft.part')).writeAsStringSync('half');
+      final other = File(p.join(folder.path, 'vaulty.db'))..writeAsStringSync('x');
+      await DraftStore.wipe();
+      expect(files().map((f) => f.path), [other.path]);
+    });
+
+    test('an item from the editor comes back whole (#119)', () async {
+      final now = DateTime(2026, 12, 25, 10);
+      final item = Memory(
+        id: 'm1',
+        title: 'Car insurance',
+        rawContent: 'Car insurance expires 4 May 2031',
+        category: MemoryCategory.expiryDoc,
+        isSensitive: true,
+        expiryDate: DateTime(2031, 5, 4),
+        reminderOffsets: const [30, 0],
+        createdAt: now,
+        updatedAt: now,
+        metadata: const [MetaEntry(id: 'd1', key: 'Policy #', value: '9812')],
+        attachments: const [Attachment(id: 'a1', filePath: 'a1.enc', mimeType: Attachment.pdfType, name: 'policy.pdf')],
+        tags: const [Tag(id: 't1', name: 'Mom', kind: TagKind.person)],
+      );
+      await DraftStore.save(TypedDraft(id: 'typed-1', item: item));
+      final back = (await DraftStore.load())!.item!;
+      expect(
+        (back.id, back.title, back.rawContent, back.category, back.isSensitive, back.expiryDate),
+        (item.id, item.title, item.rawContent, item.category, item.isSensitive, item.expiryDate),
+      );
+      expect(back.reminderOffsets, item.reminderOffsets);
+      expect((back.metadata.single.key, back.metadata.single.value), ('Policy #', '9812'));
+      expect((back.tags.single.name, back.tags.single.kind), ('Mom', TagKind.person));
+      final file = back.attachments.single;
+      expect((file.id, file.filePath, file.mimeType, file.name), ('a1', 'a1.enc', Attachment.pdfType, 'policy.pdf'));
     });
   });
 
-  Future<void> open(WidgetTester tester, {QuickCaptureScreen screen = const QuickCaptureScreen()}) async {
+  late _Vault vault;
+
+  Future<void> open(WidgetTester tester, {Widget screen = const QuickCaptureScreen()}) async {
+    vault = _Vault();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           settingsProvider.overrideWith(() => _Settings(const AppSettings(onboarded: true))),
-          vaultProvider.overrideWith(() => _Vault()),
+          vaultProvider.overrideWith(() => vault),
           tagsProvider.overrideWith((ref) async => const []),
           archivedProvider.overrideWith((ref) async => const []),
         ],
@@ -81,7 +154,37 @@ void main() {
     );
     await tester.tap(find.text('home'));
     await tester.pumpAndSettle();
-    expect(find.byType(QuickCaptureScreen), findsOneWidget);
+    expect(find.byWidget(screen), findsOneWidget);
+  }
+
+  /// Files are written outside the test's own clock, one step at a time.
+  Future<void> filesWritten(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+    }
+  }
+
+  Future<void> leave(WidgetTester tester) async {
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await filesWritten(tester);
+  }
+
+  Future<void> comeBack(WidgetTester tester) async {
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await filesWritten(tester);
+  }
+
+  /// What the phone still has.
+  Future<TypedDraft?> waiting(WidgetTester tester) async {
+    DraftStore.forgetTurns();
+    final draft = await tester.runAsync(DraftStore.load);
+    DraftStore.forgetTurns();
+    return draft;
   }
 
   Future<void> end(WidgetTester tester) async {
@@ -157,46 +260,229 @@ void main() {
   });
 
   testWidgets('the text is kept while the app is in the background', (tester) async {
-    Future<void> go(List<AppLifecycleState> states) async {
-      for (final s in states) {
-        tester.binding.handleAppLifecycleStateChanged(s);
-      }
-      // Files are written outside the test's own clock, one step at a time.
-      for (var i = 0; i < 20; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-        await tester.pump();
-      }
-    }
-
-    const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
-    const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
     await open(tester);
-    await go(away);
-    expect(file().existsSync(), isFalse, reason: 'nothing typed');
-    await go(back);
+    await leave(tester);
+    expect(files(), isEmpty, reason: 'nothing typed');
+    await comeBack(tester);
 
     await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
-    await go(away);
-    expect(file().existsSync(), isTrue);
-    DraftStore.forgetTurns();
-    final draft = await tester.runAsync(DraftStore.load);
-    DraftStore.forgetTurns();
-    expect(draft, (text: 'Visa expires 4 May 2031', source: CaptureSource.typed));
-    await go(back);
+    await leave(tester);
+    final draft = (await waiting(tester))!;
+    expect((draft.text, draft.source), ('Visa expires 4 May 2031', CaptureSource.typed));
+    await comeBack(tester);
 
     // The phone closed the app: what it opens with next time.
     await end(tester);
     DraftStore.forgetTurns();
-    await open(tester, screen: QuickCaptureScreen.restored(draft!));
+    await open(tester, screen: typeIt(draft).$2(tester.element(find.byType(SizedBox).first)));
     expect(find.text('Visa expires 4 May 2031'), findsOneWidget);
     await tester.tap(close);
     await tester.pumpAndSettle();
     expect(question, findsOneWidget, reason: 'it is still not saved');
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
-    await go(const []);
-    expect(file().existsSync(), isFalse);
+    await filesWritten(tester);
+    expect(files(), isEmpty);
     await end(tester);
+  });
+
+  group('text that is still waiting (#118)', () {
+    const kept = TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031');
+
+    testWidgets('is left alone by another “Type it”', (tester) async {
+      await tester.runAsync(() => DraftStore.save(kept));
+      DraftStore.forgetTurns();
+      await open(tester, screen: const QuickCaptureScreen(initialText: "Mom's "));
+      await leave(tester);
+      expect((await waiting(tester))?.text, kept.text, reason: 'away with nothing typed');
+      await comeBack(tester);
+
+      await tester.enterText(find.byType(TextField), "Mom's shoe size 38");
+      await leave(tester);
+      expect(files(), hasLength(2), reason: 'both are kept');
+      expect((await waiting(tester))?.text, "Mom's shoe size 38");
+      await comeBack(tester);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect(vault.saved, hasLength(1));
+      expect((await waiting(tester))?.text, kept.text, reason: 'saved the other one');
+      await end(tester);
+    });
+
+    testWidgets('opens with “Type it” on the + sheet', variant: phones, (tester) async {
+      await tester.runAsync(() => DraftStore.save(kept));
+      DraftStore.forgetTurns();
+      await open(
+        tester,
+        screen: Builder(
+          builder: (context) => TextButton(onPressed: () => showCaptureSheet(context), child: const Text('+')),
+        ),
+      );
+      await tester.tap(find.text('+'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Type it'));
+      await filesWritten(tester);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, kept.text), findsOneWidget);
+      await end(tester);
+    });
+
+    testWidgets('is what a tapped reminder leaves behind, too', variant: phones, (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), kept.text);
+      await tester.pump();
+      tester.state<NavigatorState>(find.byType(Navigator).first).popUntil((r) => r.isFirst);
+      await tester.pumpAndSettle();
+      expect(find.byType(QuickCaptureScreen), findsNothing);
+      await filesWritten(tester);
+      expect((await waiting(tester))?.text, kept.text);
+      await end(tester);
+    });
+
+    testWidgets('does not come back once it was deleted by hand', (tester) async {
+      await tester.runAsync(() => DraftStore.save(kept));
+      DraftStore.forgetTurns();
+      await open(tester, screen: QuickCaptureScreen.restored(kept));
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(question, findsNothing);
+      await filesWritten(tester);
+      expect(files(), isEmpty);
+      await end(tester);
+    });
+  });
+
+  group('after “Edit details” (#119)', () {
+    Future<void> toEditor(WidgetTester tester) async {
+      await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit details'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MemoryEditorScreen), findsOneWidget);
+    }
+
+    testWidgets('the item is kept as it stands, and opens in the editor again', variant: phones, (tester) async {
+      await open(tester);
+      await toEditor(tester);
+      await filesWritten(tester);
+      await leave(tester);
+      expect((await waiting(tester))?.item?.expiryDate, DateTime(2031, 5, 4), reason: 'nothing changed yet');
+      await comeBack(tester);
+
+      await tester.enterText(find.byType(TextField).first, 'US visa');
+      await tester.pump();
+      await leave(tester);
+      final draft = (await waiting(tester))!;
+      expect((draft.item!.title, draft.item!.expiryDate), ('US visa', DateTime(2031, 5, 4)));
+      expect(files(), hasLength(1));
+      await comeBack(tester);
+
+      await end(tester);
+      DraftStore.forgetTurns();
+      final (screen, page) = typeIt(draft);
+      expect(screen, AppScreen.editor);
+      await open(tester, screen: page(tester.element(find.byType(SizedBox).first)));
+      expect(find.text('US visa'), findsOneWidget);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget, reason: 'it is still not saved');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save to vault'));
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect(vault.saved.single.title, 'US visa');
+      expect(files(), isEmpty);
+      await end(tester);
+    });
+
+    testWidgets('text that had come back is kept during the handover', (tester) async {
+      const kept = TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031');
+      await tester.runAsync(() => DraftStore.save(kept));
+      DraftStore.forgetTurns();
+      await open(tester, screen: QuickCaptureScreen.restored(kept));
+      await tester.tap(find.text('Edit details'));
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect((await waiting(tester))?.text, kept.text);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect(files(), isEmpty, reason: 'thrown away');
+      await end(tester);
+    });
+  });
+
+  group('when saving fails (#120)', () {
+    final failed = find.text('Couldn’t save that. Try again.');
+
+    testWidgets('“Type it” says so, keeps the text, and can be saved or closed', variant: phones, (tester) async {
+      await open(tester);
+      vault.failure = Exception('disk full');
+      await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(failed, findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await leave(tester);
+      expect((await waiting(tester))?.text, 'Visa expires 4 May 2031');
+      await comeBack(tester);
+
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      vault.failure = null;
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect(vault.saved, hasLength(1));
+      expect(find.byType(QuickCaptureScreen), findsNothing);
+      expect(files(), isEmpty);
+      await end(tester);
+    });
+
+    testWidgets('so does the editor', (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit details'));
+      await tester.pumpAndSettle();
+      vault.failure = Exception('disk full');
+      await tester.tap(find.text('Save to vault'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(failed, findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      vault.failure = null;
+      await tester.tap(find.text('Save to vault'));
+      await tester.pumpAndSettle();
+      expect(vault.saved, hasLength(1));
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+      await end(tester);
+    });
+
+    testWidgets('a read-only vault gets its own message', (tester) async {
+      await open(tester);
+      vault.failure = const ReadOnlyVault();
+      await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('read-only until you sign in'), findsOneWidget);
+      await end(tester);
+    });
   });
 }
 
@@ -210,6 +496,18 @@ class _Settings extends SettingsNotifier {
 }
 
 class _Vault extends VaultNotifier {
+  final saved = <Memory>[];
+
+  /// What every save ends in, if anything.
+  Object? failure;
+
   @override
   Future<List<Memory>> build() async => const [];
+
+  @override
+  Future<void> save(Memory memory, {bool clearConflict = false}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (failure case final f?) throw f;
+    saved.add(memory);
+  }
 }
