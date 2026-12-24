@@ -24,6 +24,7 @@ medium, low.
 
 Fixed:
 
+- [#129](https://github.com/Yolo-cell-hash/vaulty/issues/129) iPhone: the side button left the open page readable in the app switcher with App lock on (medium): iOS now covers it itself.
 - Low, from Round 15: [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) emoji cut in half,
   [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) the recovery key's dead Close button,
   [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) "wifi" not finding "Wi-Fi",
