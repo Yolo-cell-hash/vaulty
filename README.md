@@ -120,7 +120,8 @@ assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no 
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
 storage.rules    Cloud Storage security rules for sealed photos, with the per-account quota
 firebase.json    Hosting for the website, the Cloud Functions, and the Firebase emulators
-functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
+functions/       Cloud Functions: each account's photo storage count, cleanup after deletion, account emails
+                 (off, see EMAILS.md)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
 web/             the website vault's page and icons
