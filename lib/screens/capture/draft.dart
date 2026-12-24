@@ -106,7 +106,7 @@ Memory memoryFromEvent(CalendarEvent e, {List<Tag> known = const []}) {
   }
   // Contact-birthday calendars often title the event with just the name.
   if (e.fromBirthdayCalendar && !_occasionWordRe.hasMatch(title)) title = '$title’s birthday';
-  if (title.length > 80) title = '${title.substring(0, 79).trim()}…';
+  if (title.length > 80) title = '${cutText(title, 79).trim()}…';
 
   final category = SmartParser.categoryFor(title, hasDate: true);
   final recurrence = e.recurrence != Recurrence.none

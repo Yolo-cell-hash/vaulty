@@ -822,6 +822,14 @@ final archivedProvider = FutureProvider<List<Memory>>((ref) async {
   return repository.loadAll(archived: true);
 });
 
+/// How many items the account holds once this phone has synced, which is what
+/// the server counts for an invitation: archived ones and people's profiles are
+/// items like any other there.
+final syncedCountProvider = FutureProvider<int>((ref) async {
+  ref.watch(vaultProvider);
+  return (await ref.read(vaultProvider.notifier).snapshot()).length;
+});
+
 /// Items with an expiry date, most urgent first. A passport or visa takes its
 /// place by when to renew it, not by when it expires.
 final radarProvider = Provider<List<Memory>>((ref) {

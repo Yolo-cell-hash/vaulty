@@ -64,18 +64,30 @@ class Attachment {
     if (name.length <= maxNameLength) return name;
     final dot = name.lastIndexOf('.');
     final ext = dot > 0 && name.length - dot <= 6 ? name.substring(dot) : '';
-    // By whole characters, so an emoji or an accent is never cut in half.
-    final room = maxNameLength - ext.length - 1;
-    final stem = StringBuffer();
-    for (final c in name.substring(0, name.length - ext.length).characters) {
-      if (stem.length + c.length > room) break;
-      stem.write(c);
-    }
-    return '${stem.toString().trimRight()}…$ext';
+    final stem = cutText(name.substring(0, name.length - ext.length), maxNameLength - ext.length - 1);
+    return '${stem.trimRight()}…$ext';
   }
 
   static const maxNameLength = 120;
 }
+
+/// The start of [text], at most [max] long. Cut between whole characters, so
+/// an emoji or an accent is never cut in half (#84).
+String cutText(String text, int max) {
+  if (text.length <= max) return text;
+  var end = 0;
+  for (final c in text.characters) {
+    if (end + c.length > max) break;
+    end += c.length;
+  }
+  return text.substring(0, end);
+}
+
+/// [text] with hyphenated words as one, to search by: "Wi-Fi" as "WiFi".
+/// Covers the hyphens a keyboard or a scanned page can hold.
+String withoutHyphens(String text) => text.replaceAll(_hyphenInWordRe, '');
+
+final _hyphenInWordRe = RegExp('(?<=[\\p{L}\\p{N}])[-\u2010\u2011](?=[\\p{L}\\p{N}])', unicode: true);
 
 /// What to call an item's files: by what's among them.
 String filesTitle(Iterable<Attachment> files) {
@@ -608,7 +620,14 @@ class Memory {
   }
 
   /// The single most useful value to show on a micro-card.
-  MetaEntry? get headline => metadata.isEmpty ? null : metadata.first;
+  MetaEntry? get headline => details.firstOrNull;
+
+  /// The details that say something. Templates used to save their blank ones,
+  /// which look like a hidden value on a private item (#87).
+  List<MetaEntry> get details => [
+    for (final e in metadata)
+      if (e.value.trim().isNotEmpty) e,
+  ];
 
   Memory copyWith({
     String? title,

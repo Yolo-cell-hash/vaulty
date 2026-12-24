@@ -187,8 +187,7 @@ class WebEditorState extends State<WebEditor> {
   /// The details as typed so far.
   List<MetaEntry> get _metadata => [
     for (final d in _details)
-      if (d.key.text.trim().isNotEmpty || d.value.text.trim().isNotEmpty)
-        MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
+      if (d.value.text.trim().isNotEmpty) MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
   ];
 
   void _change(VoidCallback fn) => setState(() {

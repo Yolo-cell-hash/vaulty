@@ -240,7 +240,8 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   /// The details as typed so far.
   List<MetaEntry> get _metadata => [
     for (final r in _rows)
-      if (r.key.text.trim().isNotEmpty || r.value.text.trim().isNotEmpty)
+      // A label alone, such as one left blank in a template, isn't kept (#87).
+      if (r.value.text.trim().isNotEmpty)
         MetaEntry(id: r.id, key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(), value: r.value.text.trim()),
   ];
 
@@ -373,19 +374,16 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                       const SizedBox(height: 20),
                       VCard(
                         padding: EdgeInsets.zero,
-                        child: ListRow(
+                        child: SwitchRow(
                           title: 'Keep it secret',
                           subtitle: 'Shows as •••• until you unlock with your face or fingerprint',
                           glyph: G.lock,
-                          chevron: false,
-                          trailing: Switch.adaptive(
-                            value: _sensitive,
-                            onChanged: (v) {
-                              HapticFeedback.selectionClick();
-                              setState(() => _sensitive = v);
-                              _touch();
-                            },
-                          ),
+                          value: _sensitive,
+                          onChanged: (v) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _sensitive = v);
+                            _touch();
+                          },
                         ),
                       ),
                     ],
@@ -637,7 +635,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final a in _attachments)
+          for (final (i, a) in _attachments.indexed)
             Padding(
               padding: const EdgeInsets.only(right: 10),
               child: Stack(
@@ -645,13 +643,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                   if (a.isPdf)
                     PdfTile(name: a.name, width: 104, onTap: () => openPdf(context, a))
                   else
-                    GestureDetector(
-                      onTap: () => openImageViewer(context, a),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(Radii.m),
-                        child: SizedBox.square(dimension: 104, child: EncryptedImage(attachment: a)),
-                      ),
-                    ),
+                    PhotoTile(attachment: a, width: 104, place: (i + 1, _attachments.length)),
                   Positioned(
                     top: 6,
                     right: 6,

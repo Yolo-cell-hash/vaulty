@@ -472,11 +472,11 @@ void main() {
       body: VaultHomeScreen(onOpenRadar: () {}, onOpenSearch: () {}, onOpenMe: () {}),
     );
     for (final (items, says) in [
-      ([item('Visa', inDays(19 + 90))], 'Quiet week. 1 coming up this month.'),
+      ([item('Visa', inDays(19 + 90))], 'Quiet week. 1 coming up in the next 30 days.'),
       ([item('Visa', inDays(5 + 90))], '1 thing needs you this week.'),
       ([item('Passport', inDays(109))], '1 thing needs you this week.'),
-      ([item('Passport', expiryForRenewalIn(renewalNear(60)))], 'All clear. Nothing due this month.'),
-      ([item('Licence', inDays(109))], 'All clear. Nothing due this month.'),
+      ([item('Passport', expiryForRenewalIn(renewalNear(60)))], 'All clear. Nothing due in the next 30 days.'),
+      ([item('Licence', inDays(109))], 'All clear. Nothing due in the next 30 days.'),
     ]) {
       await show(tester, home, items);
       expect(find.text(says), findsOneWidget, reason: '${items.single.title}, ${items.single.dueIn} days');

@@ -64,18 +64,19 @@ List<Memory> vaultOrder(Iterable<Memory> items) {
 
 /// Whether [m] matches a search. Secret values aren't searched.
 bool matchesSearch(Memory m, String query) {
-  final q = query.trim().toLowerCase();
+  // As in the app, "wifi" finds "Wi-Fi" (#86).
+  String plain(String s) => withoutHyphens(s.toLowerCase());
+  final q = plain(query.trim());
   if (q.isEmpty) return true;
-  if (m.title.toLowerCase().contains(q)) return true;
-  if (m.tags.any((t) => t.name.toLowerCase().contains(q))) return true;
+  bool has(String s) => plain(s).contains(q);
+  if (has(m.title) || m.tags.any((t) => has(t.name))) return true;
   if (m.isSensitive) return false;
-  return m.rawContent.toLowerCase().contains(q) ||
-      m.metadata.any((e) => e.key.toLowerCase().contains(q) || e.value.toLowerCase().contains(q));
+  return has(m.rawContent) || m.metadata.any((e) => has(e.key) || has(e.value));
 }
 
 /// The value a row shows: the first detail, else the first line of notes.
 String? rowValue(Memory m) {
-  final first = m.metadata.where((e) => e.value.trim().isNotEmpty).firstOrNull;
+  final first = m.headline;
   if (first != null) return first.value;
   final line = m.rawContent.trim().split('\n').first.trim();
   return line.isEmpty ? null : line;
@@ -1285,9 +1286,7 @@ class _Details extends StatelessWidget {
     final m = memory;
     final days = m.dueIn;
     final rows = <(String, String, bool)>[
-      for (final e in m.metadata)
-        if (e.key.trim().isNotEmpty || e.value.trim().isNotEmpty)
-          (e.key.trim().isEmpty ? 'Detail' : e.key, e.value, true),
+      for (final e in m.details) (e.key.trim().isEmpty ? 'Detail' : e.key, e.value, true),
       if (m.rawContent.trim().isNotEmpty) ('Notes', m.rawContent.trim(), false),
     ];
     final offsets = m.reminderOffsets ?? (m.isRecurring ? m.recurrence.reminderOffsets : null);

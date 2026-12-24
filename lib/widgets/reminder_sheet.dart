@@ -125,17 +125,14 @@ class _ReminderSheetState extends State<_ReminderSheet> {
               if (!widget.forDefaults) ...[
                 VCard(
                   padding: EdgeInsets.zero,
-                  child: ListRow(
+                  child: SwitchRow(
                     title: 'Remind me',
                     glyph: G.bell,
-                    chevron: false,
-                    trailing: Switch.adaptive(
-                      value: _remind,
-                      onChanged: (v) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _remind = v);
-                      },
-                    ),
+                    value: _remind,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _remind = v);
+                    },
                   ),
                 ),
                 const SizedBox(height: 18),

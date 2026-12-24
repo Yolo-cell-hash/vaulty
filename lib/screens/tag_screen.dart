@@ -60,7 +60,9 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     if (!mounted) return;
     if (survivor != tag.id) {
       setState(() => _tagId = survivor);
-      toast('Merged into $name', icon: G.people);
+      // The name it already had, not how it was typed just now (#89).
+      final kept = (await ref.read(tagsProvider.future)).where((t) => t.id == survivor).firstOrNull;
+      toast('Merged into ${kept?.name ?? name}', icon: G.people);
     }
   }
 

@@ -89,7 +89,8 @@ SQLCipher database stays the source of truth.
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
   delete). Photos, once Cloud Storage is set up, go to `vaults/{uid}/photos/{photoId}`, each sealed on the phone
-  under its own key, up to 500 MiB per account, counted at `usage/{uid}` by [Cloud Functions](functions/README.md).
+  under its own key, up to 250 MiB per account (twice that after an invitation, [INVITES.md](INVITES.md), or 10 GiB with the paid plan,
+  [BILLING.md](BILLING.md)), counted at `usage/{uid}` by [Cloud Functions](functions/README.md).
   [firestore.rules](firestore.rules) and [storage.rules](storage.rules) are the source for the rules; deploy them
   with the functions (ACCOUNTS.md, item 7).
 

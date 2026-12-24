@@ -1,6 +1,6 @@
 # Delete your Vaulty data
 
-_Last updated: 22 December 2026_
+_Last updated: 24 December 2026_
 
 > **Draft.** This page needs a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows it at /delete-account/, the address the app stores ask for.
 
@@ -15,7 +15,9 @@ That deletes, straight away:
 
 - your account: its ID, email address, name if Apple or Google shared it, and sign-in details;
 - the encrypted copy of your vault: every item, photo, PDF and the locked vault key;
-- device approvals and website sessions, and your storage count.
+- device approvals and website sessions, and your storage count;
+- your invite code and the record of who invited you. Friends you invited keep their extra room, without a record of who it came from;
+- our record of your paid plan, if you have one. **This doesn't cancel the subscription**: see [What we can't delete for you](#what-we-cant-delete-for-you).
 
 If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. A job that runs every day clears anything a cut-off deletion left behind.
 
@@ -41,6 +43,7 @@ If you signed in with Apple's **Hide My Email**, write from your own address and
 
 ## What we can't delete for you
 
+- **A Vaulty Plus subscription**: only the store you bought it from can stop charging you. Cancel it in the App Store's or Google Play's subscription settings, before or after deleting your account.
 - **The copy of your vault key** in your iCloud Keychain (iPhone) or Google's Block Store (Android): it's in your own Apple or Google account. Once your account is deleted, it opens nothing.
 - **Your sign-in with Google**: to remove Vaulty's access, open your Google Account's security settings and remove Vaulty under third-party connections.
 - **The Vaulty calendar**, if you turned it on: deleting your account or signing out removes it from that phone. On a phone where you can't do that any more, delete the calendar in the phone's calendar app.
