@@ -207,6 +207,8 @@ void main() {
       );
       expect(tester.getSize(find.byType(PersonAvatar)), const Size(28, 28));
       expect(tester.getSize(find.byType(Monogram)), const Size(28, 28));
+      // With the row above it, which has a glyph.
+      expect(tester.getTopLeft(find.text('Mom')).dx, tester.getTopLeft(find.text('Add a person')).dx);
       await finish(tester);
     });
 
@@ -267,6 +269,13 @@ void main() {
               .toSet();
           expect(lines, hasLength(1), reason: '$label at ${text}x');
         }
+      }
+      // The labels keep apart, and the numbers stay level.
+      final labels = ['Memories', 'Due in 30 days', 'People', 'Day streak'];
+      for (var i = 1; i < labels.length; i++) {
+        final (a, b) = (tester.getRect(find.text(labels[i - 1])), tester.getRect(find.text(labels[i])));
+        expect(b.left - a.right, greaterThanOrEqualTo(5), reason: '${labels[i - 1]} and ${labels[i]} touch');
+        expect(b.top, moreOrLessEquals(a.top, epsilon: 3));
       }
       await finish(tester);
     });

@@ -763,6 +763,8 @@ class ListRow extends StatelessWidget {
   final bool danger;
   final bool chevron;
 
+  static const _glyphSize = 21.0;
+
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
@@ -776,10 +778,15 @@ class ListRow extends StatelessWidget {
         child: Row(
           children: [
             if (leading != null)
-              // Room for a person's photo, which is 28 wide (#88).
-              SizedBox(width: 28, child: Center(heightFactor: 1, child: leading))
+              // A person's photo is wider than a glyph (#88). It's centred on
+              // the glyphs' column, so the titles still line up.
+              SizedBox(
+                width: _glyphSize,
+                height: 28,
+                child: OverflowBox(minWidth: 0, minHeight: 0, maxWidth: 28, maxHeight: 28, child: leading),
+              )
             else if (glyph != null)
-              VIcon(glyph!, size: 21, color: danger ? c.danger : c.inkSoft),
+              VIcon(glyph!, size: _glyphSize, color: danger ? c.danger : c.inkSoft),
             if (leading != null || glyph != null) const SizedBox(width: 14),
             Expanded(
               child: Column(

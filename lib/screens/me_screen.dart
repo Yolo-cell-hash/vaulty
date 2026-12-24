@@ -70,6 +70,8 @@ class MeScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 22),
         Row(
+          // The numbers stay level when a label takes two lines.
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Stat(value: items.length, label: 'Memories'),
             _Stat(value: soon, label: 'Due in 30 days'),
@@ -466,14 +468,19 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Text(label, style: context.type.caption.copyWith(fontSize: 11.5));
     return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$value', style: context.type.numeral(34)),
-          const SizedBox(height: 4),
-          FitLabel(child: Text(label, style: context.type.caption.copyWith(fontSize: 11.5))),
-        ],
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$value', style: context.type.numeral(34)),
+            const SizedBox(height: 4),
+            // Several words go onto a second line; one would be cut in two.
+            label.contains(' ') ? text : FitLabel(child: text),
+          ],
+        ),
       ),
     );
   }
