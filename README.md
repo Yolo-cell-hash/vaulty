@@ -23,6 +23,12 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   after its time, so one that's due is shown straight away, and those on screen stay until their item is dealt with.
   They ring at the hour that was picked in any time zone: `TimeZoneReceiver.kt` moves them on Android as soon as the phone
   changes zone. iOS has nothing like it, so there Vaulty does it when it's next opened.
+- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew it
+  by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
+  earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
+  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. "Renew
+  passport by 5 Oct" keeps the day it gives. Nothing extra is stored: `TravelDoc` in `lib/models/memory.dart` works it
+  out from the title and the expiry date.
 - **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
@@ -223,6 +229,7 @@ flutter test
 
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
+`test/renew_by_test.dart` covers passports and visas: which items count, their renew-by dates, countdowns and reminders.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap. `test/reminder_queue_test.dart` checks, on a stand-in for each platform's plugin, that updating the
 phone's reminders never loses one that's due, shows it once, and leaves those on screen alone.

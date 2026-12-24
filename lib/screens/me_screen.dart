@@ -38,7 +38,7 @@ class MeScreen extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final items = ref.watch(vaultProvider).value ?? const [];
-    final soon = ref.watch(radarProvider).where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 30).length;
+    final soon = ref.watch(radarProvider).where((m) => m.dueIn! >= 0 && m.dueIn! <= 30).length;
     final people = ref.watch(peopleProvider).length;
     final notifier = ref.read(settingsProvider.notifier);
     final name = settings.name.trim();
@@ -115,8 +115,9 @@ class MeScreen extends ConsumerWidget {
                 final ok = await AuthService.authenticate(v ? 'Turn on app lock' : 'Turn off app lock');
                 if (!ok) return;
                 Haptics.success();
-                await notifier.change((s) => s.copyWith(lockEnabled: v));
+                // First, or the lock screen comes up and asks again.
                 if (v) ref.read(unlockedProvider.notifier).set(true);
+                await notifier.change((s) => s.copyWith(lockEnabled: v));
               },
             ),
           ],

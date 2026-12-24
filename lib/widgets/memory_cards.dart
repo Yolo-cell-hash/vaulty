@@ -28,11 +28,13 @@ bool valuesHidden(WidgetRef ref) => ref.watch(settingsProvider.select((s) => s.h
 /// it's due, the value you came for (never a hidden one), and who it's for.
 String memorySemantics(Memory m, {bool hideAll = false}) {
   final head = m.headline;
-  final next = m.nextDate;
+  final next = m.dueDate;
+  final expiry = m.isRenewalAhead ? m.renewalExpiry(DateFormat('d MMMM yyyy').format) : null;
   return [
     m.title.isEmpty ? 'Untitled' : m.title,
     m.kindLabel,
     if (next != null) '${_capitalised(m.spokenCountdown)}, ${DateFormat('d MMMM yyyy').format(next)}',
+    ?expiry,
     if (m.isSensitive || (hideAll && head != null)) 'Hidden details' else if (head != null) '${head.key} ${head.value}',
     if (m.people.isNotEmpty) 'for ${m.people.map((p) => p.name).join(', ')}',
   ].join('. ');
@@ -54,7 +56,7 @@ class HeroCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
-    final days = memory.daysLeft!;
+    final days = memory.dueIn!;
     final overdue = days < 0;
     final numeralColor = overdue ? kHeroAlert : c.acid;
     const fg = Color(0xFFFFFFFF);
@@ -95,7 +97,14 @@ class HeroCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        [memory.dateCaption(dateFmt.format), ?memory.milestone].join('  ·  '),
+                        [
+                          [
+                            // The big number counts to the expiry, which still looks far off.
+                            if (memory.needsRenewalNow) memory.countdownText,
+                            ...memory.dateCaptions(dateFmt.format),
+                          ].join('\n'),
+                          ?memory.milestone,
+                        ].join('  ·  '),
                         style: context.type.caption.copyWith(color: fgSoft),
                       ),
                     ],
@@ -162,17 +171,20 @@ class MemoryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.vc;
     final hideAll = valuesHidden(ref);
-    final next = memory.nextDate;
+    final next = memory.dueDate;
     final head = memory.headline;
+    // First, and on a line of its own: cut short, it would lose its year.
+    final expiry = next == null || memory.milestone != null ? null : memory.renewalExpiry(dateFmt.format);
     final meta =
         subtitle ??
         [
+          ?expiry,
           if (memory.people.isNotEmpty) memory.people.map((p) => p.name).join(', '),
           if (next == null && head != null) '${head.key} ${maskedValue(memory, head.value, hideAll: hideAll)}',
           if (next != null && memory.milestone != null) memory.milestone!,
-          if (next != null && memory.milestone == null) memory.kindLabel,
+          if (next != null && memory.milestone == null && expiry == null) memory.kindLabel,
           if (next == null && head == null) memory.kindLabel,
-        ].join('  ·  ');
+        ].join(expiry == null ? '  ·  ' : '\n');
     return Pressable(
       onTap: () => openMemory(context, memory),
       scale: .99,
@@ -197,7 +209,12 @@ class MemoryRow extends ConsumerWidget {
                 children: [
                   Text(memory.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.item),
                   const SizedBox(height: 3),
-                  Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.caption),
+                  Text(
+                    meta,
+                    maxLines: expiry == null ? 1 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.caption,
+                  ),
                 ],
               ),
             ),

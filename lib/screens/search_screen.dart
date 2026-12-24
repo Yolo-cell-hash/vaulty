@@ -335,7 +335,12 @@ class _AnswerCard extends ConsumerWidget {
                 children: [
                   CountdownTag(memory: memory),
                   const SizedBox(width: 10),
-                  Text(dateFmt.format(memory.nextDate!), style: context.type.caption),
+                  Flexible(
+                    child: Text(
+                      memory.renewalExpiry(dateFmt.format) ?? dateFmt.format(memory.nextDate!),
+                      style: context.type.caption,
+                    ),
+                  ),
                 ],
               ),
             ],

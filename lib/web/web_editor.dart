@@ -205,6 +205,24 @@ class WebEditorState extends State<WebEditor> {
     super.dispose();
   }
 
+  /// When a passport or visa needs renewing, as typed so far.
+  String? get _renewal => widget.memory
+      .copyWith(
+        title: _title.text,
+        rawContent: _notes.text,
+        expiryDate: _date,
+        clearExpiry: _date == null,
+        recurrence: _recurrence,
+        metadata: _metadata,
+      )
+      .renewalText(webDate);
+
+  /// The details as typed so far.
+  List<MetaEntry> get _metadata => [
+    for (final d in _details)
+      if (d.value.text.trim().isNotEmpty) MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
+  ];
+
   void _change(VoidCallback fn) => setState(() {
     fn();
     _dirty = true;
@@ -282,10 +300,7 @@ class WebEditorState extends State<WebEditor> {
       expiryDate: _date,
       clearExpiry: _date == null,
       recurrence: _date == null ? Recurrence.none : _recurrence,
-      metadata: [
-        for (final d in _details)
-          if (d.value.text.trim().isNotEmpty) MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
-      ],
+      metadata: _metadata,
       tags: [..._tagsFrom(_people.text, TagKind.person), ..._tagsFrom(_tags.text, TagKind.tag)],
     );
     setState(() => _saving = true);
@@ -506,6 +521,10 @@ class WebEditorState extends State<WebEditor> {
             );
           },
         ),
+        if (_renewal case final text?) ...[
+          const SizedBox(height: 10),
+          Text(text, style: webText(context, 13.5, color: c.inkSoft, height: 1.4)),
+        ],
         const SizedBox(height: 22),
         const FieldLabel('Details'),
         for (final d in _details)

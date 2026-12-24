@@ -16,6 +16,12 @@ medium, low.
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
 | [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
 | [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
+| [#129](https://github.com/Yolo-cell-hash/vaulty/issues/129) | iPhone: with App lock on, the side button leaves the open page readable in the app switcher | functional | medium | Open | Testing #94, iOS |
+| [#132](https://github.com/Yolo-cell-hash/vaulty/issues/132) | The iPhone camera and photo permission texts say "Photos never leave your device", untrue since photos sync | config | medium | Open | PDFs and reminder buttons, iOS |
+| [#133](https://github.com/Yolo-cell-hash/vaulty/issues/133) | An item's page that was already open still says "No upcoming reminders" after "Remind me tomorrow". The reminder itself comes | UI | low | Open | Main fc85ae0, iOS |
+| [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) | Android 12: after copying a secret, the keyboard shows it in plain text on its suggestion bar until it is cleared 2 minutes later. Dots only work from Android 13 | UI | low | Open | Main 2d375de, Android 12 |
+| [#135](https://github.com/Yolo-cell-hash/vaulty/issues/135) | Usage data counts the vault page once too often when a reminder opens Vaulty from closed | functional | low | Open | PDFs and reminder buttons, iOS |
+| [#136](https://github.com/Yolo-cell-hash/vaulty/issues/136) | The eye button is read out as "dimmed" by VoiceOver, though it works | UI | low | Open | PDFs and reminder buttons, iOS |
 
 Fixed:
 
@@ -36,6 +42,7 @@ Fixed:
   [#110](https://github.com/Yolo-cell-hash/vaulty/issues/110) the dark theme's unreadable "Undo".
 - High, from Round 16: [#104](https://github.com/Yolo-cell-hash/vaulty/issues/104) opening the app or saving cancelled
   reminders that were due but not shown yet, and cleared the ones still showing.
+- [#92](https://github.com/Yolo-cell-hash/vaulty/issues/92) Turning on App lock asked twice, and the vault stayed open while a prompt was unanswered (medium): it's asked once, and always locks after 20 seconds away.
 - Medium, from Round 15: [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) a double tap in onboarding skipping a step and
   [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) dates and times quick capture missed, and appointments that "expire".
 - High, from Round 15: [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) the Import button covering the dates,
@@ -83,9 +90,9 @@ Fixed:
   an older PDF library than the app's. On iPhone also picking a PDF with Apple's
   own file picker, which stays blank for Vaulty on a simulator; the picker was
   replaced for the test.
-- The fixes for late reminders (#104) and for #105 to #110 on an iPhone or simulator:
-  only unit tests cover iOS. On Android they were checked on the emulator. On iPhone,
-  look at the copied recovery key above all: it should be gone from the clipboard after
-  two minutes, and not reach the person's other Apple devices.
+- #105 (countdowns on a later day) on an iPhone or simulator, and #104, #106, #108,
+  #109 and #110 on a real iPhone: those five passed on the iPhone 16 simulator on 24
+  December. On a real iPhone, look at the copied recovery key above all: it should
+  not reach the person's other Apple devices.
 - Changing time zone with Vaulty closed on iPhone (#107): the reminders keep the old
   zone's hour until it's next opened, because iOS doesn't wake apps for it.

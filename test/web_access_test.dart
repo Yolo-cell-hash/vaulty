@@ -23,6 +23,7 @@ import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/web/main_web.dart';
 import 'package:vaulty/web/page_files.dart';
 import 'package:vaulty/web/viewer_app.dart';
+import 'package:vaulty/web/vault_view.dart' show webDate;
 import 'package:vaulty/web/viewer_controller.dart';
 import 'package:vaulty/web/viewer_server.dart';
 import 'package:vaulty/web/web_editor.dart';
@@ -1069,6 +1070,59 @@ void main() {
       final back = await tester.runAsync(() => world.open(world.stored['c']!));
       expect(back!.memory.isArchived, isFalse);
       expect(find.text('Car insurance'), findsOneWidget);
+    });
+
+    testWidgets('a passport counts down to when it should be renewed', (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      // Late: a passport with under six months left, whatever the day is.
+      final late = DateTime(today.year, today.month, today.day + 120);
+      // Six months on from the first of the month after next.
+      final by = DateTime(today.year, today.month + 2);
+      final ahead = DateTime(by.year, by.month + 6);
+      await tester.runAsync(() async {
+        await world.addItem('p', 'Passport', expiry: ahead, category: MemoryCategory.expiryDoc);
+        await world.addItem('m', 'Mom’s passport', expiry: late, category: MemoryCategory.expiryDoc);
+        await world.addItem('l', 'Driving licence', expiry: late, category: MemoryCategory.expiryDoc);
+      });
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      expect(find.text('${daysBetween(today, by)}d to renew'), findsWidgets);
+      expect(find.text('Renew now'), findsNWidgets(2), reason: 'in Coming up, and in the list');
+      expect(find.text('120'), findsOneWidget, reason: 'the licence counts days');
+
+      await tester.tap(find.text('Passport').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Renew by ${webDate(by)}  ·  Expires ${webDate(ahead)}'), findsWidgets);
+      expect(find.text('Many countries want 6 months left on a passport.'), findsOneWidget);
+      expect(
+        find.text('Your phone reminds you 9 months before and 6 months before, and closer to the date.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text('RENEW NOW'), findsOneWidget);
+      expect(find.text('LATER'), findsOneWidget, reason: 'the licence isn’t hurried');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('typing a passport shows when to renew it before it’s saved', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      final year = DateTime.now().year + 3;
+
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Passport expires 5 Oct $year');
+      await tester.pump();
+      expect(find.text('Renewal'), findsOneWidget);
+      expect(
+        find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Car insurance expires 5 Oct $year');
+      await tester.pump();
+      expect(find.text('Renewal'), findsNothing);
     });
 
     testWidgets('fits a phone-sized window', (tester) async {
