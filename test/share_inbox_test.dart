@@ -312,6 +312,54 @@ void main() {
       expect(vault.saved, isEmpty);
     }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
+    testWidgets('closing while it’s still being read asks first, and the editor waits for the answer', (tester) async {
+      const text = 'HOME INSURANCE POLICY\nPolicy no: HX-20931\nInsured: Asha\nValid until 14 March 2031\nThank you.';
+      // On Android the page being read goes back instead.
+      final close = find.byWidgetPredicate((w) => w is VIconButton && (w.label == 'Close' || w.label == 'Back'));
+      final asks = find.text('What you shared won’t be saved.');
+      Future<void> closeWhileReading() async {
+        for (var i = 0; i < 20 && find.byType(ScanScreen).evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(ScanScreen), findsOneWidget);
+        await tester.tap(close);
+        await tester.pump(const Duration(milliseconds: 20));
+        // Reading ends meanwhile.
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        expect(asks, findsOneWidget);
+        expect(find.byType(MemoryEditorScreen), findsNothing);
+      }
+
+      await pump(tester);
+      inbox.put('1', layOut(text: text));
+      inbox.arrived!();
+      await closeWhileReading();
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(asks, findsNothing);
+      expect(find.byType(MemoryEditorScreen), findsOneWidget);
+      expect(inbox.shares.keys, ['1']);
+
+      await tester.tap(close);
+      await settle(tester);
+      await tester.tap(find.text('Discard'));
+      await settle(tester);
+      expect(inbox.shares, isEmpty);
+
+      inbox.put('2', layOut(text: text));
+      inbox.arrived!();
+      await closeWhileReading();
+      await tester.tap(find.text('Discard'));
+      await settle(tester);
+      expect(find.text('home'), findsOneWidget);
+      expect(find.byType(ScanScreen), findsNothing);
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+      expect(inbox.shares, isEmpty);
+      expect(vault.saved, isEmpty);
+    }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
     /// Opening a PDF works in the background, in real time.
     Future<void> readPdf(WidgetTester tester, Finder until) async {
       for (var i = 0; i < 50 && until.evaluate().isEmpty; i++) {

@@ -45,6 +45,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   int _stage = 0;
   String? _error;
 
+  /// True once the person throws the share away. Set while they're asked.
+  Future<bool>? _discard;
+
   late final _what = switch (widget.share?.files) {
     null => widget.pdf == null ? 'photo' : 'PDF',
     [] => 'text',
@@ -238,9 +241,31 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
+  /// A share is gone once this closes, as it is from the editor.
+  bool get _unsaved => widget.share != null && _error == null;
+
+  Future<void> _close() async {
+    if (_discard != null) return;
+    if (_unsaved) {
+      final discard = await (_discard = confirmDialog(
+        context,
+        title: 'Discard changes?',
+        message: 'What you shared won’t be saved.',
+        confirm: 'Discard',
+        destructive: true,
+      ));
+      if (!discard) {
+        _discard = null;
+        return;
+      }
+    }
+    if (mounted) closeFlow(context);
+  }
+
   /// Hands over to the editor, or takes the files back if this was closed.
+  /// Waits for the answer when that's being asked.
   Future<void> _edit(Memory draft, {String? notice}) async {
-    if (!mounted) {
+    if (await (_discard ?? Future.value(false)) || !mounted) {
       for (final a in draft.attachments) {
         await AttachmentStore.remove(a);
       }
@@ -293,12 +318,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         // On iOS this is the first page of a sheet, which closes rather than goes back.
         leading: context.isCupertino
-            ? VIconButton(G.close, label: 'Close', onTap: () => closeFlow(context))
-            : VIconButton(G.chevronLeft, label: 'Back', onTap: () => closeFlow(context)),
+            ? VIconButton(G.close, label: 'Close', onTap: _close)
+            : VIconButton(G.chevronLeft, label: 'Back', onTap: _close),
         title: Text(
           widget.share != null
               ? 'Add to Vaulty'
@@ -363,7 +388,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                   ),
                 ),
                 const Spacer(),
-                VButton(label: 'Go back', onPressed: () => closeFlow(context)),
+                VButton(label: 'Go back', onPressed: _close),
               ] else ...[
                 Text('Reading your $_what', style: context.type.headline),
                 const SizedBox(height: 20),
@@ -405,6 +430,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !_unsaved,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: DismissGuard(locked: _unsaved, child: page),
     );
   }
 }
