@@ -67,12 +67,19 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     return PopScope(
       // No way out until it's been saved: there's no second chance to see it.
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_checking) return setState(() => _checking = false);
+        showToast(context, 'Save your recovery key first. You won’t see it again.', icon: G.key);
+      },
       child: Scaffold(
         appBar: vAppBar(
           context,
           leading: _checking
               ? VIconButton(G.chevronLeft, label: 'Back', onTap: () => setState(() => _checking = false))
               : null,
+          // A Close button here would do nothing (#85).
+          closable: false,
           largeTitle: 'Recovery key',
         ),
         body: ListView(

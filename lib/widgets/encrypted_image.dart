@@ -167,6 +167,37 @@ class _EncryptedImageState extends ConsumerState<EncryptedImage> {
   }
 }
 
+/// A photo among an item's files; tapping opens it. A screen reader calls it
+/// "Photo 1 of 3", and says so if it hasn't come down yet (#89).
+class PhotoTile extends StatelessWidget {
+  const PhotoTile({super.key, required this.attachment, required this.width, required this.place});
+
+  final Attachment attachment;
+  final double width;
+
+  /// Which of the item's files it is, and how many there are.
+  final (int, int) place;
+
+  @override
+  Widget build(BuildContext context) {
+    final (i, n) = place;
+    return Semantics(
+      button: true,
+      label: n == 1 ? 'Photo' : 'Photo $i of $n',
+      child: GestureDetector(
+        onTap: () => openImageViewer(context, attachment),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Radii.m),
+          child: SizedBox(
+            width: width,
+            child: EncryptedImage(attachment: attachment),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 void openImageViewer(BuildContext context, Attachment a) {
   // iOS: the backdrop belongs to the page, so it can fade as the photo is
   // dragged away. Android keeps the route's barrier. From the root, so it

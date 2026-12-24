@@ -288,7 +288,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       _dropUnused(keep: photoChanged ? photo : null);
       HapticFeedback.mediumImpact();
       if (mounted) nav.pop(Tag(id: id, name: name, kind: TagKind.person));
-      if (id != original.id) toast('Merged into $name', icon: G.people);
+      if (id != original.id) toast('Merged into ${other?.name ?? name}', icon: G.people);
     } on ReadOnlyVault {
       _saving = false;
       if (mounted) {

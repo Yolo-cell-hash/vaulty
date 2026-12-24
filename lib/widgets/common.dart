@@ -143,7 +143,9 @@ class _PressableState extends State<Pressable> {
           };
     final exclude = widget.semanticLabel != null && (widget.excludeSemantics ?? true);
     return Semantics(
-      button: enabled,
+      // A button that's off for now is still a button (#89).
+      button: enabled || widget.dimWhenDisabled,
+      enabled: widget.dimWhenDisabled ? enabled : null,
       label: widget.semanticLabel,
       selected: widget.selected,
       excludeSemantics: exclude,
@@ -156,7 +158,7 @@ class _PressableState extends State<Pressable> {
         behavior: HitTestBehavior.opaque,
         onTapDown: enabled ? (_) => _set(true) : null,
         onTapUp: enabled ? (_) => _set(false) : null,
-        onTapCancel: () => _set(false),
+        onTapCancel: enabled ? () => _set(false) : null,
         onTap: onTap,
         onLongPress: onLongPress,
         child: widget.highlight && ios
@@ -754,7 +756,8 @@ class ListRow extends StatelessWidget {
         child: Row(
           children: [
             if (leading != null)
-              SizedBox(width: 24, child: leading)
+              // Room for a person's photo, which is 28 wide (#88).
+              SizedBox(width: 28, child: Center(heightFactor: 1, child: leading))
             else if (glyph != null)
               VIcon(glyph!, size: 21, color: danger ? c.danger : c.inkSoft),
             if (leading != null || glyph != null) const SizedBox(width: 14),
@@ -779,6 +782,51 @@ class ListRow extends StatelessWidget {
     // A row with a switch reads as one control: "App lock, ..., switch, on".
     return trailing == null ? row : MergeSemantics(child: row);
   }
+}
+
+/// A list row with a switch. The whole row turns it, not just the switch
+/// (#89); to a screen reader it's still one control.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.glyph,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String? subtitle;
+  final G? glyph;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onTap: () => onChanged(!value),
+    child: ListRow(
+      title: title,
+      subtitle: subtitle,
+      glyph: glyph,
+      chevron: false,
+      trailing: Switch.adaptive(value: value, onChanged: onChanged),
+    ),
+  );
+}
+
+/// A number's label on one line, smaller when large text wouldn't fit: a
+/// single word breaks in the middle otherwise ("URGEN / T", #89).
+class FitLabel extends StatelessWidget {
+  const FitLabel({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: child);
 }
 
 // --------------------------------------------------------------- feedback --
