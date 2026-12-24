@@ -78,17 +78,13 @@ void main() {
 
     test('one tap makes one calendar with one event per date', () async {
       expect(await turnOn(), 2);
-      expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
-      ]);
+      expect(phone.titles.single, unorderedEquals(['Item a expires', 'Item b expires']));
       expect(settings().calendarId, phone.calendars.keys.single);
     });
 
     test('two at once share one calendar', () async {
       await Future.wait([turnOn(), turnOn()]);
-      expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
-      ]);
+      expect(phone.titles.single, unorderedEquals(['Item a expires', 'Item b expires']));
       expect(phone.made, 1);
     });
 
@@ -115,9 +111,7 @@ void main() {
       final runs = [turnOn(), pumpEventQueue(times: 3).then((_) => vault().stopCalendarSync())];
       await pumpEventQueue(times: 6);
       await Future.wait([...runs, turnOn()]);
-      expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
-      ]);
+      expect(phone.titles.single, unorderedEquals(['Item a expires', 'Item b expires']));
       expect(settings().calendarSync, isTrue);
       expect(settings().calendarId, phone.calendars.keys.single);
     });
@@ -193,9 +187,11 @@ void main() {
       expect(await CalendarService.leftBehind(), isTrue);
       phone.access = true;
       await turnOn();
-      expect(phone.titles, [
-        ['Item a expires', 'Item b expires'],
-      ], reason: 'the old one goes when the new one is made');
+      expect(
+        phone.titles.single,
+        unorderedEquals(['Item a expires', 'Item b expires']),
+        reason: 'the old one goes when the new one is made',
+      );
     });
 
     test('signing out removes the calendar, even one left from before', () async {

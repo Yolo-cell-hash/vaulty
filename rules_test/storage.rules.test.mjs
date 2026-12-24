@@ -63,12 +63,16 @@ await t('signed out cannot delete', assertFails(photo(anon).delete()));
 await t('owner deletes', assertSucceeds(photo(u1).delete()));
 await t('a deleted id can be uploaded again (an item back from a delete)', assertSucceeds(photo(u1).put(bytes(5000), sealed)));
 
-const QUOTA = 500 * 1024 * 1024; // PhotoSync.defaultQuota
-const setUsage = (uid, used) => env.withSecurityRulesDisabled((c) => c.firestore().doc(`usage/${uid}`).set({ bytes: used }));
+const QUOTA = 250 * 1024 * 1024; // PhotoSync.defaultQuota
+const setUsage = (uid, used, more = {}) => env.withSecurityRulesDisabled((c) => c.firestore().doc(`usage/${uid}`).set({ bytes: used, ...more }));
 await setUsage('u2', QUOTA - 5000);
 await t('upload that fits the quota accepted', assertSucceeds(photo(u2, fresh(20), 'u2').put(bytes(5000), sealed)));
 await setUsage('u2', QUOTA - 4999);
 await t('upload past the quota refused', assertFails(photo(u2, fresh(21), 'u2').put(bytes(5000), sealed)));
+await setUsage('u2', 2 * QUOTA - 5000, { bonus: QUOTA });
+await t('an invitation doubles the quota', assertSucceeds(photo(u2, fresh(22), 'u2').put(bytes(5000), sealed)));
+await setUsage('u2', 2 * QUOTA - 4999, { bonus: QUOTA });
+await t('and no more than doubles it', assertFails(photo(u2, fresh(23), 'u2').put(bytes(5000), sealed)));
 await setUsage('u2', QUOTA);
 await t('a full account can still delete', assertSucceeds(photo(u2, fresh(20), 'u2').delete()));
 await t('a full account can still read', assertSucceeds(u2.ref('vaults/u2/photos').listAll()));

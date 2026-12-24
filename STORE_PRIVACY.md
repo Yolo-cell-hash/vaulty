@@ -9,6 +9,9 @@ The answers to give in App Store Connect ("App Privacy") and Play Console ("Data
 3. **Update checks** on iOS ask Apple's App Store lookup for Vaulty's own listing (see [Update checks](#update-checks)).
 4. **Accounts are required** (December 2026, [ACCOUNTS.md](ACCOUNTS.md)): Firebase Authentication keeps an account ID, the email address and the name if Apple or Google shares it. The vault goes to the account only encrypted on the phone, with keys we never hold (KEYS.md): sealed items in Firestore, sealed photos and PDFs in Cloud Storage, the vault key sealed under the recovery key.
 
+5. **The paid plan** (December 2026, [BILLING.md](BILLING.md)): our server keeps which store and plan an account paid with, when it renews or ends, and the store's purchase number. The stores take the payment. The answers below already include it, so they don't change on the day it goes on sale.
+6. **Invitations** (December 2026, [INVITES.md](INVITES.md)): our server keeps an account's invite code and which account invited it. Both are part of **User ID** below, used for App Functionality, so they add no new answer.
+
 Nothing readable from the vault is part of any of them.
 
 ## Usage data
@@ -23,7 +26,7 @@ Nothing readable from the vault is part of any of them.
 |---|---|---|
 | Can they reach the network? | **No.** ML Kit sends them through Google's `datatransport` library, and `android/app/src/main/AndroidManifest.xml` removes that library's only backend (`CctBackendFactory`). | **Yes.** There is nothing equivalent to remove. |
 
-Re-check after any dependency change. `flutter build apk --release`, then check `build/app/intermediates/merged_manifest/release/**/AndroidManifest.xml` (or run `aapt dump permissions` on the APK). It must not contain `CctBackendFactory`, `AD_ID` or `ACCESS_ADSERVICES`. Checked on 14 Dec 2026, the merged release manifest requests:
+Re-check after any dependency change. `flutter build apk --release`, then check `build/app/intermediates/merged_manifest/release/**/AndroidManifest.xml` (or run `aapt dump permissions` on the APK). It must not contain `CctBackendFactory`, `AD_ID` or `ACCESS_ADSERVICES`. Checked on 23 Dec 2026, the merged release manifest requests:
 
 - `INTERNET`, `WAKE_LOCK` and Google Play's install referrer (`BIND_GET_INSTALL_REFERRER_SERVICE`), all for Analytics
 - `USE_BIOMETRIC`
@@ -33,6 +36,11 @@ Re-check after any dependency change. `flutter build apk --release`, then check 
 - `VIBRATE`
 - `ACCESS_NETWORK_STATE`, for Analytics and ML Kit's library
 - `READ_CALENDAR` and `WRITE_CALENDAR` (added October 2026: calendar import, events on the Radar and the optional Vaulty calendar)
+- `CAMERA`, to scan the code that opens the vault on the website
+- `com.android.vending.BILLING`, for the paid plan. It comes with Google's billing library even while the plan is off.
+- `READ_GSERVICES`, from the reCAPTCHA library inside App Check
+
+It must not ask for `com.google.android.c2dm.permission.RECEIVE` (push messages). Firebase's Functions library brings that in, which is why the app calls its functions over plain HTTPS.
 
 ---
 
@@ -53,6 +61,7 @@ Choose these data types:
 | Contact Info → **Email Address** | Account email from Apple, Google or email sign-up | **Yes** | No | App Functionality |
 | Contact Info → **Name** | Name, if Apple or Google shares it | **Yes** | No | App Functionality |
 | Identifiers → **User ID** | Firebase account ID | **Yes** | No | App Functionality |
+| Purchases → **Purchase History** | The paid plan: store, monthly or yearly, dates, purchase number | **Yes** | No | App Functionality |
 | Usage Data → **Product Interaction** | Analytics: screens, taps, which features are on, rough counts | No | No | Analytics |
 | Location → **Coarse Location** | Analytics: Google derives it from the masked IP address. Vaulty never asks for location. | No | No | Analytics |
 | Identifiers → **Device ID** | Firebase's app instance and installation IDs and ML Kit's per-installation ID, all random. None is linked to the user; declared to be safe. | No | No | Analytics |
@@ -61,9 +70,9 @@ Choose these data types:
 
 The encrypted vault (sealed items, photos, PDFs and vault key) is stored with us, but we hold no key to it. Apple counts data as collected when the developer can access it, so it is left out. ⚠️ Check Apple's current App Privacy guidance on end-to-end encrypted data before submitting; if in doubt, declare **User Content → Other User Content**, linked, for App Functionality.
 
-Everything else: **not collected**. That covers other contact info, readable user content, photos, PDFs, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and purchases. Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
+Everything else: **not collected**. That covers other contact info, readable user content, photos, PDFs, precise location, financial, health, browsing, search history (only how many results a search found is sent, never the words) and payment details (the store handles those). Calendar events Vaulty reads or writes stay on the phone (or in the user's own calendar account), so they aren't "collected" either.
 
-The resulting label reads **"Data Linked to You: Contact Info, Identifiers"** and **"Data Not Linked to You: Location, Identifiers, Usage Data, Diagnostics"**, with no tracking section. Add `NSPrivacyCollectedDataTypeEmailAddress`, `NSPrivacyCollectedDataTypeName` and `NSPrivacyCollectedDataTypeUserID` (linked, not tracking, App Functionality) to `ios/Runner/PrivacyInfo.xcprivacy` to match.
+The resulting label reads **"Data Linked to You: Purchases, Contact Info, Identifiers"** and **"Data Not Linked to You: Location, Identifiers, Usage Data, Diagnostics"**, with no tracking section. Add `NSPrivacyCollectedDataTypeEmailAddress`, `NSPrivacyCollectedDataTypeName` and `NSPrivacyCollectedDataTypeUserID` (linked, not tracking, App Functionality) to `ios/Runner/PrivacyInfo.xcprivacy` to match.
 
 Also for App Review: Sign in with Apple is offered next to Google (guideline 4.8), and **You → Account → Delete account** deletes the account in the app, revoking Apple's sign-in too (guideline 5.1.1(v)). Signing in is required to use the app; give App Review a demo account (an email account) in the review notes.
 
@@ -92,11 +101,13 @@ Play counts data as **collected** only when it is transmitted off the device. Th
 | Personal info → **Name** | Yes | No | No | **Required** | Account management |
 | Personal info → **Email address** | Yes | No | No | **Required** | Account management |
 | Personal info → **User IDs** | Yes | No | No | **Required** | Account management |
+| Financial info → **Purchase history** | Yes | No | No | **Optional** | App functionality |
 | App activity → App interactions | Yes | No | No | **Optional** | Analytics |
 | Location → Approximate location | Yes | No | No | **Optional** | Analytics |
 | Device or other IDs | Yes | No | No | **Optional** | Analytics |
 
 - Account data is **Required**: everyone signs in. (Name is only there when Apple or Google shares it.)
+- Purchase history is **Optional**: only people who buy the paid plan have any. Google Play's own payment data isn't ours to declare.
 - Usage data is **Optional**, because there is a switch (**You → Share usage data**).
 - **Not shared**: Play doesn't count a service provider working for you as sharing.
 
@@ -123,6 +134,8 @@ Other Play Console items:
 | Account: ID, email, name if shared, provider | To Firebase Authentication |
 | Vault items | Only sealed on the phone (each under its own key, locked by the vault key), to Firestore, with a version, a change time and a deleted flag. |
 | Photos and PDFs | Only sealed on the phone, to Cloud Storage for Firebase. A PDF's file name goes inside its sealed item. |
+| Paid plan | The store's proof of purchase goes to our server, which checks it with Google or against Apple's signature and keeps the store, plan, dates and purchase number. The store gets a one-way code made from the account ID. |
+| Invitations | A friend's code goes to our server, which keeps the account's own code and which account invited it. The app never reads contacts: sharing goes through the phone's share sheet. |
 | Vault key | Only sealed under the recovery key, to Firestore; also to iCloud Keychain (iPhone) or Block Store (Android), in the user's own account |
 | Device approval request | To Firestore: a public key, "An iPhone"/"An Android phone", a time; deleted after use |
 | OCR text | Never, except as part of a sealed item |

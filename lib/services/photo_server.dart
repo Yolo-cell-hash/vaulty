@@ -1,9 +1,10 @@
-import 'dart:typed_data';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import 'firebase_app.dart';
+import 'invites.dart';
+import 'plan.dart';
 
 /// Why a photo transfer didn't go through.
 enum PhotoFailure {
@@ -30,6 +31,66 @@ class PhotoServerException implements Exception {
   String toString() => 'PhotoServerException(${failure.name}${detail == null ? '' : ': $detail'})';
 }
 
+/// What the server counts for an account (`usage/{uid}`, kept by the functions).
+@immutable
+class StorageUse {
+  const StorageUse(this.bytes, {this.planQuota, this.plan, this.bonus = 0, this.invite});
+
+  /// Bytes of sealed photos stored.
+  final int bytes;
+
+  /// The room a paid plan gives while it lasts; null on the free one.
+  final int? planQuota;
+
+  /// The account's paid plan, or the last one it had; null for never.
+  final PlanStatus? plan;
+
+  /// Room an invitation added to the free one; 0 for none.
+  final int bonus;
+  final InviteStatus? invite;
+
+  bool get doubled => bonus > 0;
+
+  /// All the room there is, when the free one is [free].
+  int room(int free) => planQuota ?? free + bonus;
+
+  /// Reads a `usage/{uid}` record; nothing stored when there's none yet.
+  static StorageUse read(Map<String, dynamic>? data) {
+    final bytes = data?['bytes'], quota = data?['quota'], plan = data?['plan'];
+    final bonus = data?['bonus'], invite = data?['invite'];
+    return StorageUse(
+      bytes is num ? bytes.toInt() : 0,
+      planQuota: quota is num ? quota.toInt() : null,
+      plan: plan is Map ? _plan(plan) : null,
+      bonus: bonus is num ? bonus.toInt() : 0,
+      invite: invite is Map ? _invite(invite) : null,
+    );
+  }
+
+  static InviteStatus _invite(Map<Object?, Object?> data) {
+    final code = data['code'], until = data['until'];
+    return InviteStatus(
+      code: code is String ? code : null,
+      until: until is Timestamp ? until.toDate() : null,
+      used: InviteUse.values.asNameMap()[data['used']],
+    );
+  }
+
+  static PlanStatus? _plan(Map<Object?, Object?> data) {
+    final store = StoreKind.values.asNameMap()[data['store']];
+    final until = data['until'];
+    if (store == null || until is! Timestamp) return null;
+    final renews = data['renews'];
+    return PlanStatus(
+      store: store,
+      active: data['active'] == true,
+      until: until.toDate(),
+      period: PlanPeriod.values.asNameMap()[data['period']],
+      renews: renews is bool ? renews : null,
+    );
+  }
+}
+
 /// Where sealed photos live: one object per photo at `vaults/{uid}/photos/{photoId}`,
 /// readable and writable only by that account (storage.rules). An object is
 /// written once and never changed, because a photo never changes.
@@ -48,12 +109,11 @@ abstract interface class PhotoServer {
   /// Every photo, when the account is deleted.
   Future<void> deleteAll(String uid);
 
-  /// Bytes of sealed photos the server holds for this account, as it counts
-  /// them (`usage/{uid}`, kept by functions/index.js). 0 before the first.
-  Future<int> usedBytes(String uid);
+  /// What the server holds for this account, and how much it may.
+  Future<StorageUse> usage(String uid);
 
-  /// [usedBytes], again each time it changes.
-  Stream<int> watchUsedBytes(String uid);
+  /// [usage], again each time it changes.
+  Stream<StorageUse> watchUsage(String uid);
 }
 
 /// Cloud Storage for Firebase (the project's default bucket).
@@ -124,18 +184,14 @@ class FirebasePhotoServer implements PhotoServer {
     return FirebaseFirestore.instance.collection('usage').doc(uid);
   }
 
-  static int _bytes(DocumentSnapshot<Map<String, dynamic>> snap) {
-    final bytes = snap.data()?['bytes'];
-    return bytes is num ? bytes.toInt() : 0;
-  }
+  @override
+  Future<StorageUse> usage(String uid) => _guard(
+    () async => StorageUse.read((await (await _usage(uid)).get(const GetOptions(source: Source.server))).data()),
+  );
 
   @override
-  Future<int> usedBytes(String uid) =>
-      _guard(() async => _bytes(await (await _usage(uid)).get(const GetOptions(source: Source.server))));
-
-  @override
-  Stream<int> watchUsedBytes(String uid) async* {
-    yield* (await _usage(uid)).snapshots().map(_bytes);
+  Stream<StorageUse> watchUsage(String uid) async* {
+    yield* (await _usage(uid)).snapshots().map((snap) => StorageUse.read(snap.data()));
   }
 
   static Future<T> _guard<T>(Future<T> Function() job) async {
