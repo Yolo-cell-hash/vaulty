@@ -8,7 +8,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "firebase emulators:exec --config ../firebase.json --project demo-vaulty --only auth,firestore,storage,functions \"node --test --test-concurrency=1 'test/*.test.mjs'\""
+    "test": "firebase emulators:exec --config ../firebase.json --project demo-vaulty --only auth,firestore,storage,functions \"node --test --test-concurrency=1 test/*.test.mjs\""
   },
   "dependencies": {
     "@apple/app-store-server-library": "^4.0.0",

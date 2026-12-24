@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,12 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/analytics.dart';
+import '../services/draft_store.dart';
 import '../services/invites.dart';
 import '../services/settings.dart';
+import '../state/account_state.dart';
 import '../state/invite_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
@@ -18,6 +22,7 @@ import '../widgets/splash_intro.dart';
 import '../widgets/update_prompt.dart';
 import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
+import 'capture/quick_capture_screen.dart';
 import 'invite_screen.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
@@ -58,17 +63,29 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   /// Once per launch, after the intro and any unlock, so nothing sits on top
-  /// of the lock screen. First the question about usage data, where it has to
-  /// be asked, then the update check, which itself runs about once a day.
+  /// of the lock screen. First any text that was being typed when the phone
+  /// closed the app. Then the question about usage data, where it has to be
+  /// asked, and the update check, which itself runs about once a day.
   void _onceSettledIn() {
     if (_settledIn || !mounted || !(Platform.isAndroid || Platform.isIOS)) return;
     final locked = ref.read(settingsProvider).lockEnabled && !ref.read(unlockedProvider);
     if (!ref.read(splashDoneProvider) || locked) return;
     _settledIn = true;
-    Future<void>.delayed(const Duration(seconds: 2), () async {
+    unawaited(() async {
+      await Future.wait([_pickUpDraft(), Future<void>.delayed(const Duration(seconds: 2))]);
       if (mounted) await askAboutUsage(context, ref);
       if (mounted) await checkForUpdate(context, ref);
-    });
+    }());
+  }
+
+  /// Opens "Type it" again with what was typed. Not over a page that a tapped
+  /// reminder opened, or a vault that can't be changed: it then waits for the
+  /// next start.
+  Future<void> _pickUpDraft() async {
+    if (ref.read(readOnlyProvider)) return;
+    final draft = await DraftStore.load();
+    if (draft == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    await presentFlow<void>(context, AppScreen.quickCapture, (_) => QuickCaptureScreen.restored(draft));
   }
 
   /// A friend's code typed before signing up is entered once there's an

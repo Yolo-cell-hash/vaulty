@@ -5,6 +5,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 
 import 'auth_service.dart';
+import 'picked_files.dart';
 
 /// On-device text recognition with Google ML Kit's bundled Latin model on
 /// both iOS and Android. Images never leave the device.
@@ -21,11 +22,20 @@ class OcrService {
   /// JPEG quality of a stored photo.
   static const quality = 80;
 
+  /// Asks for a photo. The file is a readable copy: hand it to
+  /// AttachmentStore.importFile, or to [PickedFiles.discard].
   static Future<File?> pickImage(ImageSource source) async {
-    final x = await AuthService.guardExternal(
-      () => _picker.pickImage(source: source, maxWidth: maxSide, maxHeight: maxSide, imageQuality: quality),
-    );
-    return x == null ? null : File(x.path);
+    final XFile? x;
+    try {
+      x = await AuthService.guardExternal(
+        () => _picker.pickImage(source: source, maxWidth: maxSide, maxHeight: maxSide, imageQuality: quality),
+      );
+    } on Object {
+      await PickedFiles.clear();
+      rethrow;
+    }
+    if (x == null) return null;
+    return PickedFiles.take(File(x.path));
   }
 
   static Future<String> recognize(File image) => _read(InputImage.fromFilePath(image.path));

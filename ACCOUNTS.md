@@ -166,3 +166,5 @@ steps only you can do.
    [WEB.md](WEB.md).
 10. **Erase everything:** done. It's now **Delete all memories**, which deletes from every phone and the account,
     and deleting the account erases the phone too.
+11. **Account emails:** built and off: a welcome, and one when a phone asks to join, a browser opens the vault, the
+    recovery key changes or the account is deleted. [EMAILS.md](EMAILS.md) has the steps to turn them on.

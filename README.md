@@ -19,6 +19,10 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   and how much warning) and can be changed under You → Reminders. Each item can pick its own days and
   time, or switch reminders off. Repeating dates default to 30/7/1 days before yearly and 6-monthly dates, 7/1
   before 3-monthly ones, 3/1 before monthly ones and 1 before weekly ones. Tapping a reminder opens its item, whether or not the app was already running.
+  Every load and save updates the waiting reminders one by one, never by clearing them all: Android may show one up to an hour
+  after its time, so one that's due is shown straight away, and those on screen stay until their item is dealt with.
+  They ring at the hour that was picked in any time zone: `TimeZoneReceiver.kt` moves them on Android as soon as the phone
+  changes zone. iOS has nothing like it, so there Vaulty does it when it's next opened.
 - **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
@@ -115,11 +119,13 @@ lib/
                  renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
+packages/        google_sign_in_web, an empty stand-in that keeps Google's sign-in script off the website (see WEB.md)
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
 storage.rules    Cloud Storage security rules for sealed photos, with the per-account quota
 firebase.json    Hosting for the website, the Cloud Functions, and the Firebase emulators
-functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
+functions/       Cloud Functions: each account's photo storage count, cleanup after deletion, account emails
+                 (off, see EMAILS.md)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
 web/             the website vault's page and icons
@@ -191,7 +197,15 @@ flutter test
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
-iOS 64-pending cap.
+iOS 64-pending cap. `test/reminder_queue_test.dart` checks, on a stand-in for each platform's plugin, that updating the
+phone's reminders never loses one that's due, shows it once, and leaves those on screen alone.
+`test/time_zone_test.dart` covers planning them again in another time zone, and fails if a new version of the notification
+plugin stores them in a way `TimeZoneReceiver.kt` doesn't know. `test/today_test.dart` checks that countdowns and the
+greeting follow the clock while the app stays open.
+`test/type_it_test.dart` covers closing "Type it" with something typed, and the encrypted draft kept while the app is in
+the background. `test/picked_files_test.dart` checks that no readable copy of a picked photo stays behind, and
+`test/private_clipboard_test.dart` that what's copied isn't put on show. The copying itself is native (`ClipboardBridge.kt`,
+`AppDelegate.swift`), so check it on a device.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
 database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, the sync
 ledger keeps accounts apart, and conflict marks follow their item.
