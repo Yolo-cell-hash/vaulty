@@ -133,15 +133,14 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   }
 
   void _fineTune() {
-    Navigator.of(context).pushReplacement(
-      screenRoute<void>(
-        AppScreen.editor,
-        (_) => MemoryEditorScreen(
-          initial: memoryFromParsed(_parsed, known: _known),
-          isNew: true,
-          unsaved: _unsaved,
-          source: widget.source,
-        ),
+    nextStep(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(
+        initial: memoryFromParsed(_parsed, known: _known),
+        isNew: true,
+        unsaved: _unsaved,
+        source: widget.source,
       ),
     );
   }

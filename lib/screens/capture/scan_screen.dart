@@ -246,10 +246,16 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       }
       return;
     }
-    Navigator.of(context).pushReplacement(
-      screenRoute<void>(
-        AppScreen.editor,
-        (_) => MemoryEditorScreen(initial: draft, isNew: true, source: widget.source, notice: notice),
+    nextStep(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(
+        initial: draft,
+        isNew: true,
+        source: widget.source,
+        notice: notice,
+        // A share is gone once this closes, even one that's only text.
+        unsaved: widget.share != null,
       ),
     );
   }

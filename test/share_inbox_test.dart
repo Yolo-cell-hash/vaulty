@@ -19,6 +19,7 @@ import 'package:vaulty/services/share_inbox.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/common.dart';
 import 'package:vaulty/widgets/splash_intro.dart';
 
 /// Things shared from other apps: how they're laid out between the share sheet
@@ -263,7 +264,26 @@ void main() {
       expect(editor.isNew, isTrue);
       expect(editor.initial.expiryDate, DateTime(2031, 3, 14));
       expect(editor.initial.rawContent, contains('HX-20931'));
-    });
+
+      // It's kept, and the next one waits, until the editor closes too.
+      expect(inbox.shares.keys, ['1']);
+      inbox.put('2', layOut(text: 'Second thing'));
+      inbox.arrived!();
+      await settle(tester);
+      expect(find.text('Second thing'), findsNothing);
+
+      // Closing throws the share away, so it asks first.
+      await tester.tap(find.byWidgetPredicate((w) => w is VIconButton && w.label == 'Close'));
+      await settle(tester);
+      expect(find.text('What you shared won’t be saved.'), findsOneWidget);
+      expect(inbox.shares.keys, ['1', '2']);
+      await tester.tap(find.text('Discard'));
+      await settle(tester);
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+      expect(inbox.shares.keys, ['2']);
+      expect(find.text('Second thing'), findsWidgets);
+      expect(vault.saved, isEmpty);
+    }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
     /// Opening a PDF works in the background, in real time.
     Future<void> readPdf(WidgetTester tester, Finder until) async {

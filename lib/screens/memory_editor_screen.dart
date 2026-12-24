@@ -66,7 +66,7 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
   final Memory initial;
   final bool isNew;
 
-  /// [initial] holds something the person typed, so closing asks first even if
+  /// [initial] holds something typed or shared, so closing asks first even if
   /// nothing is changed here.
   final bool unsaved;
   final String? notice;
@@ -145,7 +145,9 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
-      message: 'What you’ve typed here won’t be saved.',
+      message: widget.source == CaptureSource.shared
+          ? 'What you shared won’t be saved.'
+          : 'What you’ve typed here won’t be saved.',
       confirm: 'Discard',
       destructive: true,
     );
