@@ -210,8 +210,9 @@ class _Header extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final name = settings.name.trim();
-    final week = radar.where((m) => m.daysLeft! <= 7).length;
-    final month = radar.where((m) => m.daysLeft! <= 30).length;
+    // A renewal that's late needs you now, however far off the expiry is.
+    final week = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 7).length;
+    final month = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 30).length;
     final greeting = ref.watch(todayProvider).part.greeting;
     final summary = homeSummary(empty: items.isEmpty, week: week, month: month, group: groupName);
 

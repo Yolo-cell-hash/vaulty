@@ -40,7 +40,7 @@ String _count(int n, {bool lower = false}) {
 String dueSummary(List<Memory> items) {
   if (items.isEmpty) return 'Your vault is empty. Add the first thing you want to keep.';
   final overdue = items.where((m) => (m.daysLeft ?? 0) < 0).length;
-  final soon = items.where((m) => m.daysLeft != null && m.daysLeft! >= 0 && m.daysLeft! <= 14).length;
+  final soon = items.where((m) => m.dueIn != null && m.dueIn! >= 0 && m.dueIn! <= 14).length;
   final overduePart = '${_count(overdue)} ${overdue == 1 ? 'thing is' : 'things are'} overdue';
   if (overdue > 0 && soon > 0) {
     return '$overduePart, and ${_count(soon, lower: true)} ${soon == 1 ? 'is' : 'are'} due in the next two weeks.';
@@ -50,9 +50,13 @@ String dueSummary(List<Memory> items) {
   return 'Nothing is due in the next two weeks.';
 }
 
+/// "In 12 days" for an item, or "12d to renew" for a passport or visa.
+String itemDueText(Memory m) =>
+    m.isRenewalAhead || m.needsRenewalNow ? m.countdownShort.replaceAll('!', '') : dueText(m.dueIn!);
+
 /// Dated items soonest first, then the rest by title.
 List<Memory> vaultOrder(Iterable<Memory> items) {
-  final dated = items.where((m) => m.daysLeft != null).toList()..sort((a, b) => a.daysLeft!.compareTo(b.daysLeft!));
+  final dated = items.where((m) => m.daysLeft != null).toList()..sort((a, b) => a.dueIn!.compareTo(b.dueIn!));
   final rest = items.where((m) => m.daysLeft == null).toList()
     ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   return [...dated, ...rest];
@@ -768,10 +772,9 @@ class _VaultViewState extends State<VaultView> {
     final selected = _selected == m.id;
     final value = rowValue(m);
     final hidden = _hidden(m);
-    final days = m.daysLeft;
-    final due = days == null
+    final due = m.dueIn == null
         ? null
-        : WebTag(dueText(days), fg: m.urgency!.color(c), bg: m.urgency!.soft(c).withValues(alpha: .8));
+        : WebTag(itemDueText(m), fg: m.urgency!.color(c), bg: m.urgency!.soft(c).withValues(alpha: .8));
 
     Widget valueCell() {
       if (value == null) return Text('Not set', style: webText(context, 14.5, color: c.inkFaint));
@@ -903,10 +906,11 @@ class _VaultViewState extends State<VaultView> {
     final c = context.vc;
     final dated = vaultOrder(_all.where((m) => m.daysLeft != null));
     final groups = <(String, List<Memory>)>[
-      ('Overdue', dated.where((m) => m.daysLeft! < 0).toList()),
-      ('Next 2 weeks', dated.where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 14).toList()),
-      ('Next 2 months', dated.where((m) => m.daysLeft! > 14 && m.daysLeft! <= 60).toList()),
-      ('Later', dated.where((m) => m.daysLeft! > 60).toList()),
+      ('Overdue', dated.where((m) => m.dueIn! < 0).toList()),
+      ('Next 2 weeks', dated.where((m) => m.dueIn! >= 0 && m.dueIn! <= 14).toList()),
+      ('Renew now', dated.where((m) => m.needsRenewalNow).toList()),
+      ('Next 2 months', dated.where((m) => m.dueIn! > 14 && m.dueIn! <= 60).toList()),
+      ('Later', dated.where((m) => m.dueIn! > 60 && !m.needsRenewalNow).toList()),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1133,7 +1137,7 @@ class _ComingTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vc;
     final m = memory;
-    final days = m.daysLeft!;
+    final days = m.dueIn!;
     final color = days < 0 ? c.danger : m.urgency!.color(c);
     return Container(
       decoration: webGlass(context, radius: 22),
@@ -1153,15 +1157,23 @@ class _ComingTile extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('${days.abs()}', style: webNumber(context, 38, color: color)),
-                      const SizedBox(width: 6),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
-                          days < 0 ? 'days ago' : (days == 1 ? 'day' : 'days'),
-                          style: webText(context, 13, weight: FontWeight.w600, color: color),
+                      // The days to the expiry would still look like plenty.
+                      if (m.needsRenewalNow)
+                        SizedBox(
+                          height: 38 * .95,
+                          child: Text(m.countdownText, style: webNumber(context, 30, color: color)),
+                        )
+                      else ...[
+                        Text('${days.abs()}', style: webNumber(context, 38, color: color)),
+                        const SizedBox(width: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            days < 0 || m.isRenewalAhead ? m.countdownUnit : (days == 1 ? 'day' : 'days'),
+                            style: webText(context, 13, weight: FontWeight.w600, color: color),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -1280,7 +1292,7 @@ class _Details extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vc;
     final m = memory;
-    final days = m.daysLeft;
+    final days = m.dueIn;
     final rows = <(String, String, bool)>[
       for (final e in m.details) (e.key.trim().isEmpty ? 'Detail' : e.key, e.value, true),
       if (m.rawContent.trim().isNotEmpty) ('Notes', m.rawContent.trim(), false),
@@ -1310,21 +1322,30 @@ class _Details extends StatelessWidget {
               Text(m.title, style: webHeading(context, 30, color: kOnHero)),
               if (days != null) ...[
                 const SizedBox(height: 18),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${days.abs()}', style: webNumber(context, 92, color: days < 0 ? kHeroAlert : kAcid)),
-                    const SizedBox(width: 10),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(
-                        m.countdownUnit,
-                        style: webText(context, 16, weight: FontWeight.w600, color: kOnHero),
+                // Years away is four digits: it all shrinks to fit the panel.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomLeft,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('${days.abs()}', style: webNumber(context, 92, color: days < 0 ? kHeroAlert : kAcid)),
+                      const SizedBox(width: 10),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          m.countdownUnit,
+                          style: webText(context, 16, weight: FontWeight.w600, color: kOnHero),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                Text(m.dateCaption(webDate), style: webText(context, 14.5, color: kOnHeroSoft)),
+                Text(m.dateCaptions(webDate).join('  ·  '), style: webText(context, 14.5, color: kOnHeroSoft)),
+                if (m.renewalNote case final note?) ...[
+                  const SizedBox(height: 4),
+                  Text(note, style: webText(context, 13.5, color: kOnHeroSoft, height: 1.4)),
+                ],
               ],
             ],
           ),
@@ -1421,7 +1442,9 @@ class _Details extends StatelessWidget {
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  offsets == null || offsets.isEmpty
+                  offsets == null && m.earlyOffsets.isNotEmpty
+                      ? 'Your phone reminds you ${_offsetsText(m.earlyOffsets)}, and closer to the date.'
+                      : offsets == null || offsets.isEmpty
                       ? 'Your phone reminds you ahead of the date, as set in its reminder settings.'
                       : 'Your phone reminds you ${_offsetsText(offsets)}.',
                   style: webText(context, 14, color: c.inkSoft, height: 1.4),
@@ -1452,7 +1475,7 @@ class _Details extends StatelessWidget {
 
   static String _offsetsText(List<int> offsets) {
     final sorted = offsets.toSet().toList()..sort((a, b) => b.compareTo(a));
-    final parts = [for (final d in sorted) d == 0 ? 'on the day' : '${offsetLabel(d).toLowerCase()} before'];
+    final parts = [for (final d in sorted) offsetLabel(d).toLowerCase()];
     if (parts.length == 1) return parts.single;
     return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
   }
@@ -1669,7 +1692,7 @@ class _RadarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.vc;
     final m = memory;
-    final days = m.daysLeft!;
+    final days = m.dueIn!;
     final color = m.urgency!.color(c);
     return Container(
       decoration: webGlass(context, radius: 22),
@@ -1699,7 +1722,7 @@ class _RadarCard extends StatelessWidget {
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.only(left: 27),
-            child: Text(m.dateCaption(webDate), style: webText(context, 13, color: c.inkSoft)),
+            child: Text(m.dateCaptions(webDate).join('  ·  '), style: webText(context, 13, color: c.inkSoft)),
           ),
           const SizedBox(height: 10),
           Row(
@@ -1717,7 +1740,7 @@ class _RadarCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 3),
                         child: Text(
-                          days < 0 ? 'days ago' : (days == 1 ? 'day' : 'days'),
+                          days < 0 || m.isRenewalAhead ? m.countdownUnit : (days == 1 ? 'day' : 'days'),
                           style: webText(context, 13, weight: FontWeight.w600, color: color),
                         ),
                       ),
@@ -1754,10 +1777,7 @@ class _YearStrip extends StatelessWidget {
     final months = [for (var i = 0; i < 12; i++) DateTime(now.year, now.month + i)];
     List<(Memory, DateTime)> inMonth(DateTime month) => [
       for (final m in items)
-        for (final d
-            in m.isRecurring
-                ? m.upcomingDates(m.recurrence == Recurrence.weekly ? 53 : 13)
-                : [if (m.nextDate != null) m.nextDate!])
+        for (final d in m.isRecurring ? m.upcomingDates(m.recurrence == Recurrence.weekly ? 53 : 13) : [?m.dueDate])
           if (d.year == month.year && d.month == month.month) (m, d),
     ];
     return Container(
@@ -1819,10 +1839,14 @@ class _YearStrip extends StatelessWidget {
                               children: [
                                 for (final (m, d) in inMonth(months[i]).take(12))
                                   Tooltip(
-                                    message: '${m.title}, ${webDate(d)}',
+                                    message: m.isRenewalAhead
+                                        ? '${m.title}, renew by ${webDate(d)}'
+                                        : '${m.title}, ${webDate(d)}',
                                     child: _Dot(
                                       hollow: m.isRecurring,
-                                      color: switch (urgencyFor(daysBetween(now, d), recurring: m.isRecurring)) {
+                                      color: switch (m.isRecurring
+                                          ? urgencyFor(daysBetween(now, d), recurring: true)
+                                          : m.urgency!) {
                                         Urgency.expired || Urgency.urgent => kHeroAlert,
                                         Urgency.soon => kHeroSoon,
                                         Urgency.chill => kOnHero.withValues(alpha: .92),
@@ -1888,9 +1912,11 @@ const webRenewOptions = [
   WebRenewOption('10 years', years: 10),
 ];
 
-/// Counts on from the old date, unless that's over a year gone.
-DateTime webRenewBase(DateTime oldExpiry, DateTime today) {
-  final old = DateTime(oldExpiry.year, oldExpiry.month, oldExpiry.day);
+/// Counts on from the old date, unless that's over a year gone. A passport
+/// runs from the day it's issued, so it counts from today.
+DateTime webRenewBase(Memory m, DateTime today) {
+  if (m.travelDoc == TravelDoc.passport) return today;
+  final e = m.expiryDate!, old = DateTime(e.year, e.month, e.day);
   return old.isBefore(DateTime(today.year - 1, today.month, today.day)) ? today : old;
 }
 
@@ -1905,7 +1931,7 @@ WebRenewOption webSuggestedRenewal(Memory m) {
 
 /// The new date for [option], never one still in the past.
 DateTime webRenewedDate(Memory m, WebRenewOption option, DateTime today) {
-  final d = option.from(webRenewBase(m.expiryDate!, today));
+  final d = option.from(webRenewBase(m, today));
   return d.isBefore(today) ? option.from(today) : d;
 }
 
