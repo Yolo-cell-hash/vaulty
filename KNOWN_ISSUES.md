@@ -22,6 +22,9 @@ medium, low.
 | [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) | Android 12: after copying a secret, the keyboard shows it in plain text on its suggestion bar until it is cleared 2 minutes later. Dots only work from Android 13 | UI | low | Open | Main 2d375de, Android 12 |
 | [#135](https://github.com/Yolo-cell-hash/vaulty/issues/135) | Usage data counts the vault page once too often when a reminder opens Vaulty from closed | functional | low | Open | PDFs and reminder buttons, iOS |
 | [#136](https://github.com/Yolo-cell-hash/vaulty/issues/136) | The eye button is read out as "dimmed" by VoiceOver, though it works | UI | low | Open | PDFs and reminder buttons, iOS |
+| [#140](https://github.com/Yolo-cell-hash/vaulty/issues/140) | After signing in on another phone, Vaulty never asks to send notifications, so its reminders stay silent. Saving Default reminders asks | functional | high | Open | Renew-by dates and sharing, Android |
+| [#141](https://github.com/Yolo-cell-hash/vaulty/issues/141) | A date read from a photo can lose its year when a zero is read as the letter O ("31 Aug 2O29" became 2027) | functional | medium | Open | Renew-by dates and sharing, Android |
+| [#142](https://github.com/Yolo-cell-hash/vaulty/issues/142) | Android: "It opens with your keychain" on the Welcome back page | UI | low | Open | Renew-by dates and sharing, Android |
 
 Fixed:
 
