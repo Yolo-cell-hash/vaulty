@@ -976,7 +976,8 @@ void main() {
       final controller = await pump(tester);
       await approve(tester, controller);
       expect(find.text('${daysBetween(today, by)}d to renew'), findsWidgets);
-      expect(find.text('Renew now'), findsWidgets);
+      expect(find.text('Renew now'), findsNWidgets(2), reason: 'in Coming up, and in the list');
+      expect(find.text('120'), findsOneWidget, reason: 'the licence counts days');
 
       await tester.tap(find.text('Passport').last);
       await tester.pumpAndSettle();

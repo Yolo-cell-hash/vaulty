@@ -137,6 +137,16 @@ void main() {
       expectDoc('My Visa', null, details: 'VALID THRU 05/28');
       expectDoc('Visa', null, details: '4111 1111 1111 1111');
       expectDoc('Visa', TravelDoc.visa, details: 'Number of entries MULT. Passport K8812447');
+
+      TravelDoc? withDetail(String key, String value) => item(
+        'Visa',
+        inDays(300),
+        metadata: [MetaEntry(id: 'd', key: key, value: value)],
+      ).travelDoc;
+      expect(withDetail('Number', '4111 1111 1111 1111'), isNull);
+      expect(withDetail('Number', '4111111111111111'), isNull);
+      expect(withDetail('Number', 'K8812447'), TravelDoc.visa);
+      expect(withDetail('Sponsor', 'Axis Bank'), TravelDoc.visa, reason: 'a work visa');
     });
 
     test('goes by the title, not by notes that mention one', () {

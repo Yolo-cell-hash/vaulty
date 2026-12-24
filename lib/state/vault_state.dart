@@ -831,7 +831,8 @@ final syncedCountProvider = FutureProvider<int>((ref) async {
 });
 
 /// Items with an expiry date, most urgent first. A passport or visa takes its
-/// place by when to renew it, not by when it expires.
+/// place by when to renew it. Once that day has gone by it's the expiry again,
+/// or it would sit above what's due today for months.
 final radarProvider = Provider<List<Memory>>((ref) {
   // Repeating dates move on, and every countdown changes, with the day.
   ref.watch(todayProvider.select((t) => t.day));

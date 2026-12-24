@@ -1157,15 +1157,23 @@ class _ComingTile extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('${days.abs()}', style: webNumber(context, 38, color: color)),
-                      const SizedBox(width: 6),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
-                          days < 0 || m.isRenewalAhead ? m.countdownUnit : (days == 1 ? 'day' : 'days'),
-                          style: webText(context, 13, weight: FontWeight.w600, color: color),
+                      // The days to the expiry would still look like plenty.
+                      if (m.needsRenewalNow)
+                        SizedBox(
+                          height: 38 * .95,
+                          child: Text(m.countdownText, style: webNumber(context, 30, color: color)),
+                        )
+                      else ...[
+                        Text('${days.abs()}', style: webNumber(context, 38, color: color)),
+                        const SizedBox(width: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            days < 0 || m.isRenewalAhead ? m.countdownUnit : (days == 1 ? 'day' : 'days'),
+                            style: webText(context, 13, weight: FontWeight.w600, color: color),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

@@ -291,9 +291,10 @@ enum TravelDoc {
   /// Which one an item is, going by its title: its notes may only mention one
   /// ("Flight to Rome. Bring passport"). Null for anything else.
   ///
-  /// A bank card can be "Visa" too, so [details] (its notes and detail names)
-  /// rule that out. Null as well when they say the date is already the one to
-  /// renew by ("Renew passport by 5 Oct"), not when it expires.
+  /// A bank card can be "Visa" too, so [details] (its notes, detail names and
+  /// any card number) rule that out. Null as well when they say the date is
+  /// already the one to renew by ("Renew passport by 5 Oct"), not when it
+  /// expires.
   static TravelDoc? of(String title, {String details = ''}) {
     if (_aboutTravelDocRe.hasMatch(title)) return null;
     // A "visit visa" is a kind of visa, not somewhere to be.
@@ -326,9 +327,11 @@ enum TravelDoc {
     caseSensitive: false,
   );
   static final _bankCardRe = RegExp(
-    r'\b(cards?|credit|debit|prepaid|cvv|cvc|bank|valid\s+thru)\b|\b(?:\d{4}[ -]?){3}\d{4}\b',
+    r'\b(cards?|credit|debit|prepaid|cvv|cvc|bank|valid\s+thru)\b|'
+    '${_cardNumberRe.pattern}',
     caseSensitive: false,
   );
+  static final _cardNumberRe = RegExp(r'\b(?:\d{4}[ -]?){3}\d{4}\b');
 
   /// The day to have it renewed by.
   ///
@@ -511,7 +514,15 @@ class Memory {
   /// Whether this is a passport or a visa. Null when it repeats, or has no date.
   TravelDoc? get travelDoc => !hasExpiry || isRecurring
       ? null
-      : TravelDoc.of(title, details: [rawContent, for (final e in metadata) e.key].join(' '));
+      : TravelDoc.of(
+          title,
+          // Detail names, and a value only when it's a card number: "Sponsor:
+          // Axis Bank" doesn't make a work visa a bank card.
+          details: [
+            rawContent,
+            for (final e in metadata) ...[e.key, ?TravelDoc._cardNumberRe.stringMatch(e.value)],
+          ].join(' '),
+        );
 
   /// The day a passport or visa should be renewed by, ahead of its expiry.
   DateTime? get renewBy {
