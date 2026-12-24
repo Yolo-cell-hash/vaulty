@@ -582,6 +582,12 @@ class NotificationService {
     // Asked before looking at the clock: one whose time comes in between is
     // then late, not forgotten.
     final waiting = await _waiting();
+    if (waiting == null) {
+      // Nothing can be added without coming twice, or removed without losing
+      // one that's due. The next load or save tries again.
+      if (run == _run) await _clearDealtWith(memories);
+      return;
+    }
     final now = DateTime.now();
     final snoozes = await _snoozes(memories, now);
     final planned = planReminders(memories, defaults, now, limit: _maxPending, snoozes: snoozes);
@@ -641,21 +647,15 @@ class NotificationService {
   }
 
   /// The reminders the phone has yet to show, by id. Null for one that isn't
-  /// about an item, or that an older build scheduled.
-  static Future<Map<int, ReminderNote?>> _waiting() async {
+  /// about an item, or that an older build scheduled. Null altogether when the
+  /// phone can't say.
+  static Future<Map<int, ReminderNote?>?> _waiting() async {
     try {
       return {for (final r in await _plugin.pendingNotificationRequests()) r.id: ReminderNote.decode(r.payload)};
     } catch (e) {
       debugPrint('waiting reminders unreadable: $e');
+      return null;
     }
-    // Without knowing which they are, only starting over keeps each from
-    // coming twice.
-    try {
-      await _plugin.cancelAllPendingNotifications();
-    } catch (e) {
-      debugPrint('waiting reminders not cancelled: $e');
-    }
-    return const {};
   }
 
   /// Takes down the reminders on screen whose item has been dealt with since:

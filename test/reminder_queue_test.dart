@@ -262,12 +262,22 @@ void main() {
         expect(phone.shown, isEmpty);
       });
 
-      test('starts over when the phone can’t say what waits', () async {
-        final m = item('p', inDays(60));
-        await reschedule([m]);
-        phone.failing = 'pendingNotificationRequests';
-        await reschedule([m]);
-        expect(phone.waiting, hasLength(4), reason: 'no doubles');
+      test('leaves them waiting when the phone can’t say which do, and catches up later', () async {
+        final m = item('p', due, minutes: minutes), other = item('q', inDays(60)), gone = item('gone', today);
+        phone
+          ..waits(1, noteFor(m, 0))
+          ..waits(2, noteFor(other, 30))
+          ..onScreen(3, noteFor(gone, 0))
+          ..failing = 'pendingNotificationRequests';
+        await reschedule([m, other]);
+        expect(phone.waiting.keys, [phone.id(1), phone.id(2)], reason: 'none lost, no doubles');
+        expect(phone.shown, isEmpty, reason: 'the deleted one’s still goes');
+        expect(rows.last, isNull, reason: 'the list of what waits still holds');
+
+        phone.failing = null;
+        await reschedule([m, other]);
+        expect(phone.shownItems, ['p']);
+        expect(phone.waitingItems, ['q', 'q', 'q', 'q']);
       });
 
       test('an older run stops for a newer one, which knows what was deleted', () async {
