@@ -1,6 +1,6 @@
 # Vaulty Terms of Use
 
-_Last updated: 22 December 2026_
+_Last updated: 24 December 2026_
 
 > **Draft.** These terms need a lawyer's review before Vaulty launches. Items marked [TO FILL] or [TO DECIDE] are still open. The website shows them at /terms/.
 
@@ -45,11 +45,23 @@ We may suspend or close an account that breaks these rules, and we'll tell you w
 
 ## 7. Price
 
-Vaulty is free to use today. [TO DECIDE: paid plans. If you add them, these terms need sections on prices, billing through the App Store and Google Play, renewals, cancellation and refunds.] We'll tell you before anything you use starts to cost money.
+Vaulty is free to use, with a set amount of room for photos and documents. **Vaulty Plus** is an optional paid plan that gives your account more room. [TO DECIDE: the day it goes on sale. Until then it isn't in the app.] We'll tell you before anything you use for free starts to cost money.
+
+If you buy Vaulty Plus:
+
+- **Price.** The app shows the price in your currency, for a month or a year, before you pay.
+- **Payment.** You buy it from the App Store or Google Play, which charges the account you use there. The store's own terms apply too. We never see your card details.
+- **Renewal.** It renews by itself each month or year, at the price then in force, until you cancel. If the price goes up, the store tells you first and asks you to agree where the law or its rules require that.
+- **Cancelling.** Cancel in the App Store's or Google Play's subscription settings, at least 24 hours before it renews. You keep the plan until the end of the time you've paid for. **Removing the app, signing out or deleting your Vaulty account doesn't cancel it.**
+- **When it ends.** Nothing is deleted. If you have more photos and PDFs than the free room holds, they stay, and new ones wait on your phone until there's room.
+- **Refunds.** The store handles refunds, under its own rules and the law where you live. If a purchase is refunded, the plan ends. [TO FILL: the lawyer should check the EU and UK 14-day right to withdraw and how the stores handle it.]
+- **One account.** A plan belongs to one Vaulty account at a time, and works on every phone signed in to it.
+
+**Inviting friends.** When a friend makes an account with your code and saves a few memories, you both get more free room, once each. A code is for friends, not for making extra accounts of your own or for posting as an advert, and we may take back room earned that way. We may change or end the offer; room you already have from it stays.
 
 ## 8. Changes to Vaulty
 
-We keep improving Vaulty, and features may change or end. If we plan to shut Vaulty down, we'll tell you at least [TO FILL: number] days ahead, so you can make a backup.
+We keep improving Vaulty, and features may change or end. If we plan to shut Vaulty down, we'll tell you at least [TO FILL: number] days ahead, so you can copy out what you need.
 
 ## 9. Our responsibility
 

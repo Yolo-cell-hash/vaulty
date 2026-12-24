@@ -243,8 +243,7 @@ class WebEditorState extends State<WebEditor> {
       recurrence: _date == null ? Recurrence.none : _recurrence,
       metadata: [
         for (final d in _details)
-          if (d.key.text.trim().isNotEmpty || d.value.text.trim().isNotEmpty)
-            MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
+          if (d.value.text.trim().isNotEmpty) MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
       ],
       tags: [..._tagsFrom(_people.text, TagKind.person), ..._tagsFrom(_tags.text, TagKind.tag)],
     );

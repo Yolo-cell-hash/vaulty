@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import 'memory.dart';
 
 // Groups of people, like Family, Work or Friends: a label on a person, so the
@@ -62,10 +64,11 @@ class PeopleGroup {
 bool isGroupItem(Memory m) => m.isProfile && m.metadata.any((e) => e.key == groupMarkKey);
 
 /// A group name as stored: trimmed, single-spaced and at most [groupNameMax]
-/// characters. Empty when there's nothing to keep.
+/// characters, counted as the name field counts them (an emoji is one). Empty
+/// when there's nothing to keep.
 String cleanGroupName(String raw) {
   final spaced = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  return spaced.length > groupNameMax ? spaced.substring(0, groupNameMax).trimRight() : spaced;
+  return spaced.characters.take(groupNameMax).toString().trimRight();
 }
 
 /// The groups among [hidden] (people's profiles and group items), oldest

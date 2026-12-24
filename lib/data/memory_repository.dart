@@ -3,6 +3,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/memory.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import 'conflict_store.dart';
+import 'search_index.dart';
 import 'vault_database.dart';
 
 class MemoryRepository {
@@ -363,24 +364,7 @@ class MemoryRepository {
 
   /// Rebuilds the FTS row for one memory from what's in the database.
   Future<void> _index(DatabaseExecutor txn, String memoryId) async {
-    if (!VaultDatabase.ftsAvailable) return;
-    final row = await txn.query('memories', where: 'id = ?', whereArgs: [memoryId]);
-    await txn.delete('memories_fts', where: 'memory_id = ?', whereArgs: [memoryId]);
-    if (row.isEmpty) return;
-    final meta = await txn.query('memory_metadata', where: 'memory_id = ?', whereArgs: [memoryId]);
-    final tags = await txn.rawQuery(
-      'SELECT t.name FROM memory_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.memory_id = ?',
-      [memoryId],
-    );
-    await txn.insert('memories_fts', {
-      'memory_id': memoryId,
-      'title': row.first['title'],
-      'raw_content': row.first['raw_content'],
-      'metadata_searchable': [
-        ...meta.map((e) => '${e['meta_key']} ${e['meta_value']}'),
-        ...tags.map((t) => t['name']),
-      ].join(' '),
-    });
+    if (VaultDatabase.ftsAvailable) await indexMemory(txn, memoryId);
   }
 
   // --------------------------------------------------------------- search --
@@ -393,7 +377,11 @@ class MemoryRepository {
 
     if (VaultDatabase.ftsAvailable) {
       Future<List<String>> run(String joiner) async {
-        final match = terms.map((t) => '"$t"*').join(joiner);
+        // "Wi-Fi" finds "WiFi" too; the index holds it both ways (#86).
+        final match = terms
+            .map((t) => {t, withoutHyphens(t)}.map((w) => '"$w"*').join(' OR '))
+            .map((t) => '($t)')
+            .join(joiner);
         final rows = await db.rawQuery(
           '''
           SELECT f.memory_id AS id FROM memories_fts f
@@ -418,12 +406,12 @@ class MemoryRepository {
     final like = terms
         .map(
           (_) => '''
-      (m.title LIKE ? OR m.raw_content LIKE ? OR EXISTS (
+      (REPLACE(m.title, '-', '') LIKE ? OR REPLACE(m.raw_content, '-', '') LIKE ? OR EXISTS (
         SELECT 1 FROM memory_metadata d WHERE d.memory_id = m.id
-        AND (d.meta_key LIKE ? OR d.meta_value LIKE ?)))''',
+        AND (REPLACE(d.meta_key, '-', '') LIKE ? OR REPLACE(d.meta_value, '-', '') LIKE ?)))''',
         )
         .join(' AND ');
-    final args = [for (final t in terms) ...List.filled(4, '%$t%')];
+    final args = [for (final t in terms) ...List.filled(4, '%${withoutHyphens(t)}%')];
     final rows = await db.rawQuery(
       'SELECT m.id FROM memories m WHERE m.is_archived = 0 AND m.deleted_at IS NULL AND m.is_profile = 0 AND $like '
       'ORDER BY m.updated_at DESC LIMIT 50',
@@ -486,6 +474,8 @@ class MemoryRepository {
     final cleaned = query
         .toLowerCase()
         .replaceAll(RegExp(r"[’']s\b"), '')
+        // The hyphens a keyboard or a copied word can hold.
+        .replaceAll(RegExp('[\u2010\u2011]'), '-')
         .replaceAll(RegExp(r'[^\p{L}\p{N}\s#.-]', unicode: true), ' ');
     final terms = cleaned
         .split(RegExp(r'\s+'))

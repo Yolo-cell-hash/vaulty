@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/analytics.dart';
 import '../services/draft_store.dart';
+import '../services/invites.dart';
 import '../services/settings.dart';
 import '../state/account_state.dart';
+import '../state/invite_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -21,6 +23,7 @@ import '../widgets/update_prompt.dart';
 import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
 import 'capture/quick_capture_screen.dart';
+import 'invite_screen.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
 import 'search_screen.dart';
@@ -43,6 +46,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final _scrolls = List.generate(4, (_) => ScrollController());
 
   bool _settledIn = false;
+
+  bool _toldAboutCode = false;
 
   /// True while the close question is up, so a second back doesn't stack another.
   bool _askingToClose = false;
@@ -81,6 +86,34 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final draft = await DraftStore.load();
     if (draft == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     await presentFlow<void>(context, AppScreen.quickCapture, (_) => QuickCaptureScreen.restored(draft));
+  }
+
+  /// A friend's code typed before signing up is entered once there's an
+  /// account, so this is the place to say it didn't work: when nothing covers
+  /// the page any more, the recovery key included.
+  void _tellAboutCode() {
+    final reason = ref.watch(inviteProvider);
+    final locked = ref.watch(settingsProvider.select((s) => s.lockEnabled)) && !ref.watch(unlockedProvider);
+    final onTop = ref.watch(splashDoneProvider) && !locked && (ModalRoute.isCurrentOf(context) ?? true);
+    if (reason == null || !onTop || _toldAboutCode) return;
+    _toldAboutCode = true;
+    final again = reason == InviteRefusal.unknown || reason == InviteRefusal.own;
+    final nav = Navigator.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showToast(
+        context,
+        'Your invite code didn’t work. ${refusalLine(reason)}',
+        icon: G.warning,
+        action: again
+            ? ToastAction(
+                'Enter again',
+                () => nav.push(screenRoute<void>(AppScreen.invite, (_) => const InviteScreen())),
+                stays: true,
+              )
+            : null,
+      );
+    });
   }
 
   @override
@@ -130,6 +163,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget build(BuildContext context) {
     ref.listen(splashDoneProvider, (_, _) => _onceSettledIn());
     ref.listen(unlockedProvider, (_, _) => _onceSettledIn());
+    _tellAboutCode();
     final name = ref.watch(settingsProvider.select((s) => s.name.trim()));
     final tabs = [
       (

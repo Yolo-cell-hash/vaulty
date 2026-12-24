@@ -734,7 +734,7 @@ class SmartParser {
     if (weekly != null && !preferKeywordOnly && detectRecurrence(text) == Recurrence.weekly) return weekly.date;
     // A date shortly after an expiry keyword wins.
     for (final kw in _expiryKw.allMatches(text)) {
-      final near = dates.where((d) => d.start >= kw.end && d.start - kw.end <= _expiryReach).toList();
+      final near = dates.where((d) => _leadsTo(kw, d)).toList();
       if (near.isNotEmpty) return near.first.date;
     }
     final future = dates.where((d) => !d.date.isBefore(_today)).toList();
@@ -747,6 +747,12 @@ class SmartParser {
     return (future.isNotEmpty ? future : dates).first.date;
   }
 
+  /// Whether [word] comes right before the date [d]. A weekday's hit starts
+  /// at the word that makes it a date, so it can hold the end of [word]:
+  /// "valid till Friday".
+  static bool _leadsTo(RegExpMatch word, _DateHit d) =>
+      word.start <= d.start && word.end < d.end && d.start - word.end <= _expiryReach;
+
   /// Whether the text says something runs out on [date]: the words closest
   /// before it are "valid until" or the like. The same words elsewhere, such
   /// as "unused credits expire", say nothing about this date.
@@ -754,7 +760,7 @@ class SmartParser {
     final runsOut = _runsOutKw.allMatches(text).toList();
     final words = [..._expiryKw.allMatches(text), ...runsOut];
     return dates.where((d) => d.date == date).any((d) {
-      final before = words.where((w) => w.end <= d.start && d.start - w.end <= _expiryReach);
+      final before = words.where((w) => _leadsTo(w, d));
       if (before.isEmpty) return false;
       final closest = before.map((w) => w.end).reduce((a, b) => a > b ? a : b);
       return runsOut.any((w) => w.end == closest);
@@ -1131,7 +1137,7 @@ class SmartParser {
       t = t.replaceAll(_trailingJunk, '').trim();
     } while (t != prev);
     t = t.replaceAll(RegExp(r'^[\s,;:\-\u2013\u2014]+'), '');
-    return t.length > 48 ? '${t.substring(0, 47).trim()}…' : t;
+    return t.length > 48 ? '${cutText(t, 47).trim()}…' : t;
   }
 
   static const _secretKeys = {'Password', 'PIN', 'CVV', 'Secret'};

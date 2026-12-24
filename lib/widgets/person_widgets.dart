@@ -288,7 +288,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       _dropUnused(keep: photoChanged ? photo : null);
       HapticFeedback.mediumImpact();
       if (mounted) nav.pop(Tag(id: id, name: name, kind: TagKind.person));
-      if (id != original.id) toast('Merged into $name', icon: G.people);
+      if (id != original.id) toast('Merged into ${other?.name ?? name}', icon: G.people);
     } on ReadOnlyVault {
       _saving = false;
       if (mounted) {
@@ -321,7 +321,9 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
         ? const <String>[]
         : _ideas.where((i) => !known.any((t) => t.name.toLowerCase() == i.toLowerCase())).take(5).toList();
     final preview = Tag(id: widget.person?.id ?? 'new', name: typed.isEmpty ? '?' : typed, kind: TagKind.person);
-    final taken = known.any((t) => t.name.toLowerCase() == typed.toLowerCase());
+    // Named as they already are, not as typed just now (#89).
+    final other = known.where((t) => t.name.toLowerCase() == typed.toLowerCase()).firstOrNull;
+    final taken = other != null;
     final exists = !_editing && taken;
     final merges = _editing && typed.toLowerCase() != widget.person!.name.toLowerCase() && taken;
 
@@ -427,8 +429,8 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
                 const SizedBox(height: 8),
                 Text(
                   exists
-                      ? '$typed is already here. Saving adds the photo to them.'
-                      : 'Someone called $typed is already here, so the two will be merged.',
+                      ? '${other.name} is already here. Saving adds the photo to them.'
+                      : 'Someone called ${other.name} is already here, so the two will be merged.',
                   style: context.type.caption,
                 ),
               ],

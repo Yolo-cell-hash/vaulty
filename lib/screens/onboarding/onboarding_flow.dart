@@ -5,15 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/account_service.dart';
 import '../../services/analytics.dart';
 import '../../services/auth_service.dart';
+import '../../services/invites.dart';
 import '../../services/notification_service.dart';
 import '../../services/personalization.dart';
 import '../../services/settings.dart';
+import '../../state/invite_state.dart';
 import '../../state/usage_state.dart';
 import '../../state/vault_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/adaptive.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glyphs.dart';
+import '../../widgets/invite_code_prompt.dart';
 import '../../widgets/mascot.dart';
 import '../../widgets/sign_in_choices.dart';
 import 'onboarding_widgets.dart';
@@ -521,7 +524,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         const SizedBox(height: 10),
         Text('Reminders are scheduled on your phone. No servers involved.', style: context.type.bodySoft),
         const SizedBox(height: 26),
-        const NotificationPreview(),
+        NotificationPreview(minutes: _reminderMinutes ?? const AppSettings().reminderMinutes),
       ],
       actions: [
         VButton(
@@ -564,7 +567,28 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         SignInChoices(busy: _busy, onPick: (m) => _signIn(m, returning: false)),
         const SizedBox(height: 10),
         const AccountPromise(),
+        const SizedBox(height: 4),
+        _inviteCode(),
       ],
+    );
+  }
+
+  /// A friend's code, entered for the account once there is one.
+  Widget _inviteCode() {
+    // Not one that's still waiting for the account that was here before.
+    final code = ref.watch(settingsProvider.select((s) => s.inviteFor.isEmpty ? s.inviteCode : ''));
+    return VButton(
+      label: code.isEmpty ? 'I have an invite code' : 'Invite code ${Invite.pretty(code)}',
+      icon: code.isEmpty ? null : G.check,
+      kind: ButtonStyleKind.ghost,
+      height: 44,
+      onPressed: _busy != null
+          ? null
+          : () async {
+              final invites = ref.read(inviteProvider.notifier);
+              final typed = await askInviteCode(context);
+              if (typed != null) await invites.save(typed);
+            },
     );
   }
 

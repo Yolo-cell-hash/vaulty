@@ -18,14 +18,17 @@ service firebase.storage {
       return request.auth != null && request.auth.uid == uid && verified();
     }
 
-    // 500 MiB of sealed photos per account (PhotoSync.defaultQuota). The count
-    // in usage/{uid} is kept by functions/index.js as photos come and go; no
+    // 250 MiB of sealed photos per account (PhotoSync.defaultQuota), and the
+    // `bonus` an invitation adds (functions/invites.js), or the `quota` of its
+    // paid plan while it has one (functions/billing.js). The count in
+    // usage/{uid} is kept by functions/index.js as photos come and go; no
     // count yet means nothing stored. Uploads at the same moment can pass it
     // by a few photos at most.
     function underQuota(uid) {
       let usage = /databases/(default)/documents/usage/$(uid);
       return !firestore.exists(usage)
-        || firestore.get(usage).data.bytes + request.resource.size <= 500 * 1024 * 1024;
+        || firestore.get(usage).data.get('bytes', 0) + request.resource.size
+          <= firestore.get(usage).data.get('quota', 250 * 1024 * 1024 + firestore.get(usage).data.get('bonus', 0));
     }
 
     // One sealed photo: 0x01 ‖ nonce (24) ‖ ciphertext ‖ tag (16), so at least

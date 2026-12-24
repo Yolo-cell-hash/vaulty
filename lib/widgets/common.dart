@@ -143,7 +143,9 @@ class _PressableState extends State<Pressable> {
           };
     final exclude = widget.semanticLabel != null && (widget.excludeSemantics ?? true);
     return Semantics(
-      button: enabled,
+      // A button that's off for now is still a button (#89).
+      button: enabled || widget.dimWhenDisabled,
+      enabled: widget.dimWhenDisabled ? enabled : null,
       label: widget.semanticLabel,
       selected: widget.selected,
       excludeSemantics: exclude,
@@ -156,7 +158,7 @@ class _PressableState extends State<Pressable> {
         behavior: HitTestBehavior.opaque,
         onTapDown: enabled ? (_) => _set(true) : null,
         onTapUp: enabled ? (_) => _set(false) : null,
-        onTapCancel: () => _set(false),
+        onTapCancel: enabled ? () => _set(false) : null,
         onTap: onTap,
         onLongPress: onLongPress,
         child: widget.highlight && ios
@@ -355,6 +357,26 @@ class VCard extends StatelessWidget {
         ? card
         : Pressable(onTap: onTap, scale: .985, semanticLabel: semanticLabel, excludeSemantics: true, child: card);
   }
+}
+
+/// Something to know, in a card: a glyph and a line or two.
+class NoteCard extends StatelessWidget {
+  const NoteCard({super.key, required this.glyph, required this.text});
+
+  final G glyph;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => VCard(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    child: Row(
+      children: [
+        VIcon(glyph, size: 20, color: context.vc.inkSoft),
+        const SizedBox(width: 12),
+        Expanded(child: Text(text, style: context.type.bodySoft)),
+      ],
+    ),
+  );
 }
 
 class Hairline extends StatelessWidget {
@@ -741,6 +763,8 @@ class ListRow extends StatelessWidget {
   final bool danger;
   final bool chevron;
 
+  static const _glyphSize = 21.0;
+
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
@@ -754,9 +778,15 @@ class ListRow extends StatelessWidget {
         child: Row(
           children: [
             if (leading != null)
-              SizedBox(width: 24, child: leading)
+              // A person's photo is wider than a glyph (#88). It's centred on
+              // the glyphs' column, so the titles still line up.
+              SizedBox(
+                width: _glyphSize,
+                height: 28,
+                child: OverflowBox(minWidth: 0, minHeight: 0, maxWidth: 28, maxHeight: 28, child: leading),
+              )
             else if (glyph != null)
-              VIcon(glyph!, size: 21, color: danger ? c.danger : c.inkSoft),
+              VIcon(glyph!, size: _glyphSize, color: danger ? c.danger : c.inkSoft),
             if (leading != null || glyph != null) const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -779,6 +809,51 @@ class ListRow extends StatelessWidget {
     // A row with a switch reads as one control: "App lock, ..., switch, on".
     return trailing == null ? row : MergeSemantics(child: row);
   }
+}
+
+/// A list row with a switch. The whole row turns it, not just the switch
+/// (#89); to a screen reader it's still one control.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.glyph,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String? subtitle;
+  final G? glyph;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onTap: () => onChanged(!value),
+    child: ListRow(
+      title: title,
+      subtitle: subtitle,
+      glyph: glyph,
+      chevron: false,
+      trailing: Switch.adaptive(value: value, onChanged: onChanged),
+    ),
+  );
+}
+
+/// A number's label on one line, smaller when large text wouldn't fit: a
+/// single word breaks in the middle otherwise ("URGEN / T", #89).
+class FitLabel extends StatelessWidget {
+  const FitLabel({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: child);
 }
 
 // --------------------------------------------------------------- feedback --

@@ -34,7 +34,7 @@ class PdfReading {
   /// burying the notes under a whole policy.
   String get notes {
     if (text.length <= _notesLength) return text;
-    final cut = text.substring(0, _notesLength);
+    final cut = cutText(text, _notesLength);
     final line = cut.lastIndexOf('\n');
     return '${(line > _notesLength ~/ 2 ? cut.substring(0, line) : cut).trimRight()}…';
   }
@@ -162,6 +162,6 @@ abstract final class PdfService {
         .replaceAll(RegExp('[\u00ad\ufffe\u0000]'), '')
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
-    return tidy.length > _maxText ? tidy.substring(0, _maxText) : tidy;
+    return cutText(tidy, _maxText);
   }
 }

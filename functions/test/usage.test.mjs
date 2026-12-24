@@ -15,7 +15,7 @@ const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore } = await import('firebase-admin/firestore');
 const { getStorage } = await import('firebase-admin/storage');
 
-const QUOTA = 500 * 1024 * 1024;
+const QUOTA = 250 * 1024 * 1024;
 // The bucket the functions emulator watches for a demo project.
 const BUCKET = 'gs://demo-vaulty.appspot.com';
 const sealed = { contentType: 'application/octet-stream' };
@@ -135,12 +135,19 @@ test('the sweep clears accounts deleted mid-cleanup, and old tombstones', async 
   await bucket().file(`vaults/ghost/photos/${photoId(1)}`).save(Buffer.alloc(100));
   await db().doc('vaults/ghost').set({ version: 1 });
   await db().doc('usage/ghost').set({ bytes: 100 });
-  const result = await fn.sweep(new Date(Date.now() + (fn.TOMBSTONE_DAYS + 1) * 24 * 60 * 60 * 1000));
+  const later = new Date(Date.now() + (fn.TOMBSTONE_DAYS + 1) * 24 * 60 * 60 * 1000);
+  const result = await fn.sweep(later);
   assert.ok(result.orphans >= 1);
   const [files] = await bucket().getFiles({ prefix: 'vaults/ghost/' });
   assert.equal(files.length, 0);
   assert.equal((await db().doc('vaults/ghost').get()).exists, false);
-  assert.equal((await db().doc('usage/ghost').get()).exists, false);
+  // The photo's own delete event can land after the cleanup and start a new
+  // count, which the next sweep clears (photoDeleted).
+  await eventually(async () => {
+    if (!(await db().doc('usage/ghost').get()).exists) return true;
+    await fn.sweep(later);
+    return false;
+  }, 'the count to be cleared');
   // Live accounts keep their count and photos; only old tombstones go.
   assert.equal(await usage('u1'), 3000);
   const [kept] = await bucket().getFiles({ prefix: 'vaults/u1/' });
