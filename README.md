@@ -19,6 +19,8 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   and how much warning) and can be changed under You → Reminders. Each item can pick its own days and
   time, or switch reminders off. Repeating dates default to 30/7/1 days before yearly and 6-monthly dates, 7/1
   before 3-monthly ones, 3/1 before monthly ones and 1 before weekly ones. Tapping a reminder opens its item, whether or not the app was already running.
+  Every load and save updates the waiting reminders one by one, never by clearing them all: Android may show one up to an hour
+  after its time, so one that's due is shown straight away, and those on screen stay until their item is dealt with.
 - **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
@@ -190,7 +192,8 @@ flutter test
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
-iOS 64-pending cap.
+iOS 64-pending cap. `test/reminder_queue_test.dart` checks, on a stand-in for each platform's plugin, that updating the
+phone's reminders never loses one that's due, shows it once, and leaves those on screen alone.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
 database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, the sync
 ledger keeps accounts apart, and conflict marks follow their item.

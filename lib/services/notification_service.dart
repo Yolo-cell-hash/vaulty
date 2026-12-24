@@ -76,18 +76,54 @@ List<PlannedReminder> planReminders(
   return planned.take(limit).toList();
 }
 
-/// Whether a put-off reminder should still come: its time is ahead, and its
-/// item is still there, still reminds, and still has the date it was about. A
-/// renewed item has moved on.
-bool snoozeStands(Snooze s, Memory? m, DateTime now) =>
+/// Whether a put-off reminder should still come: its time is ahead, and it
+/// still stands.
+bool snoozeStands(Snooze s, Memory? m, DateTime now) => s.at.isAfter(now) && reminderStands(m, s.due);
+
+/// Whether a reminder about [m]'s date [due] still means something: the item
+/// is still there, still reminds, and still has that date. A renewed item has
+/// moved on.
+bool reminderStands(Memory? m, DateTime due) =>
     m != null &&
-    s.at.isAfter(now) &&
     m.hasExpiry &&
     m.remind &&
     !m.isArchived &&
     // Any of a repeating item's dates, near or far: the one put off may be weeks
     // ahead, or have just gone by.
-    daysBetween(occurrenceOnOrAfter(m.expiryDate!, m.recurrence, s.due), s.due) == 0;
+    daysBetween(occurrenceOnOrAfter(m.expiryDate!, m.recurrence, due), due) == 0;
+
+/// How far back [lateReminders] looks. Anything older says little that the
+/// home screen doesn't, and a phone that kept Vaulty from running for months
+/// shouldn't get all of it at once.
+const _lateFor = Duration(days: 7);
+
+/// The reminders to show right away, by the id each is [waiting] under: their
+/// time has come, but the phone hasn't shown them. Android may hold one back
+/// for an hour, and loses them all when it force-stops the app.
+///
+/// One per item, the latest, saying how many days are left today. Left out are
+/// those already in [planned] (moved to later today, say), and any the item no
+/// longer asks for.
+Map<int, PlannedReminder> lateReminders(
+  Map<int, ReminderNote> waiting,
+  List<Memory> memories,
+  ReminderDefaults defaults,
+  DateTime now, {
+  List<PlannedReminder> planned = const [],
+}) {
+  final byId = {for (final m in memories) m.id: m};
+  final coming = {for (final p in planned) ReminderNote.of(p).key};
+  final late = <String, (int, PlannedReminder)>{};
+  for (final MapEntry(key: id, value: n) in waiting.entries) {
+    final m = byId[n.memoryId];
+    if (n.at.isAfter(now) || n.at.isBefore(now.subtract(_lateFor)) || coming.contains(n.key)) continue;
+    if (m == null || !reminderStands(m, n.due)) continue;
+    if (!n.snoozed && !m.effectiveOffsets(defaults).contains(n.daysLeft)) continue;
+    if (late[m.id] case (_, final other) when !n.at.isAfter(other.at)) continue;
+    late[m.id] = (id, PlannedReminder(m, n.due, daysBetween(now, n.due), n.at, snoozed: n.snoozed));
+  }
+  return {for (final (id, p) in late.values) id: p};
+}
 
 /// What a reminder is about, which decides its words and its buttons.
 enum ReminderKind {
@@ -168,6 +204,20 @@ class ReminderNote {
   /// passport, not for a bill. Anything that expires always is.
   final bool renewable;
   final bool snoozed;
+
+  /// Tells one reminder from another: the item, its date, and how long before.
+  (String, DateTime, int) get key => (memoryId, due, daysLeft);
+
+  /// Goes with the reminder on Android, which hands back the tag of one on
+  /// screen but not its payload. Read by [aboutTag].
+  String get tag => '${due.toIso8601String().substring(0, 10)}|$memoryId';
+
+  /// The item and the date a [tag] is about; null for anything else.
+  static (String memoryId, DateTime due)? aboutTag(String? tag) {
+    if (tag == null || tag.length < 12 || tag[10] != '|') return null;
+    final due = DateTime.tryParse(tag.substring(0, 10));
+    return due == null ? null : (tag.substring(11), due);
+  }
 
   /// The day this reminder comes.
   DateTime get day => DateTime(due.year, due.month, due.day - daysLeft);
@@ -435,6 +485,7 @@ class NotificationService {
       // square in the Android status bar.
       icon: 'ic_stat_vaulty',
       color: const Color(0xFF7B5CFA),
+      tag: n.tag,
       actions: [
         if (n.offersRenewed)
           AndroidNotificationAction(renewId, _labels[ReminderButton.renewed]!, showsUserInterface: true),
@@ -471,6 +522,7 @@ class NotificationService {
         ),
       ),
       onDidReceiveNotificationResponse: (r) {
+        _takeDownRenewed(r);
         final tap = tapFrom(r);
         if (tap != null) _taps.add(tap);
       },
@@ -478,7 +530,10 @@ class NotificationService {
     );
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
-      if (launch?.didNotificationLaunchApp ?? false) _launchTap = tapFrom(launch?.notificationResponse);
+      if (launch?.didNotificationLaunchApp ?? false) {
+        _takeDownRenewed(launch?.notificationResponse);
+        _launchTap = tapFrom(launch?.notificationResponse);
+      }
     } catch (e) {
       debugPrint('launch details unavailable: $e');
     }
@@ -504,28 +559,74 @@ class NotificationService {
     return await ios?.requestPermissions(alert: true, badge: true, sound: true) ?? false;
   }
 
-  /// Rebuilds the whole OS reminder queue from the vault: the soonest
-  /// reminders win so iOS's 64-pending limit never drops an urgent one.
+  /// Counts the runs of [rescheduleAll] and [cancelAll]. A run stops once a
+  /// newer one has started, which knows the vault better. It's never waited
+  /// for: calls reach the phone in the order they're made, so the newer one
+  /// sees all it did.
+  static int _run = 0;
+
+  /// The late reminders already shown, by the id they waited under, so two
+  /// runs at once don't both show one.
+  static final _shownLate = <int>{};
+
+  /// Brings the phone's reminders in line with the vault: the soonest win, so
+  /// iOS's limit of 64 waiting never drops an urgent one.
+  ///
+  /// Never by clearing them all and starting over. Android shows a reminder up
+  /// to an hour after its time, so one that's due may still be waiting, and it
+  /// would be gone for good (#104). That one is shown now instead. Those on
+  /// screen stay until they're read, or their item is dealt with.
   static Future<void> rescheduleAll(List<Memory> memories, MemoryRepository repo, ReminderDefaults defaults) async {
+    final run = ++_run;
     await init();
+    // Asked before looking at the clock: one whose time comes in between is
+    // then late, not forgotten.
+    final waiting = await _waiting();
     final now = DateTime.now();
     final snoozes = await _snoozes(memories, now);
     final planned = planReminders(memories, defaults, now, limit: _maxPending, snoozes: snoozes);
-    try {
-      await _plugin.cancelAll();
-    } catch (e) {
-      debugPrint('cancelAll failed: $e');
+    final late = lateReminders(
+      {for (final MapEntry(:key, :value) in waiting.entries) key: ?value},
+      memories,
+      defaults,
+      now,
+      planned: planned,
+    );
+
+    // A planned reminder takes the place of the same one already waiting.
+    final keys = {for (final p in planned) ReminderNote.of(p).key};
+    final places = <(String, DateTime, int), int>{};
+    // The others go before any is added, to stay within iOS's limit.
+    for (final MapEntry(key: id, value: note) in waiting.entries) {
+      if (run != _run) return;
+      if (note != null && keys.contains(note.key) && !places.containsKey(note.key)) {
+        places[note.key] = id;
+        continue;
+      }
+      try {
+        if (late[id] case final p?) {
+          await _showNow(ReminderNote.of(p), id: id);
+        } else {
+          await _takeDown(id, note?.tag);
+        }
+      } catch (e) {
+        debugPrint('waiting reminder $id not replaced: $e');
+      }
     }
+
     final rows = <Reminder>[];
     for (final p in planned) {
+      if (run != _run) return;
       try {
-        final (id, at) = await _schedule(ReminderNote.of(p));
+        final note = ReminderNote.of(p);
+        final placed = await _schedule(note, id: places[note.key]);
+        if (placed == null) continue;
         rows.add(
           Reminder(
             id: const Uuid().v4(),
             memoryId: p.memory.id,
-            notificationId: '$id',
-            scheduledFor: at,
+            notificationId: '${placed.id}',
+            scheduledFor: placed.at,
             offsetDays: p.offsetDays,
           ),
         );
@@ -533,17 +634,103 @@ class NotificationService {
         debugPrint('schedule failed for ${p.memory.id}: $e');
       }
     }
+    if (run != _run) return;
+    await _clearDealtWith(memories);
+    if (run != _run) return;
     await repo.replaceAllReminders(rows);
   }
 
-  static final _random = Random();
+  /// The reminders the phone has yet to show, by id. Null for one that isn't
+  /// about an item, or that an older build scheduled.
+  static Future<Map<int, ReminderNote?>> _waiting() async {
+    try {
+      return {for (final r in await _plugin.pendingNotificationRequests()) r.id: ReminderNote.decode(r.payload)};
+    } catch (e) {
+      debugPrint('waiting reminders unreadable: $e');
+    }
+    // Without knowing which they are, only starting over keeps each from
+    // coming twice.
+    try {
+      await _plugin.cancelAllPendingNotifications();
+    } catch (e) {
+      debugPrint('waiting reminders not cancelled: $e');
+    }
+    return const {};
+  }
 
-  static Future<(int id, DateTime at)> _schedule(ReminderNote note) async {
-    final id = _random.nextInt(1 << 30);
+  /// Takes down the reminders on screen whose item has been dealt with since:
+  /// renewed, moved, muted, archived or deleted.
+  static Future<void> _clearDealtWith(List<Memory> memories) async {
+    try {
+      final byId = {for (final m in memories) m.id: m};
+      for (final shown in await _plugin.getActiveNotifications()) {
+        // iOS hands back the payload, Android the tag.
+        final tag = ReminderNote.decode(shown.payload)?.tag ?? shown.tag;
+        if ((shown.id, ReminderNote.aboutTag(tag)) case (final id?, (final memoryId, final due))) {
+          if (!reminderStands(byId[memoryId], due)) await _takeDown(id, tag);
+        }
+      }
+    } catch (e) {
+      debugPrint('reminders on screen not checked: $e');
+    }
+  }
+
+  /// Removes a reminder, waiting or on screen.
+  static Future<void> _takeDown(int id, String? tag) async {
+    // Android finds one on screen by its id and tag together. Older builds
+    // set no tag.
+    if (tag != null && defaultTargetPlatform == TargetPlatform.android) await _plugin.cancel(id: id, tag: tag);
+    await _plugin.cancel(id: id);
+  }
+
+  /// "Renewed it" opens the app. The plugin then takes the reminder down on
+  /// Android too, but looks for one without a tag.
+  static void _takeDownRenewed(NotificationResponse? r) {
+    if (r?.actionId != renewId) return;
+    if ((r?.id, ReminderNote.decode(r?.payload)?.tag) case (final id?, final tag?)) {
+      unawaited(_takeDown(id, tag).catchError((Object e) => debugPrint('renewed reminder still up: $e')));
+    }
+  }
+
+  static final _random = Random();
+  static int _newId() => _random.nextInt(1 << 30);
+
+  /// Shows [note] now, instead of the one waiting under [id], if any. In that
+  /// order: cut short, it comes twice rather than never.
+  static Future<void> _showNow(ReminderNote note, {int? id}) async {
+    if (id == null || _shownLate.add(id)) {
+      final (title, body) = note.words;
+      try {
+        await _plugin.show(
+          id: _newId(),
+          title: title,
+          body: body,
+          notificationDetails: _detailsFor(note),
+          payload: note.encode(),
+        );
+      } catch (_) {
+        // The other one is still waiting, so the phone may yet show it.
+        _shownLate.remove(id);
+        rethrow;
+      }
+    }
+    if (id != null) await _takeDown(id, note.tag);
+  }
+
+  /// Has the phone show [note] at its time, in the place of the one waiting
+  /// under [id], if any. Shows it now, and returns null, when that time has
+  /// just come: many are scheduled in a row, and the plugin and iOS both drop
+  /// one that's in the past.
+  static Future<({int id, DateTime at})?> _schedule(ReminderNote note, {int? id}) async {
     final at = tz.TZDateTime.from(note.at, tz.local);
+    if (at.isBefore(DateTime.now().add(const Duration(seconds: 1)))) {
+      await _showNow(note, id: id);
+      return null;
+    }
+    final place = id ?? _newId();
     final (title, body) = note.words;
     await _plugin.zonedSchedule(
-      id: id,
+      id: place,
       title: title,
       body: body,
       scheduledDate: at,
@@ -551,7 +738,7 @@ class NotificationService {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       payload: note.encode(),
     );
-    return (id, at);
+    return (id: place, at: at);
   }
 
   /// The put-off reminders that still stand. The rest are forgotten: their
@@ -588,7 +775,7 @@ class NotificationService {
     await ReminderStore.put(Snooze(memoryId: next.memoryId, due: next.due, at: next.at));
     await _setTimeZone();
     if (!await _comingAnyway(next)) await _schedule(next);
-    if (shownId != null) await _plugin.cancel(id: shownId);
+    if (shownId != null) await _takeDown(shownId, note.tag);
     await ReminderStore.noteTap((button: button, daysLeft: note.daysLeft, snoozed: note.snoozed));
   }
 
@@ -627,7 +814,9 @@ class NotificationService {
     }
   }
 
+  /// Removes every reminder, waiting or on screen, and any put off.
   static Future<void> cancelAll() async {
+    _run++;
     await init();
     await _plugin.cancelAll();
     await ReminderStore.clear();
