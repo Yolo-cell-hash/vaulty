@@ -63,6 +63,9 @@ class FakeEmailAuth implements EmailAuth {
   }
 
   @override
+  Future<void> changePassword({required String current, required String next}) async => calls.add('change');
+
+  @override
   Future<void> cancel() async => calls.add('cancel');
 }
 

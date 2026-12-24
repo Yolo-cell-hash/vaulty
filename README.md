@@ -234,7 +234,9 @@ against the Storage emulator: own folder only, written once, id shape, sizes, co
 `test/account_test.dart` covers the sign-in sheet: accounts stay off unless the build turns them on, and which
 providers each platform offers. `test/email_sign_in_test.dart` covers email sign-in against a fake Firebase: sign-up,
 sign-in, confirming the email, resending the link, password reset that never reveals who has an account, error
-messages, and the password prompt for deleting an account.
+messages, and the password prompt for deleting an account. `test/change_password_test.dart` covers changing the
+password: who is offered it, confirming the current one first, dropped connections, and the vault staying put on this
+phone and on one it signs out.
 
 ## Database upgrades
 

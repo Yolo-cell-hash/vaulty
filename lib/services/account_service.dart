@@ -2,7 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
-import 'email_auth.dart' show explainEmailError;
+import 'email_auth.dart' show explainPasswordError;
 import 'firebase_app.dart';
 import 'firebase_ios.dart';
 import 'secure_keys.dart';
@@ -207,7 +207,7 @@ abstract final class AccountService {
     } on FirebaseAuthException catch (e) {
       if (_cancelled(e)) return false;
       debugPrint('delete failed: ${e.code} ${e.message}');
-      throw AccountError(method == SignInMethod.email ? _explainPassword(e.code) : _explain(e));
+      throw AccountError(method == SignInMethod.email ? explainPasswordError(e.code) : _explain(e));
     }
   }
 
@@ -268,12 +268,6 @@ abstract final class AccountService {
 
   static bool _cancelled(FirebaseAuthException e) =>
       e.code.contains('cancel') || e.code == 'web-context-canceled' || e.code == 'user-cancelled';
-
-  /// Confirming an email account's password before deleting it.
-  static String _explainPassword(String code) => switch (code) {
-    'invalid-credential' || 'wrong-password' || 'invalid-login-credentials' => 'That password isn’t right.',
-    _ => explainEmailError(code),
-  };
 
   static String _explain(FirebaseAuthException e) => switch (e.code) {
     'network-request-failed' => 'No connection. Check your internet and try again.',

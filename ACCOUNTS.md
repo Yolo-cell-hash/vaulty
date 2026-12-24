@@ -38,8 +38,20 @@ them off with `AccountService.enabledForTesting`.
     and treats Firebase's answer the same either way. It says what a reset does: it resets the login only, and the
     vault then reopens from the keychain copy, another phone or the recovery key. With all three lost, the vault is
     gone.
-  - **The password never touches a key.** It only signs in to Firebase, like Apple or Google. A reset gets someone
-    into the account, not the vault: a new phone still needs another phone's approval or the recovery key.
+  - **Change password** (You → Account, [change_password_sheet.dart](lib/widgets/change_password_sheet.dart)) shows only
+    for accounts signed in with email. It asks for the current password and a new one, confirms the current one with
+    Firebase, then changes it, so nobody has to sign out (which erases the vault from the phone) to do it. It needs no
+    vault key, so it's there before the phone has unlocked the vault.
+    - **This phone** stays signed in, with its vault and its key: nothing about the vault is read or written.
+    - **Other phones** are signed out by Firebase. Their sign-in lasts until its token runs out, at most an hour. The
+      next time Vaulty starts there it finds nobody signed in and shows the sign-in gate. The vault and its key stay on
+      that phone, so signing back in to the same account opens it, with no approval or recovery key. If Vaulty is open
+      at the time, sync says the sign-in has expired until the next start.
+    - **A browser** opened with Open on a computer stays open: it has its own session, ended from that page.
+    - If the connection drops part-way, Firebase may already have the new password, so the message says that rather
+      than that it failed.
+  - **The password never touches a key.** It only signs in to Firebase, like Apple or Google. A reset or a change gets
+    someone into the account, not the vault: a new phone still needs another phone's approval or the recovery key.
   - Errors are in plain words: wrong email or password (one message for both, as Firebase's email enumeration
     protection gives), email already used, weak password, too many tries, no connection, provider not turned on.
 - **Firebase starts only when needed**: at sign-in, or at launch for someone who already has
@@ -89,6 +101,7 @@ them off with `AccountService.enabledForTesting`.
 Code: [account_service.dart](lib/services/account_service.dart), [account_state.dart](lib/state/account_state.dart),
 [sign_in_choices.dart](lib/widgets/sign_in_choices.dart), [sign_in_gate_screen.dart](lib/screens/sign_in_gate_screen.dart),
 [account_screen.dart](lib/screens/account_screen.dart),
+[change_password_sheet.dart](lib/widgets/change_password_sheet.dart),
 [email_auth.dart](lib/services/email_auth.dart), [email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart).
 
 ## Set up in Firebase (project `vaulty-e33af`)
