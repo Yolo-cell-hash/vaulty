@@ -326,6 +326,38 @@ void main() {
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), startsWith('Your storage is full'));
   });
 
+  group('a paid plan', () {
+    const one = 3000 + VaultCrypto.overhead;
+    Map<String, Uint8List> three() => {p1: jpeg(1), p2: jpeg(2), p3: jpeg(3)};
+
+    test('makes room for photos the free limit held back', () async {
+      final phone = _Phone(items, photos, vaultKey, quota: one)..put(memory('m1'), three());
+      expect((await phone.sync(uid)).up.overQuota, 2);
+      photos.planQuota = 3 * one;
+      final r = await phone.sync(uid);
+      expect((r.up.uploaded, r.up.overQuota), (2, 0));
+    });
+
+    test('still counts when the server can’t say how full it is', () async {
+      photos.countOffline = true;
+      final phone = _Phone(items, photos, vaultKey, quota: one, planQuota: 3 * one)..put(memory('m1'), three());
+      expect((await phone.sync(uid)).up.uploaded, 3);
+    });
+
+    test('that ended takes nothing away, and new photos wait', () async {
+      photos.planQuota = 2 * one;
+      // This phone still thinks the plan is on; the server's answer wins.
+      final phone = _Phone(items, photos, vaultKey, quota: one, planQuota: 3 * one)
+        ..put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+      expect((await phone.sync(uid)).up.uploaded, 2);
+      photos.planQuota = null;
+      phone.put(memory('m2'), {p3: jpeg(3)});
+      final r = await phone.sync(uid);
+      expect((r.up.uploaded, r.up.overQuota), (0, 1));
+      expect(photos.stored[uid]!.keys, unorderedEquals([p1, p2]));
+    });
+  });
+
   test('without the server’s count, the phone’s own count stands', () async {
     const one = 3000 + VaultCrypto.overhead;
     final small = _Phone(items, photos, vaultKey, quota: 2 * one);
@@ -336,7 +368,7 @@ void main() {
   });
 
   test('storage shows as a percentage, never as bytes', () {
-    expect(PhotoSync.defaultQuota, 500 * 1024 * 1024);
+    expect(PhotoSync.defaultQuota, 250 * 1024 * 1024);
     expect(storageLabel(0), 'Nothing stored yet');
     expect(storageLabel(1 / PhotoSync.defaultQuota), 'Less than 1% used');
     expect(storageLabel(.0099), 'Less than 1% used');
@@ -582,6 +614,7 @@ class _Phone implements SyncLocal, PhotoLocal {
     this.photos,
     this.vaultKey, {
     this.quota = PhotoSync.defaultQuota,
+    this.planQuota,
     this.cache,
     this.cacheBytes,
   });
@@ -590,6 +623,9 @@ class _Phone implements SyncLocal, PhotoLocal {
   final PhotoServer photos;
   final Uint8List vaultKey;
   final int quota;
+
+  /// The paid room this phone last heard of.
+  final int? planQuota;
 
   /// The photo cache, and its cap; no cap without one.
   final MemoryPhotoCache? cache;
@@ -644,6 +680,7 @@ class _Phone implements SyncLocal, PhotoLocal {
     ledger: photoLedger,
     local: this,
     quotaBytes: quota,
+    lastRoomBytes: planQuota,
     cache: cache,
     cacheBytes: cacheBytes ?? PhotoCachePolicy.defaultCacheBytes,
     wait: (d) async => waits.add(d),
@@ -763,6 +800,9 @@ class _PhotoServer implements PhotoServer {
   /// The account's space, as storage.rules holds it; null for no limit.
   int? quota;
 
+  /// A paid plan's room, as the server reports it.
+  int? planQuota;
+
   /// Bytes the server counts beyond [stored]: another phone's photos.
   var elsewhere = 0;
 
@@ -775,14 +815,13 @@ class _PhotoServer implements PhotoServer {
   int _count(String uid) => elsewhere + (stored[uid]?.values.fold<int>(0, (n, b) => n + b.length) ?? 0);
 
   @override
-  Future<int> usedBytes(String uid) async {
+  Future<StorageUse> usage(String uid) async {
     if (countOffline) throw const PhotoServerException(PhotoFailure.offline);
-    if (staleCounts.isNotEmpty) return staleCounts.removeAt(0);
-    return _count(uid);
+    return StorageUse(staleCounts.isNotEmpty ? staleCounts.removeAt(0) : _count(uid), planQuota: planQuota);
   }
 
   @override
-  Stream<int> watchUsedBytes(String uid) => Stream.value(_count(uid));
+  Stream<StorageUse> watchUsage(String uid) => Stream.value(StorageUse(_count(uid), planQuota: planQuota));
 
   void _maybeFail() {
     if (failNext.isEmpty) return;

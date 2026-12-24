@@ -39,6 +39,8 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 | Preferences: your first name (optional), onboarding goals, reminder time, theme, app-lock setting | Android Keystore-backed storage or the iOS Keychain | Encrypted by the operating system |
 | Scheduled reminders | Your phone's notification scheduler, which holds each reminder's words: the item's title and when it's due. If you put a reminder off, a small file in the app's private storage notes when to bring it back, without the title. | Local only |
 | Your account: account ID, email address, name if shared, sign-in provider | Firebase Authentication (Google) | Encrypted in transit and at rest by Google |
+| Your paid plan, if you have one: which store, monthly or yearly, when it renews or ends, and the store's purchase number | Firestore (Google Cloud, India) | Encrypted in transit and at rest by Google. See [Paid plan](#paid-plan). |
+| Your invitations, if you use them: your invite code, and which account invited yours | Firestore (Google Cloud, India) | Encrypted in transit and at rest by Google. See [Inviting a friend](#inviting-a-friend). |
 | The encrypted copy of your vault: each item, its photos and PDFs, and your vault key | Firestore (Google Cloud, India) and Cloud Storage for Firebase | Encrypted on your phone first, with keys we never have. See [Accounts](#accounts). |
 
 Your preferences and reminders stay on your phone. What goes to your account is either needed to sign you in, or encrypted so that only your phones can read it. The other exception is [usage data](#usage-data), which includes a few preferences, namely your theme, which features are switched on and the goals you picked. Never your name. On Android, the vault on the phone is excluded from Google cloud backup and from device-to-device transfer; to move phones, sign in on the new one.
@@ -88,6 +90,26 @@ We use these only to run your account: to sign you in, to show you which account
 **Signing out** sends any last changes to your account, then erases the vault from that phone: items, photos, PDFs and reminders. If something hasn't reached your account yet, Vaulty warns you first. Sign in again and it comes back. A phone that holds one account's vault never hands it to another account: signing in with a different account asks to erase the phone first.
 
 **Deleting your account.** Go to **You → Account → Delete account**. Vaulty asks you to confirm with Apple, Google or your password, then deletes your account and everything our server holds for it: the encrypted items, photos, PDFs and vault key. If you signed in with Apple, Vaulty also tells Apple to stop its sign-in for Vaulty. It also erases your vault from that phone. You can also ask us to delete it without the app: see [Delete your data](/delete-account/).
+
+## Paid plan
+
+Vaulty Plus is optional, and gives your account more room for photos and documents. You buy it from the App Store or Google Play, and that store takes the payment. We never get your name, card or address from it.
+
+- **What the store gets from us:** a code made from your account ID, so that the purchase can be matched to your account. It can't be turned back into your account ID, name or email.
+- **What we keep:** which store you used, whether you pay by the month or the year, when you bought it, when it renews or ends, whether you've cancelled, and the store's number for the purchase. We use it only to give your account its room. We don't keep the price.
+- **How we check it:** your phone sends us the store's proof of purchase and we check it with Google or against Apple's signature. The stores also tell us when a plan renews, ends or is refunded.
+
+Deleting your account deletes this record, but doesn't cancel the subscription. Cancel it in the store, or it keeps charging you.
+
+## Inviting a friend
+
+If you invite a friend, or sign up with a friend's code, you both get more room.
+
+- **What we keep:** your invite code, which account's code yours used, when, and whether it has counted. We count how many items the new account has saved, never what's in them.
+- **What your friend sees:** nothing about you, and you see nothing about them. You're not told who used your code.
+- **Sharing:** Vaulty opens your phone's share sheet and you choose where the message goes. We don't see your contacts or who you send it to.
+
+Deleting your account deletes your code and the record of who invited you, and takes your account off the records of friends you invited.
 
 ## The website
 
@@ -169,6 +191,8 @@ Google says this data is used "for diagnostics and usage analytics", is encrypte
 |---|---|---|---|
 | Account: ID, email, name if shared, sign-in provider | To create your account, sign you in, keep your encrypted vault and answer you | Performing our contract with you (Art. 6(1)(b)) | Your consent, given when you create the account |
 | Encrypted vault, photos, PDFs, device approvals, website sessions | To store and sync your vault between your phones and the website | Contract (Art. 6(1)(b)) | Your consent, given when you create the account |
+| Your paid plan, if you buy one | To give your account the room you paid for | Contract (Art. 6(1)(b)) | Your consent, given when you buy it |
+| Your invitations, if you use them | To give you and your friend more room, once each | Contract (Art. 6(1)(b)) | Your consent, given when you use a code |
 | Usage data | To learn which parts of Vaulty get used and improve them | Your consent (Art. 6(1)(a)), asked first in Europe | Your consent, which you can withdraw any time |
 | App Check and request logs | To keep the service secure and stop abuse | Our legitimate interest in a secure service (Art. 6(1)(f)) | Part of the service you consent to when you create the account |
 | What the law requires us to keep or disclose | To meet legal obligations | Legal obligation (Art. 6(1)(c)) | Compliance with law (Section 7) |
@@ -191,6 +215,8 @@ When data goes from the EU, the UK or Switzerland to a country without an adequa
 |---|---|
 | Account details | Until you delete your account |
 | Encrypted items, photos and PDFs | Until you delete them, or your account |
+| Your paid plan's record | Until you delete your account |
+| Your invite code and who invited you | Until you delete your account |
 | Records that a photo or PDF was deleted | 30 days, then cleared automatically |
 | Records that an item was deleted (its ID and version number, nothing it said) | Until you delete your account. [TO DECIDE: 30 days, once automatic clean-up of these records is in place.] |
 | Device approval requests | Deleted once used |
@@ -223,7 +249,7 @@ Write to [TO FILL: contact email] from the email address on your account. We may
 
 ## Who we share it with
 
-- We do not sell or rent data. We share it only with Google, which runs Firebase Authentication, Firestore, Cloud Storage, Cloud Functions, App Check, Firebase Hosting and Google Analytics for us, under its data processing terms. Apple and Google also handle your sign-in if you choose them.
+- We do not sell or rent data. We share it only with Google, which runs Firebase Authentication, Firestore, Cloud Storage, Cloud Functions, App Check, Firebase Hosting and Google Analytics for us, under its data processing terms. Apple and Google also handle your sign-in if you choose them, and your payment if you buy Vaulty Plus.
 - We disclose data to authorities only when the law requires it, and the encrypted vault stays unreadable to us and to them.
 - We do not use advertising, cross-app tracking or crash-reporting services.
 - We do not combine data with other apps or websites, or try to find out who you are.
