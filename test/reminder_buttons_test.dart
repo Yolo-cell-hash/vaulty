@@ -159,6 +159,30 @@ void main() {
       expect(plan(item('p'), snooze(-1)), isEmpty, reason: 'already shown');
     });
 
+    test('comes back for any date of a repeating item, near, far or just gone', () {
+      Memory every(Recurrence r, {int from = 0}) => Memory(
+        id: 'p',
+        title: 'Yoga class',
+        rawContent: '',
+        category: MemoryCategory.other,
+        createdAt: now,
+        updatedAt: now,
+        expiryDate: day(from),
+        recurrence: r,
+        reminderOffsets: const [14],
+      );
+      final weekly = every(Recurrence.weekly);
+      for (final due in [14, 21, 0]) {
+        expect(snoozeStands(snooze(1, due: due), weekly, now), isTrue, reason: 'due in $due days');
+      }
+      expect(plan(weekly, snooze(1, due: 14)).single.offsetDays, 13);
+      final gone = every(Recurrence.weekly, from: -8);
+      expect(plan(gone, snooze(1, due: -1)).single.offsetDays, -2);
+      // Moved to another weekday, or not yet started, it has no such date.
+      expect(snoozeStands(snooze(1, due: 15), weekly, now), isFalse);
+      expect(snoozeStands(snooze(1, due: -7), weekly, now), isFalse);
+    });
+
     test('comes even after the date, for a document that ran out', () {
       final back = plan(item('p', due: day(0)), snooze(1, due: 0)).single;
       expect(back.offsetDays, -1);

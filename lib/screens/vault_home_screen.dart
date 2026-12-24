@@ -5,6 +5,7 @@ import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/personalization.dart';
 import '../services/settings.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -210,14 +211,7 @@ class _Header extends ConsumerWidget {
     final name = settings.name.trim();
     final week = radar.where((m) => m.daysLeft! <= 7).length;
     final month = radar.where((m) => m.daysLeft! <= 30).length;
-    final hour = DateTime.now().hour;
-    final greeting = hour < 5
-        ? 'Up late'
-        : hour < 12
-        ? 'Good morning'
-        : hour < 18
-        ? 'Good afternoon'
-        : 'Good evening';
+    final greeting = ref.watch(todayProvider).part.greeting;
     final summary = homeSummary(empty: items.isEmpty, week: week, month: month, group: groupName);
 
     return SafeArea(

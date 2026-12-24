@@ -374,6 +374,86 @@ void main() {
       expect(world.stored, isEmpty);
     });
 
+    test('a reload that can’t reach the server keeps the vault open (#100)', () async {
+      await world.addItem('a', 'Passport');
+      final controller = await opened();
+      world.browser.offline = true;
+      await expectLater(
+        controller.refresh(),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.message, 'message', contains('Couldn’t reach Vaulty'))),
+      );
+      expect((controller.state as ViewerOpen).items.single.title, 'Passport');
+      expect(world.records['u1'], hasLength(1), reason: 'the session is still there');
+
+      world.browser.offline = false;
+      await world.addItem('n', 'New thing');
+      await controller.refresh();
+      expect((controller.state as ViewerOpen).items, hasLength(2));
+    });
+
+    test('a reload after the phone signed it out ends the session', () async {
+      final controller = await opened();
+      world.records['u1']!.clear();
+      await controller.refresh();
+      expect((controller.state as ViewerEnded).reason, EndReason.removed);
+    });
+
+    test('says it didn’t work when the connection drops while opening', () async {
+      final controller = await started();
+      world.browser.offline = true;
+      await WebApproval.approve('u1', (controller.state as ViewerShowingCode).code);
+      await settle();
+      expect((controller.state as ViewerEnded).reason, EndReason.failed);
+    });
+
+    test('a change that went through shows, even if the reload after it fails (#100)', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      List<Memory> items() => (controller.state as ViewerOpen).items;
+
+      world.browser.offlineAfterPut = true;
+      await controller.save(items().single.copyWith(rawContent: 'New'));
+      expect(items().single.rawContent, 'New');
+      expect(controller.versionOf('a'), 2);
+
+      // The next change starts from the one just saved, not from the old one.
+      world.browser.offline = false;
+      await controller.save(items().single.copyWith(rawContent: 'Newer'), baseVersion: 2);
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'Newer');
+
+      world.browser.offline = false;
+      final added = controller.blank().copyWith(title: 'Library card');
+      await controller.save(
+        added,
+        add: [NewPhoto(bytes: Uint8List(900), mimeType: 'image/jpeg')],
+      );
+      expect(items().map((m) => m.title), ['Library card', 'Passport']);
+      expect((controller.state as ViewerOpen).photos[added.id], hasLength(1));
+
+      world.browser.offline = false;
+      await controller.save(items().last.copyWith(isArchived: true));
+      expect(items().map((m) => m.title), ['Library card']);
+
+      world.browser.offline = false;
+      await controller.delete(added.id);
+      expect(items(), isEmpty);
+      expect((controller.state as ViewerOpen).photos, isEmpty);
+    });
+
+    test('a conflict it can’t read keeps what was typed, and doesn’t end the session', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      final m = (controller.state as ViewerOpen).items.single;
+      await world.addItem('a', 'Passport', details: 'From the phone', version: 2);
+      world.browser.offlineAfterPut = true;
+      await expectLater(
+        controller.save(m.copyWith(rawContent: 'From the browser')),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.changedElsewhere, 'changedElsewhere', isFalse)),
+      );
+      expect(controller.state, isA<ViewerOpen>());
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'From the phone');
+    });
+
     test('once the phone signs it out, a save fails and the session ends', () async {
       final controller = await opened();
       final linkId = world.browser.me!;
@@ -399,7 +479,11 @@ void main() {
       expect((controller.state as ViewerEnded).reason, EndReason.removed);
       expect(world.links, isEmpty);
       expect(world.browser.me, isNull);
-      await expectLater(world.browser.items('u1'), throwsA(isA<StateError>()), reason: 'the rules refuse it now');
+      await expectLater(
+        world.browser.items('u1'),
+        throwsA(isA<ViewerSessionGone>()),
+        reason: 'the rules refuse it now',
+      );
     });
 
     test('ends on its own when the session runs out', () async {
@@ -648,6 +732,142 @@ void main() {
       await tester.pumpAndSettle();
       expect(world.stored[added.id]!.deleted, isTrue);
       expect(find.text('Gym locker'), findsNothing);
+    });
+
+    testWidgets('says so when a reload can’t reach the server, and keeps the vault (#100)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      world.browser.offline = true;
+      await tester.tap(find.text('Refresh'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Couldn’t reach Vaulty'), findsOneWidget);
+      expect(find.text('Gym locker'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10)); // The message goes again.
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('asks before leaving the editor with something unsaved (#101)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      Future<void> edit() async {
+        await tester.tap(find.text('Gym locker').first);
+        await tester.pump();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Gym locker'), findsOneWidget);
+      }
+
+      const question = 'Discard your changes?';
+      await edit();
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsNothing, reason: 'nothing was changed');
+      expect(find.text('Edit Gym locker'), findsNothing);
+      await tester.tap(find.text('Vault'));
+      await tester.pumpAndSettle();
+
+      for (final way in ['Vault', 'Radar', 'Documents', 'Sign out']) {
+        await edit();
+        await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+        await tester.pump();
+        await tester.tap(find.text(way));
+        await tester.pumpAndSettle();
+        expect(find.text(question), findsOneWidget, reason: way);
+        await tester.tap(find.text('Cancel').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Locker 18'), findsOneWidget, reason: '$way: what was typed is still there');
+
+        await tester.tap(find.text(way));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Gym locker'), findsNothing, reason: way);
+        if (way == 'Sign out') break;
+        await tester.tap(find.text('All').first);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('You’re signed out'), findsOneWidget);
+      expect(world.stored['a']!.version, 1);
+    });
+
+    testWidgets('keeps what was typed when the window gets narrower or wider (#101)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Gym locker'));
+      await tester.pump();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+      for (final width in [800.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 1600);
+        await tester.pumpAndSettle();
+        expect(find.text('Locker 18'), findsOneWidget, reason: '$width wide');
+        expect(find.text('Changes not saved yet'), findsOneWidget, reason: '$width wide');
+      }
+    });
+
+    testWidgets('asks before closing “Just say it” with something typed (#101)', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      Future<void> add([String text = '']) async {
+        await tester.tap(find.text('Add'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const ValueKey('say')), text);
+        await tester.pump();
+      }
+
+      final ways = <String, Future<void> Function()>{
+        'a click outside': () => tester.tapAt(const Offset(4, 4)),
+        'Escape': () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        'the ✕': () => tester.tap(find.byTooltip('Close')),
+      };
+      for (final MapEntry(key: way, value: close) in ways.entries) {
+        await add();
+        await close();
+        await tester.pumpAndSettle();
+        expect(find.text('Just say it.'), findsNothing, reason: '$way: nothing typed, so it just closes');
+
+        await add('Gym locker is 17');
+        await close();
+        await tester.pumpAndSettle();
+        expect(find.text('Discard your changes?'), findsOneWidget, reason: way);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('Gym locker is 17'), findsOneWidget, reason: '$way: still there');
+        await close();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        expect(find.text('Just say it.'), findsNothing, reason: way);
+      }
+      expect(world.stored, isEmpty);
+    });
+
+    testWidgets('a save that lands while it asks whether to leave closes both', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Gym locker is 17');
+      await tester.pump();
+      world.browser.putGate = Completer<void>();
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Leave before it’s saved?'), findsOneWidget);
+      world.browser.putGate!.complete();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Leave before it’s saved?'), findsNothing);
+      expect(find.text('Just say it.'), findsNothing);
+      expect(world.stored, hasLength(1));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('closes the editor when a phone changed the item first, so it can’t be saved over', (tester) async {
@@ -1179,6 +1399,15 @@ class _Browser implements ViewerServer {
   bool configured = true;
   String? me;
 
+  /// The connection is down: nothing reaches the server.
+  bool offline = false;
+
+  /// The connection drops as soon as the next write is through.
+  bool offlineAfterPut = false;
+
+  /// Holds a write back until it completes.
+  Completer<void>? putGate;
+
   @override
   Future<String> signIn() async => me = world.nextId('web');
 
@@ -1201,14 +1430,21 @@ class _Browser implements ViewerServer {
 
   @override
   Future<List<RemoteItem>> items(String uid) async {
-    if (me == null || !world.sessionOpen(uid, me!)) throw StateError('permission-denied');
+    if (offline) throw const ViewerServerError('Couldn’t reach Vaulty. Check your connection and try again.');
+    if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
     return world.stored.values.toList();
   }
 
   @override
   Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) async {
+    if (offline) throw const ViewerServerError('Couldn’t reach Vaulty. Check your connection and try again.');
     if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
-    world.write(item, previousVersion);
+    await putGate?.future;
+    try {
+      world.write(item, previousVersion);
+    } finally {
+      if (offlineAfterPut) offline = true;
+    }
   }
 
   @override

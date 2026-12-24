@@ -9,6 +9,7 @@ import '../../services/analytics.dart';
 import '../../services/attachment_store.dart';
 import '../../services/ocr_service.dart';
 import '../../services/pdf_service.dart';
+import '../../services/picked_files.dart';
 import '../../services/share_inbox.dart';
 import '../../services/smart_parser.dart';
 import '../../state/vault_state.dart';
@@ -278,6 +279,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       );
     } catch (e) {
       Analytics.track(UsageEvent.scanFinished(ScanResult.failed));
+      await PickedFiles.discard(image);
       if (mounted) setState(() => _error = '$e');
     }
   }

@@ -279,6 +279,8 @@ enum DateKind {
     final all = '$title\n$notes';
     if (_occasionRe.hasMatch(all)) return event;
     if (_runsOutRe.hasMatch(all)) return expiry;
+    // A lease's rent is due, but the lease itself ends.
+    if (_renewable(title) && !soundsLikeAppointment(title) && _endsRe.hasMatch(all)) return expiry;
     if (_dueRe.hasMatch(all)) return due;
     // "Visa appointment" is about the appointment, "Phone bill" the bill.
     if (soundsLikeAppointment(title)) return event;
@@ -298,6 +300,9 @@ enum DateKind {
     r'\b(exp(?:iry|ire[sd]?|iring|iration)|valid\s+(?:until|till|thru|through|up\s*to|to)|renews|best\s+before|use\s+by)\b',
     caseSensitive: false,
   );
+
+  /// Said of a document, these mean its own date is when it runs out.
+  static final _endsRe = RegExp(r'\b(end(?:s\s+on|\s+date)|rent(?:\s+is)?\s+due)\b', caseSensitive: false);
   static final _dueRe = RegExp(r'\b(due(?!\s+to\b)|overdue|deadline)\b', caseSensitive: false);
   static final _appointmentRe = RegExp(
     r'\b(appointments?|appts?|meetings?|interviews?|calls?(?!\s+of\b)|visits?|sessions?|class(?:es)?|check-?\s?ups?|'
@@ -406,8 +411,11 @@ class Memory {
   /// anniversary, else its category. The same word on every card.
   String get kindLabel => isOccasion ? 'Occasion' : category.label;
 
+  /// The clock countdowns go by. Swapped out in tests.
+  static DateTime Function() clock = DateTime.now;
+
   static DateTime get _today {
-    final now = DateTime.now();
+    final now = clock();
     return DateTime(now.year, now.month, now.day);
   }
 

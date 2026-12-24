@@ -133,6 +133,10 @@ class _VaultViewState extends State<VaultView> {
   bool _hideAll = false;
   final _revealed = <String>{};
   _Editing? _editing;
+
+  /// Keeps what was typed when the window changes between wide and narrow, and
+  /// lets the rest of the page ask before leaving it.
+  GlobalKey<WebEditorState> _editor = GlobalKey();
   bool _refreshing = false;
   late final Timer _tick;
 
@@ -182,10 +186,35 @@ class _VaultViewState extends State<VaultView> {
     setState(() => _refreshing = true);
     try {
       await _ctrl.refresh();
+    } on ViewerActionFailed catch (e) {
+      if (mounted) toaster(context)(e.message, icon: G.close);
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
   }
+
+  /// Leaves the editor, if it's open, asking first when something in it isn't
+  /// saved. Then does [go].
+  Future<void> _leave(VoidCallback go) async {
+    final editor = _editor.currentState;
+    if (editor != null && !await editor.confirmLeave()) return;
+    if (!mounted) return;
+    setState(() {
+      _editing = null;
+      go();
+    });
+  }
+
+  Future<void> _signOut() async {
+    final editor = _editor.currentState;
+    if (editor != null && !await editor.confirmLeave()) return;
+    await _ctrl.signOut();
+  }
+
+  void _startEditing(_Editing e) => setState(() {
+    _editing = e;
+    _editor = GlobalKey();
+  });
 
   void _openVault({String? select}) => setState(() {
     _page = _Page.vault;
@@ -215,7 +244,7 @@ class _VaultViewState extends State<VaultView> {
       });
       toaster(context)('Added to your vault');
     } else if (result.draft != null) {
-      setState(() => _editing = _Editing(result.draft!, isNew: true, photos: result.photos));
+      _startEditing(_Editing(result.draft!, isNew: true, photos: result.photos));
     }
   }
 
@@ -229,7 +258,7 @@ class _VaultViewState extends State<VaultView> {
     return out;
   }
 
-  void _edit(Memory m) => setState(() => _editing = _Editing(m));
+  void _edit(Memory m) => _startEditing(_Editing(m));
 
   void _editorDone(bool saved, String id) {
     final wasNew = _editing?.isNew ?? false;
@@ -322,7 +351,7 @@ class _VaultViewState extends State<VaultView> {
             const SizedBox(width: 16),
             Expanded(
               child: editing != null
-                  ? _editor(editing)
+                  ? _editorFor(editing)
                   : SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(8, 6, 8, 32),
                       child: _page == _Page.vault ? _vault(context, narrow: false) : _radar(context, narrow: false),
@@ -347,8 +376,8 @@ class _VaultViewState extends State<VaultView> {
     );
   }
 
-  Widget _editor(_Editing e) => WebEditor(
-    key: ValueKey('edit-${e.memory.id}'),
+  Widget _editorFor(_Editing e) => WebEditor(
+    key: _editor,
     controller: _ctrl,
     memory: e.memory,
     isNew: e.isNew,
@@ -382,18 +411,12 @@ class _VaultViewState extends State<VaultView> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                WebButton(
-                  label: 'Sign out',
-                  kind: WebButtonKind.glass,
-                  height: 40,
-                  flat: true,
-                  onPressed: _ctrl.signOut,
-                ),
+                WebButton(label: 'Sign out', kind: WebButtonKind.glass, height: 40, flat: true, onPressed: _signOut),
               ],
             ),
             const SizedBox(height: 16),
             if (editing != null)
-              _editor(editing)
+              _editorFor(editing)
             else ...[
               _segments(context),
               const SizedBox(height: 18),
@@ -446,10 +469,7 @@ class _VaultViewState extends State<VaultView> {
             glyph: G.vault,
             label: 'Vault',
             selected: _page == _Page.vault && _editing == null,
-            onTap: () => setState(() {
-              _page = _Page.vault;
-              _editing = null;
-            }),
+            onTap: () => _leave(() => _page = _Page.vault),
           ),
           const SizedBox(height: 4),
           _NavPill(
@@ -457,10 +477,7 @@ class _VaultViewState extends State<VaultView> {
             label: 'Radar',
             selected: _page == _Page.radar && _editing == null,
             badge: overdue > 0 ? '$overdue' : null,
-            onTap: () => setState(() {
-              _page = _Page.radar;
-              _editing = null;
-            }),
+            onTap: () => _leave(() => _page = _Page.radar),
           ),
           const SizedBox(height: 26),
           Padding(
@@ -475,9 +492,8 @@ class _VaultViewState extends State<VaultView> {
                     kind: k,
                     count: k == null ? _all.length : _all.where((m) => m.category == k).length,
                     selected: _page == _Page.vault && _editing == null && _kind == k,
-                    onTap: () => setState(() {
+                    onTap: () => _leave(() {
                       _page = _Page.vault;
-                      _editing = null;
                       _kind = k;
                     }),
                   ),
@@ -521,7 +537,7 @@ class _VaultViewState extends State<VaultView> {
                   height: 44,
                   flat: true,
                   expand: true,
-                  onPressed: _ctrl.signOut,
+                  onPressed: _signOut,
                 ),
               ],
             ),

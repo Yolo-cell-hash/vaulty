@@ -205,6 +205,10 @@ class VaultyColors extends ThemeExtension<VaultyColors> {
     orbPink: Color(0x3BD42A78),
   );
 
+  /// The accent on an [ink] surface, such as a message and its "Undo". Lime
+  /// can't be read on the light one the dark theme has (#110).
+  Color get onInkAccent => ink.computeLuminance() > .5 ? brandDeep : acid;
+
   @override
   VaultyColors copyWith() => this;
 
@@ -446,7 +450,7 @@ class AppTheme {
         backgroundColor: c.ink,
         elevation: 0,
         contentTextStyle: t.item.copyWith(color: c.onInk, fontSize: 14.5),
-        actionTextColor: c.acid,
+        actionTextColor: c.onInkAccent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.l)),
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 104),
       ),

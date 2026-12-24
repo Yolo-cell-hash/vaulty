@@ -1,6 +1,6 @@
 # Vaulty Privacy Policy
 
-_Last updated: 22 December 2026_
+_Last updated: 24 December 2026_
 
 Vaulty is a private notebook for facts and dates: sizes, codes, renewals, birthdays. You sign in with an account, which keeps an encrypted copy of your vault so you don't lose it with your phone. Your vault is encrypted on your phone before it leaves, with a key we never have, so we can't read it. Vaulty can send us usage data, such as which screens get opened, and you decide whether it does.
 
@@ -35,6 +35,7 @@ Vaulty is run by [TO FILL: legal name of the company or person], [TO FILL: regis
 |---|---|---|
 | Memories: titles, notes, details, dates, people and tags | An SQLCipher database in the app's private storage | AES-256. The key is generated on the device and held in the Android Keystore or iOS Keychain. |
 | Photos and PDFs you attach or scan | Files in the app's private storage. Once there are more than about 150 MB of them, ones you haven't opened for a while may leave the phone if they're already in your account, and come back from your account when you open them. | AES-256-GCM, with a key held in the Keystore or Keychain |
+| Text you're still typing into **Type it**, if you leave the app before saving | A file in the app's private storage, deleted once you save or discard the text | AES-256-GCM, with the same key as your photos |
 | Things you share to Vaulty from another app, until you save them or turn them down | A separate folder in the app's private storage | Encrypted as soon as they arrive, with a key held in the Keystore or Keychain. Left out of backups, and erased when you sign out. |
 | Preferences: your first name (optional), onboarding goals, reminder time, theme, app-lock setting | Android Keystore-backed storage or the iOS Keychain | Encrypted by the operating system |
 | Scheduled reminders | Your phone's notification scheduler, which holds each reminder's words: the item's title and when it's due. If you put a reminder off, a small file in the app's private storage notes when to bring it back, without the title. | Local only |
@@ -48,7 +49,7 @@ Your preferences and reminders stay on your phone. What goes to your account is 
 | Permission | Why | When |
 |---|---|---|
 | Camera | To scan a document, card or label | Only when you tap **Scan a document** |
-| Photos | To read text from a picture you pick | Only when you pick one |
+| Photos | To read text from a picture you pick. Vaulty removes the temporary copies your phone makes of it. | Only when you pick one |
 | Files | To add a PDF. Vaulty gets the file you pick and no others, and removes the temporary copy your phone makes for it. | Only when you pick one. Your phone's own file picker asks, so there is no permission to grant. |
 | Share sheet | To add photos, files or text you send to Vaulty from another app | Only when you pick **Vaulty** there. Vaulty gets what you shared and nothing else from that app. |
 | Face ID, fingerprint or device PIN | To lock the app | Only if you turn on app lock. Vaulty gets a yes or no from the system and never sees your biometrics. |
@@ -103,6 +104,7 @@ The website has two parts: these information pages, and **Open your vault**, whi
 - When you scan and approve on your phone, your phone adds a record to your account with that label, when you approved it and when it ends, and leaves your vault key in the link record, sealed so that only that browser can open it. We can't open it.
 - The browser then reads your sealed items and opens them in the tab. You can add, change and delete items and add photos and PDFs there, as on a phone: the browser seals each change before it sends it, so our server still holds only sealed copies.
 - The session ends after an hour, when you sign out on the computer, or when you sign it out from your phone under **You → Account → Open on a computer**. The browser then drops every key and item. It keeps nothing in cookies or local storage. The Firebase library it uses may keep small technical records in the browser's storage, such as when it last ran; they hold nothing from your vault.
+- The page loads two things from Google's servers instead of ours: the Firebase library (`www.gstatic.com`), and letters (`fonts.gstatic.com`). It fetches one basic font when it opens, and more only when something on the page needs them, such as an emoji or a word in Hindi or Chinese. Like any web server, Google's then receives your IP address and the details your browser sends, and which fonts were asked for, which can show which scripts your items use. It never receives the text.
 
 From this, our server learns when your vault was opened on the web, the browser's label, and when the session ended. It can see which sealed items, photos and PDFs the browser read or wrote, and their sizes, but not what they say.
 

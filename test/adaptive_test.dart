@@ -201,6 +201,39 @@ void main() {
       await pumpButton(tester, (context) => showToast(context, 'Copied'));
       expect(find.byType(SnackBar), findsOneWidget);
     }, variant: android);
+
+    // Undo is the only way back after deleting, and the dark theme's message
+    // is a light one (#110).
+    for (final brightness in Brightness.values) {
+      testWidgets('can be read in the ${brightness.name} theme', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build(brightness),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showToast(context, 'Deleted', icon: G.trash, action: ToastAction('Undo', () {})),
+                  child: const Text('go'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('go'));
+        await tester.pumpAndSettle();
+
+        Color colorOf(Finder text) =>
+            tester.widget<RichText>(find.descendant(of: text, matching: find.byType(RichText))).text.style!.color!;
+        final undo = colorOf(find.text('Undo'));
+        final icon = tester.widget<VIcon>(find.descendant(of: find.byType(SnackBar), matching: find.byType(VIcon)));
+        final back = Theme.of(tester.element(find.text('go'))).snackBarTheme.backgroundColor!;
+        for (final c in [undo, icon.color!, colorOf(find.text('Deleted'))]) {
+          final (a, b) = (c.computeLuminance(), back.computeLuminance());
+          final contrast = (a > b ? a + .05 : b + .05) / (a > b ? b + .05 : a + .05);
+          expect(contrast, greaterThanOrEqualTo(4.5), reason: '$c on $back');
+        }
+      }, variant: android);
+    }
   });
 
   group('flows', () {
