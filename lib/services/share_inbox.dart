@@ -80,8 +80,7 @@ class ShareInbox {
 
   static const _channel = MethodChannel('vaulty/share');
 
-  /// Called when something arrives while the app is open. Android only: an
-  /// iPhone leaves the app for the share sheet, so coming back is enough.
+  /// Called when something arrives while the app is open.
   void listen(VoidCallback? onArrived) => _channel.setMethodCallHandler(
     onArrived == null
         ? null

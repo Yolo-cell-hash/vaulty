@@ -12,6 +12,9 @@ enum ShareBox {
   /// In both targets' entitlements, and registered with Apple for both.
   static let group = "group.com.apex.vaulty.vaulty"
 
+  /// Sent to the app when something is put in. It says nothing but that.
+  static let arrived = "\(group).arrived" as CFString
+
   // Android's limits are the same (ShareActivity.kt), and
   // test/share_inbox_test.dart holds all of them to the app's.
   static let maxFiles = 10
@@ -74,6 +77,8 @@ enum ShareBox {
     sealed.append(mine.publicKey.rawRepresentation)
     sealed.append(box)
     try sealed.write(to: file(id), options: [.atomic, .completeFileProtection])
+    CFNotificationCenterPostNotification(
+      CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(arrived), nil, nil, true)
   }
 
   static func read(_ id: String, with key: Curve25519.KeyAgreement.PrivateKey) throws -> Data {

@@ -7,10 +7,30 @@ import Security
 /// private key that opens what the share extension leaves.
 final class ShareBridge: NSObject, FlutterPlugin {
   private let queue = DispatchQueue(label: "vaulty.share", qos: .userInitiated)
+  private let channel: FlutterMethodChannel
+
+  private init(channel: FlutterMethodChannel) {
+    self.channel = channel
+    super.init()
+    // Sharing from Vaulty itself never leaves the app, so coming back to it
+    // isn't enough to notice.
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+      { _, bridge, _, _, _ in
+        guard let bridge else { return }
+        let channel = Unmanaged<ShareBridge>.fromOpaque(bridge).takeUnretainedValue().channel
+        DispatchQueue.main.async { channel.invokeMethod("arrived", arguments: nil) }
+      }, ShareBox.arrived, nil, .deliverImmediately)
+  }
+
+  deinit {
+    CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+  }
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "vaulty/share", binaryMessenger: registrar.messenger())
-    let bridge = ShareBridge()
+    let bridge = ShareBridge(channel: channel)
     registrar.addMethodCallDelegate(bridge, channel: channel)
     // So the extension can encrypt to it from the first launch on.
     bridge.queue.async {
