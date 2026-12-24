@@ -62,7 +62,11 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
   firebase_storage: ^14.2.0
+  in_app_purchase: ^3.3.2
+  in_app_purchase_android: ^0.5.5
+  in_app_purchase_storekit: ^0.4.17+1
   pdfrx: ^3.0.0
+  share_plus: ^13.3.1
   # Dropping and pasting files into the website.
   web: ^1.1.1
 

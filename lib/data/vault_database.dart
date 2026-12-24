@@ -7,6 +7,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../services/attachment_store.dart';
 import '../services/secure_keys.dart';
+import 'search_index.dart';
 
 /// SQLCipher (AES-256) database holding every memory, plus an FTS5 index.
 class VaultDatabase {
@@ -25,8 +26,8 @@ class VaultDatabase {
   /// v4 per-item reminders + soft delete (undo) · v5 encrypted sync ledger ·
   /// v6 conflict copies · v7 photo sync ledger · v8 photos by file name ·
   /// v9 the account the vault belongs to · v10 people's profiles ·
-  /// v11 the photo cache · v12 PDFs' file names.
-  static const schemaVersion = 12;
+  /// v11 the photo cache · v12 PDFs' file names · v13 hyphenated words in search.
+  static const schemaVersion = 13;
 
   /// Tests inject an in-memory database opened with [onConfigure] /
   /// [onCreate] / [onUpgrade] / [onOpen] so the real schema is exercised.
@@ -88,6 +89,7 @@ class VaultDatabase {
     if (from < 10) await _migrateToV10(db);
     if (from < 11) await _migrateToV11(db);
     if (from < 12) await _migrateToV12(db);
+    if (from < 13) await _migrateToV13(db);
   }
 
   static Future<void> onOpen(Database db) async {
@@ -239,6 +241,10 @@ class VaultDatabase {
   /// v12: a PDF's own file name. Photos have none, so existing rows stay NULL.
   static Future<void> _migrateToV12(Database db) => _addColumn(db, 'memory_attachments', 'name', 'TEXT');
 
+  /// v13: the search index also holds "Wi-Fi" as "WiFi" (search_index.dart).
+  /// Only drops the old one: [_ensureFts] makes it again and fills it.
+  static Future<void> _migrateToV13(Database db) => db.execute('DROP TABLE IF EXISTS memories_fts');
+
   /// v11: the photo cache (photo_cache.dart): each photo's encrypted size on
   /// this phone, when it was last opened, and whether it's here or only in
   /// the account. Keyed by photo id, apart from `memory_attachments`, which
@@ -337,6 +343,8 @@ class VaultDatabase {
         CREATE TRIGGER IF NOT EXISTS memories_after_delete AFTER DELETE ON memories BEGIN
           DELETE FROM memories_fts WHERE memory_id = OLD.id;
         END''');
+      final indexed = await db.query('memories_fts', columns: ['memory_id'], limit: 1);
+      if (indexed.isEmpty) await indexAllMemories(db);
       ftsAvailable = true;
     } on DatabaseException catch (e) {
       debugPrint('FTS5 unavailable, falling back to LIKE search: $e');

@@ -189,8 +189,9 @@ String homeSummary({required bool empty, required int week, required int month, 
   if (empty) return 'Your vault is ready when you are.';
   final forGroup = group == null ? '' : ' for $group';
   if (week > 0) return '$week ${week == 1 ? 'thing needs' : 'things need'} you this week$forGroup.';
-  if (month > 0) return 'Quiet week. $month coming up$forGroup this month.';
-  return group == null ? 'All clear. Nothing due this month.' : 'Nothing due for $group this month.';
+  // [month] is the next 30 days, which can reach into next month (#89).
+  if (month > 0) return 'Quiet week. $month coming up$forGroup in the next 30 days.';
+  return group == null ? 'All clear. Nothing due in the next 30 days.' : 'Nothing due for $group in the next 30 days.';
 }
 
 class _Header extends ConsumerWidget {

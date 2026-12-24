@@ -340,8 +340,8 @@ void main() {
         onOpen: VaultDatabase.onOpen,
       );
       // Groups need no new column or table of their own (v11 is the photo
-      // cache and v12 PDF names, which came later).
-      expect(VaultDatabase.schemaVersion, 12);
+      // cache, v12 PDF names and v13 the search index, which came later).
+      expect(VaultDatabase.schemaVersion, 13);
       final before = await databaseFactoryFfi.openDatabase(path, options: options());
       VaultDatabase.useForTesting(before);
       const repo = MemoryRepository();
