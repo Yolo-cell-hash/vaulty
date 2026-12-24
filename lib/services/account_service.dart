@@ -54,6 +54,10 @@ abstract interface class AccountAuth {
   Future<Account?> signIn(SignInMethod method);
   Future<void> signOut();
   Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete, Future<String?> Function()? password});
+
+  /// Says each time nobody is signed in any more, starting with now if that's
+  /// so already. See [AccountService.ended].
+  Stream<void> ended();
 }
 
 /// [AccountService], through Firebase.
@@ -72,6 +76,9 @@ class FirebaseAccountAuth implements AccountAuth {
   @override
   Future<bool> deleteAccount({Future<void> Function(String uid)? beforeDelete, Future<String?> Function()? password}) =>
       AccountService.deleteAccount(beforeDelete: beforeDelete, password: password);
+
+  @override
+  Stream<void> ended() => AccountService.ended(FirebaseAuth.instance);
 }
 
 /// Sign-in with Apple, Google, or email and password, through Firebase
@@ -135,6 +142,16 @@ abstract final class AccountService {
     }
     return _account(user, method);
   }
+
+  /// Firebase has nobody signed in. Besides [signOut] and [deleteAccount], it
+  /// does that by itself, on Android and iPhone alike, once it finds the
+  /// sign-in no longer holds: the password was changed or reset on another
+  /// phone, or the account was deleted or turned off. It finds out as it
+  /// renews this phone's token, within an hour while Vaulty is open.
+  ///
+  /// A phone that's offline, or that App Check or the rules refuse, stays
+  /// signed in, so neither shows up here.
+  static Stream<void> ended(FirebaseAuth auth) => auth.authStateChanges().where((user) => user == null);
 
   /// Null when the person backs out. For [SignInMethod.email], the email
   /// screens have already signed in; this checks the email is verified.

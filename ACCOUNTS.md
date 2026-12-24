@@ -17,6 +17,19 @@ them off with `AccountService.enabledForTesting`.
   stay; signing in uploads them, encrypted. Offline, or after a failed sign-in, **Open my vault read-only** shows the
   vault with a "Connect to the internet to sign in" banner, and every change is refused until they sign in (the vault
   notifier itself refuses, as well as the screens). Nobody is locked out.
+- **When a sign-in ends by itself**: Firebase signs a phone out when the password was changed or reset elsewhere, or
+  when the account was turned off or deleted. While Vaulty is open, `AccountNotifier` hears of it from Firebase
+  (`AccountAuth.ended`), stops syncing and moves to the gate, closing the pages over it. A memory being added or
+  changed stays open and still saves on the phone, and so does a recovery key not saved yet; the gate shows once
+  they're done. While Vaulty is closed, the next start finds nobody signed in and shows the gate.
+  - **Nothing on the phone is touched**: the items, their owner, the vault key and changes that haven't synced all
+    stay. Signing back in to the same account opens the vault with no approval or recovery key, and sends what was
+    waiting.
+  - **The gate knows them** by the account recorded in the settings or as the vault's owner. It says their sign-in has
+    ended and that their vault is still here, and "Continue with email" opens on Sign in. People from before accounts
+    see it as before, with email on Create account.
+  - **What doesn't count**: being offline, App Check or the rules refusing a sync, and the person's own sign-in,
+    sign-out or account deletion. Only Firebase having nobody signed in does.
 - **Whose vault it is**: the phone's database records the account that owns it (`vault_meta`, schema v9,
   [vault_owner.dart](lib/data/vault_owner.dart)). A vault from before accounts goes to the first account signed in.
   Signing in as another account over a vault that holds items asks to erase it first, and without a yes undoes the
@@ -43,10 +56,9 @@ them off with `AccountService.enabledForTesting`.
     Firebase, then changes it, so nobody has to sign out (which erases the vault from the phone) to do it. It needs no
     vault key, so it's there before the phone has unlocked the vault.
     - **This phone** stays signed in, with its vault and its key: nothing about the vault is read or written.
-    - **Other phones** are signed out by Firebase. Their sign-in lasts until its token runs out, at most an hour. The
-      next time Vaulty starts there it finds nobody signed in and shows the sign-in gate. The vault and its key stay on
-      that phone, so signing back in to the same account opens it, with no approval or recovery key. If Vaulty is open
-      at the time, sync says the sign-in has expired until the next start.
+    - **Other phones** are signed out by Firebase. Their sign-in lasts until its token runs out, at most an hour. Then
+      the sign-in gate shows, at once if Vaulty is open there and otherwise at its next start. The vault and its key
+      stay on that phone, so signing back in to the same account opens it, with no approval or recovery key.
     - **A browser** opened with Open on a computer stays open: it has its own session, ended from that page.
     - If the connection drops part-way, Firebase may already have the new password, so the message says that rather
       than that it failed.

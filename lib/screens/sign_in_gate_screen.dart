@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/vault_owner.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/reachability.dart';
+import '../services/settings.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -33,10 +35,17 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
   bool _offline = false;
   bool _failed = false;
 
+  /// An account was signed in on this phone before, so this is someone whose
+  /// sign-in ended rather than someone from before accounts. Settled as the
+  /// gate opens: signing in here records an owner of its own.
+  late bool _returning;
+
   @override
   void initState() {
     super.initState();
     Analytics.show(AppScreen.signInGate);
+    _returning = ref.read(settingsProvider).owner.isNotEmpty;
+    if (!_returning) _checkOwner();
     _lifecycle = AppLifecycleListener(onResume: _checkConnection);
     _checkConnection();
   }
@@ -47,6 +56,17 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
     super.dispose();
   }
 
+  /// The settings only began to record the account later on, so the vault may
+  /// know of one they don't.
+  Future<void> _checkOwner() async {
+    try {
+      final owner = await VaultOwner.read();
+      if (owner != null && mounted && _busy == null) setState(() => _returning = true);
+    } catch (e) {
+      debugPrint('reading whose vault this is failed: $e');
+    }
+  }
+
   Future<void> _checkConnection() async {
     final online = await Reachability.check();
     if (mounted) setState(() => _offline = !online);
@@ -54,8 +74,8 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
 
   Future<void> _signIn(SignInMethod method) async {
     setState(() => _busy = method);
-    // Vaulty had no accounts before, so whoever is here most likely needs one.
-    final outcome = await signInWith(context, ref, method, newAccount: true);
+    // Someone from before accounts most likely needs one; anyone else has one.
+    final outcome = await signInWith(context, ref, method, newAccount: !_returning);
     // Once signed in, the app swaps this screen for the vault.
     if (!mounted) return;
     setState(() {
@@ -89,23 +109,36 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
                     const SizedBox(height: 18),
                     Text.rich(
                       TextSpan(
-                        children: [
-                          const TextSpan(text: 'Sign in to keep\nyour vault '),
-                          TextSpan(text: 'safe.', style: context.type.accent),
-                        ],
+                        children: _returning
+                            ? [
+                                const TextSpan(text: 'Your sign-in\nhas '),
+                                TextSpan(text: 'ended.', style: context.type.accent),
+                              ]
+                            : [
+                                const TextSpan(text: 'Sign in to keep\nyour vault '),
+                                TextSpan(text: 'safe.', style: context.type.accent),
+                              ],
                       ),
                       style: context.type.headline.copyWith(fontSize: 34),
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Vaulty now keeps an encrypted copy of your vault in your account, so losing this phone '
-                      'doesn’t mean losing it. Everything already here stays, and goes up once you sign in.',
+                      _returning
+                          ? 'This can happen after your password is changed or reset. Your vault is still on this '
+                                'phone. Sign in to the same account to open it again.'
+                          : 'Vaulty now keeps an encrypted copy of your vault in your account, so losing this phone '
+                                'doesn’t mean losing it. Everything already here stays, and goes up once you sign in.',
                       style: context.type.bodySoft,
                     ),
                     const SizedBox(height: 22),
-                    const FeatureLine(glyph: G.lock, text: 'Encrypted on this phone first, so we can’t read it'),
-                    const FeatureLine(glyph: G.phone, text: 'Use it on more than one phone'),
-                    const FeatureLine(glyph: G.key, text: 'Get it back if you lose your phone'),
+                    if (_returning) ...const [
+                      FeatureLine(glyph: G.phone, text: 'Nothing was erased from this phone'),
+                      FeatureLine(glyph: G.upload, text: 'Changes that haven’t synced go up once you sign in'),
+                    ] else ...const [
+                      FeatureLine(glyph: G.lock, text: 'Encrypted on this phone first, so we can’t read it'),
+                      FeatureLine(glyph: G.phone, text: 'Use it on more than one phone'),
+                      FeatureLine(glyph: G.key, text: 'Get it back if you lose your phone'),
+                    ],
                   ],
                 ),
               ),

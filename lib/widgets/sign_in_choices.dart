@@ -69,8 +69,11 @@ Future<SignInOutcome> signInWith(
         await nav.push(
           screenRoute<bool>(
             AppScreen.recoveryKey,
-            (_) =>
-                RecoveryKeyScreen(recovery: recovery, keychainCopy: keychainCopy, onSaved: notifier.recoveryKeySaved),
+            (_) => RecoveryKeyScreen(
+              recovery: recovery,
+              keychainCopy: keychainCopy,
+              onSaved: () => notifier.recoveryKeySaved(done.account.uid),
+            ),
             fullscreenDialog: true,
           ),
         );

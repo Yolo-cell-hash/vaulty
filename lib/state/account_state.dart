@@ -55,8 +55,64 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   @visibleForTesting
   static AccountAuth auth = const FirebaseAccountAuth();
 
+  /// Listens for the sign-in ending by itself. Null with nobody signed in,
+  /// and during [_theirDoing].
+  StreamSubscription<void>? _watching;
+  bool _paused = false;
+
+  void _watch() {
+    _unwatch();
+    if (_paused || !ref.mounted || state.value == null) return;
+    late final StreamSubscription<void> watching;
+    watching = auth.ended().listen(
+      (_) => unawaited(_ended(watching)),
+      onError: (Object e) => debugPrint('watching the sign-in failed: $e'),
+    );
+    _watching = watching;
+  }
+
+  void _unwatch() {
+    unawaited(_watching?.cancel());
+    _watching = null;
+  }
+
+  /// Runs a sign-in, sign-out or delete the person asked for. Firebase having
+  /// nobody signed in on the way is part of it, not news. Afterwards, whoever
+  /// is signed in is watched again, which also catches a sign-in that ended
+  /// meanwhile (a sign-out they thought better of, say).
+  Future<T> _theirDoing<T>(Future<T> Function() job) async {
+    _paused = true;
+    _unwatch();
+    try {
+      return await job();
+    } finally {
+      _paused = false;
+      _watch();
+    }
+  }
+
+  /// The sign-in ended without the person asking: their password was changed
+  /// on another phone, say. Only the sign-in is over. The items, whose they
+  /// are, the vault key and changes that haven't synced all stay on this
+  /// phone, so signing back in to the same account opens the vault as it was.
+  /// The sign-in gate shows until then.
+  Future<void> _ended(StreamSubscription<void> watching) async {
+    try {
+      // Asked again, as at launch, which also forgets how they signed in.
+      if (await auth.current() != null) return;
+    } catch (e) {
+      debugPrint('checking an ended sign-in failed: $e');
+    }
+    // The person started signing out meanwhile, or this was already handled.
+    if (!identical(watching, _watching)) return;
+    _unwatch();
+    ref.read(itemSyncProvider.notifier).cancel();
+    state = const AsyncData(null);
+  }
+
   @override
   Future<Account?> build() async {
+    ref.onDispose(_unwatch);
     final account = AccountService.enabled ? await auth.current() : null;
     // A sign-in that stopped before the preferences were handed over (the
     // app closed, storage failed) finishes the hand-over now.
@@ -64,7 +120,9 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     // Already signed in at launch: catch up with the encrypted backup.
     if (account != null) {
       Future(() {
-        if (ref.mounted) ref.read(itemSyncProvider.notifier).soon();
+        if (!ref.mounted) return;
+        _watch();
+        ref.read(itemSyncProvider.notifier).soon();
       });
     }
     return account;
@@ -81,7 +139,10 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// accounts becomes this account's. Another account's items never do. Then
   /// [eraseOther] asks whether to erase them from this phone first; without a
   /// yes, the sign-in is undone and [OtherAccountsVault] thrown.
-  Future<SignedIn?> signIn(SignInMethod method, {Future<bool> Function()? eraseOther}) async {
+  Future<SignedIn?> signIn(SignInMethod method, {Future<bool> Function()? eraseOther}) =>
+      _theirDoing(() => _signIn(method, eraseOther));
+
+  Future<SignedIn?> _signIn(SignInMethod method, Future<bool> Function()? eraseOther) async {
     final account = await auth.signIn(method);
     if (account == null) return null;
     final VaultStatus vault;
@@ -113,7 +174,9 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     _syncNow();
   }
 
-  Future<void> recoveryKeySaved() => VaultSetup.recoveryKeySaved(_uid);
+  /// Takes the account the key is for: the sign-in can end while the key is
+  /// still on screen, and the person must be able to finish saving it.
+  Future<void> recoveryKeySaved(String uid) => VaultSetup.recoveryKeySaved(uid);
 
   String get _uid => state.value?.uid ?? (throw StateError('Not signed in'));
 
@@ -121,7 +184,10 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Syncs once more first. When changes still haven't reached the account
   /// (offline, say), [eraseUnsynced] is asked with how many there are (0: it
   /// couldn't be checked); false keeps everyone signed in and returns false.
-  Future<bool> signOut({Future<bool> Function(int unsynced)? eraseUnsynced}) async {
+  Future<bool> signOut({Future<bool> Function(int unsynced)? eraseUnsynced}) =>
+      _theirDoing(() => _signOut(eraseUnsynced));
+
+  Future<bool> _signOut(Future<bool> Function(int unsynced)? eraseUnsynced) async {
     final uid = state.value?.uid;
     if (uid != null) {
       final sync = ref.read(itemSyncProvider.notifier);
@@ -179,7 +245,9 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// The account and everything in it go, and so does the vault on this
   /// phone, as at sign-out: nothing is left to go up to the next account
   /// signed in here. A delete that fails or is cancelled erases nothing.
-  Future<bool> delete({Future<String?> Function()? password}) async {
+  Future<bool> delete({Future<String?> Function()? password}) => _theirDoing(() => _delete(password));
+
+  Future<bool> _delete(Future<String?> Function()? password) async {
     final uid = state.value?.uid;
     ref.read(itemSyncProvider.notifier).cancel();
     if (!await auth.deleteAccount(beforeDelete: _deleteServerCopies, password: password)) return false;

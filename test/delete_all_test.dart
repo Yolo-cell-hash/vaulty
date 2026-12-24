@@ -313,6 +313,9 @@ class _Auth implements AccountAuth {
     if (deleteResult) signedIn = null;
     return deleteResult;
   }
+
+  @override
+  Stream<void> ended() => const Stream.empty();
 }
 
 /// Sync, counted rather than run. The tests run passes themselves.

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/firebase_ios.dart';
 import 'package:vaulty/services/reachability.dart';
+import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/brand_sign_in_buttons.dart';
@@ -19,6 +21,7 @@ void main() {
   Future<void> openGate(WidgetTester tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     Reachability.check = () async => true;
+    initialSettings = const AppSettings(onboarded: true);
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const SignInGateScreen()),
@@ -36,6 +39,14 @@ void main() {
     // Nobody signed in on this phone yet: never reaches Firebase, which isn't
     // set up in tests.
     expect(await c.read(accountProvider.future), isNull);
+  });
+
+  test('a sign-in has ended only when Firebase has nobody signed in, not when a token is renewed', () async {
+    final user = _User();
+    expect(await AccountService.ended(_Firebase([user, user])).length, 0);
+    expect(await AccountService.ended(_Firebase([user, user, null])).length, 1);
+    // Already ended by the time anyone listens.
+    expect(await AccountService.ended(_Firebase([null])).length, 1);
   });
 
   testWidgets('iPhone offers Apple, and Google once its iOS client is set', (tester) async {
@@ -141,3 +152,14 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 }
+
+/// Firebase, telling of these users in turn.
+class _Firebase extends Fake implements FirebaseAuth {
+  _Firebase(this.users);
+  final List<User?> users;
+
+  @override
+  Stream<User?> authStateChanges() => Stream.fromIterable(users);
+}
+
+class _User extends Fake implements User {}

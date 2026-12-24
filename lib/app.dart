@@ -24,6 +24,7 @@ import 'state/usage_state.dart';
 import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
 import 'widgets/common.dart';
+import 'widgets/flow_sheet.dart';
 import 'widgets/splash_intro.dart';
 
 class VaultyApp extends ConsumerStatefulWidget {
@@ -193,6 +194,22 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
 class RootGate extends ConsumerWidget {
   const RootGate({super.key});
 
+  /// Closes the pages over the sign-in gate once a sign-in ends, so it isn't
+  /// missed. A memory being added or changed stays, and so does a page that
+  /// can't be backed out of (a recovery key not saved yet). Saving still
+  /// works there, on this phone; the rest closes when they're done with it.
+  static void _showGate(WidgetRef ref, NavigatorState nav) {
+    if (!nav.mounted || ref.read(accountProvider).value != null) return;
+    Route<dynamic>? kept;
+    nav.popUntil((route) {
+      if (route.isFirst) return true;
+      if (!isFlow(route) && route.popDisposition != RoutePopDisposition.doNotPop) return false;
+      kept = route;
+      return true;
+    });
+    kept?.popped.then((_) => _showGate(ref, nav));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final onboarded = ref.watch(settingsProvider.select((s) => s.onboarded));
@@ -205,6 +222,13 @@ class RootGate extends ConsumerWidget {
       child = const HomeShell();
     } else {
       final account = ref.watch(accountProvider);
+      ref.listen(accountProvider, (before, now) {
+        // Signing out and deleting the account go back to onboarding first,
+        // and close their own pages.
+        if (before?.value == null || now.value != null || !ref.read(settingsProvider).onboarded) return;
+        final nav = Navigator.of(context);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showGate(ref, nav));
+      });
       if (!account.hasValue && account.isLoading) {
         // A moment at launch, under the intro.
         child = const SizedBox.shrink(key: ValueKey('account'));
@@ -223,6 +247,10 @@ class RootGate extends ConsumerWidget {
         opacity: anim,
         child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(anim), child: child),
       ),
+      // The gate comes in alone. Were the vault still fading out behind it, a
+      // toast from a page that closes at the same moment would show in both.
+      layoutBuilder: (current, leaving) =>
+          Stack(alignment: Alignment.center, children: [if (child is! SignInGateScreen) ...leaving, ?current]),
       child: child,
     );
   }

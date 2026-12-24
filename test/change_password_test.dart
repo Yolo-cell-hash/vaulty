@@ -462,6 +462,9 @@ class _AccountAuth extends Fake implements AccountAuth {
 
   @override
   Future<void> signOut() async => signOuts++;
+
+  @override
+  Stream<void> ended() => const Stream.empty();
 }
 
 /// The account's vault record, read only: writing to it fails the test.

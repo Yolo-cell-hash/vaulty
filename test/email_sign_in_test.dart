@@ -11,6 +11,7 @@ import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/widgets/password_prompt.dart';
 import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/reachability.dart';
+import 'package:vaulty/services/settings.dart';
 
 /// Stands in for Firebase: records what was asked and answers as told.
 class FakeEmailAuth implements EmailAuth {
@@ -360,6 +361,7 @@ void main() {
   group('sign-in gate', () {
     Future<void> openGate(WidgetTester tester) async {
       Reachability.check = () async => true;
+      initialSettings = const AppSettings(onboarded: true);
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(theme: AppTheme.build(Brightness.light), home: const SignInGateScreen()),
