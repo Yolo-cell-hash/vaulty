@@ -20,6 +20,7 @@ import 'services/settings.dart';
 import 'state/account_state.dart';
 import 'state/calendar_state.dart';
 import 'state/sync_state.dart';
+import 'state/today_state.dart';
 import 'state/usage_state.dart';
 import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
@@ -40,6 +41,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   late final AppLifecycleListener _lifecycle;
   final _screens = ScreenObserver();
   StreamSubscription<ReminderTap>? _taps;
+  Timer? _nextToday;
   bool _obscured = false;
   DateTime? _hiddenAt;
 
@@ -54,6 +56,17 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     // running (stream) or launched by the tap.
     _taps = NotificationService.taps.listen(_openFromNotification);
     unawaited(_openLaunchNotification());
+    _watchToday();
+  }
+
+  /// Keeps countdowns and the greeting right while the app is open over
+  /// midnight. In the background the timer stops; [_onLifecycle] looks again.
+  void _watchToday() {
+    _nextToday?.cancel();
+    _nextToday = Timer(TodayNotifier.untilNext(DateTime.now()), () {
+      unawaited(_catchUp(newDay: ref.read(todayProvider.notifier).check()));
+      _watchToday();
+    });
   }
 
   Future<void> _openLaunchNotification() async {
@@ -69,6 +82,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   @override
   void dispose() {
     _taps?.cancel();
+    _nextToday?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -95,15 +109,18 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     });
   }
 
-  /// A reminder may have been put off from its button while the app was in the
-  /// background: say so in usage data, and plan reminders with it.
-  Future<void> _pickUpLaterTaps() async {
+  /// Plans reminders again if something changed since they were planned, mostly
+  /// while the app was in the background. One may have been put off from its button, which usage data
+  /// hears about too. The phone may be in another time zone. And on a [newDay],
+  /// repeating dates have moved on.
+  Future<void> _catchUp({required bool newDay}) async {
     if (!ref.read(settingsProvider).onboarded) return;
     // Null until the choice about usage data is known; its first answer picks
     // the taps up instead (usageProvider).
     final tapped = ref.read(usageAllowedProvider) != null && await reportLaterTaps() > 0;
+    final moved = await NotificationService.timeZoneChanged();
     // One that was saved but never scheduled comes back whatever that choice.
-    if (!tapped && !await NotificationService.lostSnooze()) return;
+    if (!newDay && !tapped && !moved && !await NotificationService.lostSnooze()) return;
     if (mounted && ref.read(vaultProvider).hasValue) ref.read(vaultProvider.notifier).reschedule();
   }
 
@@ -112,8 +129,14 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     if (s == AppLifecycleState.resumed) ref.invalidate(calendarAccessProvider);
     // Item sync listens only while the app is open (does nothing with accounts off).
     if (s == AppLifecycleState.resumed) ref.read(itemSyncProvider.notifier).resumed();
-    if (s == AppLifecycleState.resumed) unawaited(_pickUpLaterTaps());
-    if (s == AppLifecycleState.paused) ref.read(itemSyncProvider.notifier).paused();
+    if (s == AppLifecycleState.resumed) {
+      unawaited(_catchUp(newDay: ref.read(todayProvider.notifier).check()));
+      _watchToday();
+    }
+    if (s == AppLifecycleState.paused) {
+      ref.read(itemSyncProvider.notifier).paused();
+      _nextToday?.cancel();
+    }
     final settings = ref.read(settingsProvider);
     if (!settings.lockEnabled || AuthService.externalFlowActive) {
       if (_obscured) setState(() => _obscured = false);

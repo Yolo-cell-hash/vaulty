@@ -39,6 +39,9 @@ import flutter_local_notifications
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CalendarBridge") {
       CalendarBridge.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ClipboardBridge") {
+      ClipboardBridge.register(with: registrar)
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ReminderWake") {
       ReminderWake.register(with: registrar)
     }
@@ -79,5 +82,28 @@ final class ReminderWake: NSObject, FlutterPlugin {
     guard let i = tasks.firstIndex(of: task) else { return }
     tasks.remove(at: i)
     UIApplication.shared.endBackgroundTask(task)
+  }
+}
+
+/// Copies a secret for lib/services/private_clipboard.dart: iOS clears it after
+/// the time Dart gives, and doesn't pass it on to the person's other devices.
+final class ClipboardBridge: NSObject, FlutterPlugin {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "vaulty/clipboard", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(ClipboardBridge(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard call.method == "copy" else { return result(FlutterMethodNotImplemented) }
+    let args = call.arguments as? [String: Any] ?? [:]
+    guard let text = args["text"] as? String else {
+      return result(FlutterError(code: "ARGUMENT", message: "Text is required", details: nil))
+    }
+    var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
+    if let seconds = args["seconds"] as? Int {
+      options[.expirationDate] = Date().addingTimeInterval(TimeInterval(seconds))
+    }
+    UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: options)
+    result(nil)
   }
 }

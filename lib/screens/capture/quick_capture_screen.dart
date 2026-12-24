@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/memory.dart';
 import '../../services/analytics.dart';
+import '../../services/draft_store.dart';
 import '../../services/review_service.dart';
 import '../../services/settings.dart';
 import '../../services/smart_parser.dart';
@@ -23,7 +26,14 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
     this.initialText = '',
     this.cursorAtStart = false,
     this.source = CaptureSource.typed,
-  });
+  }) : _restored = false;
+
+  /// Picks up text that was being typed when the phone closed the app.
+  QuickCaptureScreen.restored(TypedDraft draft, {super.key})
+    : initialText = draft.text,
+      source = draft.source,
+      cursorAtStart = false,
+      _restored = true;
 
   final String initialText;
 
@@ -31,6 +41,9 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
   final bool cursorAtStart;
 
   final CaptureSource source;
+
+  /// [initialText] is the person's own, not a prefill.
+  final bool _restored;
 
   @override
   ConsumerState<QuickCaptureScreen> createState() => _QuickCaptureScreenState();
@@ -44,6 +57,16 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   late ParsedCapture _parsed = _parser.parseText(widget.initialText);
   bool _saving = false;
 
+  late final _lifecycle = AppLifecycleListener(onHide: _keepDraft);
+
+  /// Something typed here would be lost by closing. A prefill or an example
+  /// is a tap away, so that isn't.
+  bool get _unsaved {
+    final text = _controller.text.trim();
+    if (text.isEmpty || _examples.contains(text)) return false;
+    return widget._restored || text != widget.initialText.trim();
+  }
+
   /// Prefills from a person/tag page want the keyboard up; examples don't.
   bool get _autofocus => widget.initialText.isEmpty || widget.cursorAtStart || widget.initialText.endsWith(' ');
 
@@ -55,9 +78,38 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _lifecycle; // Starts listening.
+  }
+
+  @override
   void dispose() {
+    _lifecycle.dispose();
     _controller.dispose();
+    // Saved, thrown away, or handed to the editor.
+    unawaited(DraftStore.clear());
     super.dispose();
+  }
+
+  /// The phone may close the app while it's out of sight, without a word.
+  void _keepDraft() {
+    if (_saving) return;
+    unawaited(_unsaved ? DraftStore.save((text: _controller.text, source: widget.source)) : DraftStore.clear());
+  }
+
+  Future<bool> _confirmDiscard() async {
+    if (_saving) return false;
+    if (!_unsaved) return true;
+    final ok = await confirmDialog(
+      context,
+      title: 'Discard changes?',
+      message: 'What you’ve typed here won’t be saved.',
+      confirm: 'Discard',
+      destructive: true,
+    );
+    if (ok) Analytics.track(UsageEvent.editDiscarded(isNew: true));
+    return ok;
   }
 
   void _onChanged(String text) => setState(() => _parsed = _parser.parseText(text));
@@ -83,6 +135,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
         (_) => MemoryEditorScreen(
           initial: memoryFromParsed(_parsed, known: _known),
           isNew: true,
+          unsaved: _unsaved,
           source: widget.source,
         ),
       ),
@@ -93,79 +146,93 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   Widget build(BuildContext context) {
     final c = context.vc;
     final hasText = _controller.text.trim().isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
-        leading: VIconButton(G.close, label: 'Close', onTap: () => closeFlow(context)),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 20),
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        const TextSpan(text: 'Just '),
-                        TextSpan(text: 'say it.', style: context.type.accent),
-                      ],
-                    ),
-                    style: context.type.display.copyWith(fontSize: 36),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmDiscard() && context.mounted) closeFlow(context);
+      },
+      child: DismissGuard(
+        locked: _unsaved,
+        child: Scaffold(
+          appBar: AppBar(
+            leading: VIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).maybePop()),
+          ),
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 20),
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(text: 'Just '),
+                            TextSpan(text: 'say it.', style: context.type.accent),
+                          ],
+                        ),
+                        style: context.type.display.copyWith(fontSize: 36),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _controller,
+                        autofocus: _autofocus,
+                        minLines: 3,
+                        maxLines: 6,
+                        onChanged: _onChanged,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: context.type.body.copyWith(fontSize: 19, height: 1.4),
+                        decoration: InputDecoration(
+                          hintText: 'Car insurance expires Nov 12, Policy #9812',
+                          hintStyle: context.type.body.copyWith(fontSize: 19, height: 1.4, color: c.inkFaint),
+                          filled: false,
+                          contentPadding: EdgeInsets.zero,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Dates, sizes, codes, people like “Mom’s” and #tags are picked up. Tap the keyboard mic to talk.',
+                        style: context.type.caption.copyWith(color: c.inkFaint),
+                      ),
+                      const SizedBox(height: 24),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: hasText ? _preview() : _examplesList(),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _controller,
-                    autofocus: _autofocus,
-                    minLines: 3,
-                    maxLines: 6,
-                    onChanged: _onChanged,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: context.type.body.copyWith(fontSize: 19, height: 1.4),
-                    decoration: InputDecoration(
-                      hintText: 'Car insurance expires Nov 12, Policy #9812',
-                      hintStyle: context.type.body.copyWith(fontSize: 19, height: 1.4, color: c.inkFaint),
-                      filled: false,
-                      contentPadding: EdgeInsets.zero,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                    ),
+                ),
+                Padding(
+                  padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: VButton(
+                          label: 'Edit details',
+                          kind: ButtonStyleKind.outline,
+                          onPressed: hasText ? _fineTune : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: VButton(
+                          label: 'Save',
+                          busy: _saving,
+                          onPressed: hasText && !_parsed.isEmpty ? _save : null,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Dates, sizes, codes, people like “Mom’s” and #tags are picked up. Tap the keyboard mic to talk.',
-                    style: context.type.caption.copyWith(color: c.inkFaint),
-                  ),
-                  const SizedBox(height: 24),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: hasText ? _preview() : _examplesList(),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Padding(
-              padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 0, Space.page, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: VButton(
-                      label: 'Edit details',
-                      kind: ButtonStyleKind.outline,
-                      onPressed: hasText ? _fineTune : null,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 3,
-                    child: VButton(label: 'Save', busy: _saving, onPressed: hasText && !_parsed.isEmpty ? _save : null),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

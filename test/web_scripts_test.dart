@@ -36,6 +36,16 @@ void main() {
     );
   });
 
+  test('Google\'s sign-in script stays out of the vault page (#102)', () {
+    final lock = File('pubspec.lock').readAsStringSync().replaceAll('\r\n', '\n');
+    expect(
+      lock,
+      contains('  google_sign_in_web:\n    dependency: "direct overridden"\n    description:\n      path: "packages/'),
+      reason: 'the real plugin loads accounts.google.com/gsi/client as soon as the page starts',
+    );
+    expect(lock, isNot(contains('google_identity_services_web')), reason: 'the package that loads the script');
+  });
+
   test('the site\'s own pages have no inline script', () {
     final inline = RegExp(r'<script(?![^>]*\bsrc=)[^>]*>', caseSensitive: false);
     expect(inline.hasMatch(File('web/index.html').readAsStringSync()), isFalse);
