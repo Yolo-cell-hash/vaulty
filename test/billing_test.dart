@@ -397,6 +397,41 @@ void main() {
         expect(server.asked, [('t1', true)]);
       });
 
+      test('nor when the list comes long after the look returned', () async {
+        store.gate = null;
+        final late = store.delivery = Completer();
+        final c = await start();
+        final own = store.delivery = Completer();
+        PlanOutcome? outcome;
+        final done = c.read(planProvider.notifier).restore().then((o) => outcome = o);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(store.asks, [false, true]);
+        late.complete();
+        await pumpEventQueue();
+        expect(outcome, isNull);
+        store.ownedAfterAsking = [paid];
+        own.complete();
+        await done;
+        expect(outcome, PlanOutcome.active);
+        expect(server.asked, [('t1', true)]);
+      });
+
+      test('nor keeps two empty lists from meaning there’s nothing', () async {
+        store.gate = null;
+        final late = store.delivery = Completer();
+        final c = await start();
+        final own = store.delivery = Completer();
+        PlanOutcome? outcome;
+        final done = c.read(planProvider.notifier).restore().then((o) => outcome = o);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        own.complete();
+        await pumpEventQueue();
+        expect(outcome, isNull, reason: 'whose list it was isn’t known until both are in');
+        late.complete();
+        await done;
+        expect(outcome, PlanOutcome.nothing);
+      });
+
       test('nor keeps one that found nothing from ending', () async {
         restorePatience(const Duration(milliseconds: 20));
         final c = await start();
@@ -654,6 +689,9 @@ class _Store implements PlanStore {
 
   /// Holds back every answer to [restore] until it completes, or for good.
   Completer<void>? gate;
+
+  /// Holds back only the list, as Apple's plugin does: [restore] has returned.
+  Completer<void>? delivery;
   bool silent = false;
   bool offersFail = false;
   List<PlanOffer> forSale = const [
@@ -681,8 +719,11 @@ class _Store implements PlanStore {
   @override
   Future<void> restore({bool ask = false}) async {
     asks.add(ask);
+    final delivered = delivery;
     await gate?.future;
-    if (!silent) send(ask ? ownedAfterAsking ?? owned : owned);
+    if (silent) return;
+    void list() => send(ask ? ownedAfterAsking ?? owned : owned);
+    delivered == null ? list() : unawaited(delivered.future.then((_) => list()));
   }
 
   @override

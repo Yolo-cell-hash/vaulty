@@ -101,7 +101,7 @@ class PlanNotifier extends Notifier<PlanStep> {
   @visibleForTesting
   static Duration restorePatience = const Duration(seconds: 15);
 
-  /// Longest a tap waits for the quiet look at launch to finish.
+  /// Longest a tap waits for what the quiet look at launch finds.
   @visibleForTesting
   static Duration launchPatience = const Duration(seconds: 5);
 
@@ -116,10 +116,12 @@ class PlanNotifier extends Notifier<PlanStep> {
   _Ask? _asked;
   Future<void> _launch = Future.value();
 
-  /// Quiet looks for past purchases that haven't come back yet. The store's
-  /// lists don't say what they answer, so until these are in, an empty one may
-  /// be theirs and doesn't end a restore. Its deadline does, if nothing else.
-  int _looks = 0;
+  /// Lists the store still owes: one for each time it's asked what it has. They
+  /// don't say what they answer, and on iPhone come some time after the call
+  /// returns, so an empty one ends a restore only when no other is on its way.
+  /// One with purchases may be about anything, so it's never counted off: at
+  /// worst a restore that finds nothing says so at its deadline.
+  int _owed = 0;
   Future<void> _queue = Future.value();
 
   /// Purchases the server couldn't be asked about, and whether they came from
@@ -133,15 +135,20 @@ class PlanNotifier extends Notifier<PlanStep> {
     _uid = Billing.enabled && AccountService.enabled ? ref.watch(accountProvider.select((a) => a.value?.uid)) : null;
     final uid = _uid;
     if (uid == null) return PlanStep.idle;
+    final listed = Completer<void>();
     final events = Billing.store.purchases.listen((all) {
+      if (!listed.isCompleted) listed.complete();
+      if (all.isEmpty && _owed > 0) _owed--;
       final asked = _asked;
-      final ask = asked != null && asked.open && (all.isNotEmpty || _looks == 0) ? asked : null;
-      if (ask != null && (all.isNotEmpty || ask.restoring)) ask.storeAnswered();
+      final answers = asked != null && asked.open && (all.isNotEmpty || (asked.restoring && _owed == 0));
+      final ask = answers ? asked : null;
+      ask?.storeAnswered();
       _add(uid, all, ask);
     }, onError: (Object e) => debugPrint('store: $e'));
     final lifecycle = AppLifecycleListener(onResume: () => unawaited(_tryAgain()));
     ref.onDispose(() {
       events.cancel();
+      if (!listed.isCompleted) listed.complete();
       lifecycle.dispose();
       _retry?.cancel();
       _unconfirmed.clear();
@@ -152,21 +159,33 @@ class PlanNotifier extends Notifier<PlanStep> {
     });
     // What this phone already paid for: a renewal since last time, or a
     // purchase that was cut off before the server heard of it.
-    _launch = Future(() => _uid == uid ? _look() : null);
+    _launch = listed.future;
+    Future(() async {
+      if (_uid == uid && !await _look() && !listed.isCompleted) listed.complete();
+    });
     return PlanStep.idle;
   }
 
   /// Has the store report what it already has, with nobody waiting for it.
-  Future<void> _look() async {
-    _looks++;
+  /// False when it couldn't be asked.
+  Future<bool> _look() async {
     try {
-      await Billing.store.restore();
-      // What it found comes in a moment after it says it's done.
-      await Future<void>.delayed(Duration.zero);
+      await _restore();
+      return true;
     } on Exception catch (e) {
       debugPrint('store not asked: $e');
-    } finally {
-      _looks--;
+      return false;
+    }
+  }
+
+  Future<void> _restore({bool ask = false}) async {
+    _owed++;
+    try {
+      await Billing.store.restore(ask: ask);
+    } catch (e) {
+      // Apple's plugin sends its list before it reports this one.
+      if (e is! StoreException || e.detail != 'storekit2_restore_failed') _owed--;
+      rethrow;
     }
   }
 
@@ -186,12 +205,7 @@ class PlanNotifier extends Notifier<PlanStep> {
   /// Looks for a plan this phone's store account already has.
   Future<PlanOutcome> restore() async {
     if (_uid == null || _asked != null) return PlanOutcome.canceled;
-    return _ask(
-      _Ask(restoring: true),
-      () => Billing.store.restore(ask: true),
-      restorePatience,
-      late: PlanOutcome.nothing,
-    );
+    return _ask(_Ask(restoring: true), () => _restore(ask: true), restorePatience, late: PlanOutcome.nothing);
   }
 
   Future<PlanOutcome> _ask(
@@ -233,11 +247,14 @@ class PlanNotifier extends Notifier<PlanStep> {
   /// server look at that one, as Restore purchases would. What the store finds
   /// comes in like any other purchase.
   Future<void> _claimOwned(_Ask? ask) async {
-    if (ask == null) return _look();
+    if (ask == null) {
+      await _look();
+      return;
+    }
     ask.restoring = true;
     ask.waitForStore(restorePatience, late: PlanOutcome.failed);
     try {
-      await Billing.store.restore();
+      await _restore();
     } on StoreException {
       ask.finish(PlanOutcome.failed);
     }
