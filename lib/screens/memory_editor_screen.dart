@@ -57,6 +57,7 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
     super.key,
     required this.initial,
     this.isNew = false,
+    this.unsaved = false,
     this.notice,
     this.source = CaptureSource.typed,
     this.pickDateFirst = false,
@@ -64,6 +65,10 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
 
   final Memory initial;
   final bool isNew;
+
+  /// [initial] holds something the person typed, so closing asks first even if
+  /// nothing is changed here.
+  final bool unsaved;
   final String? notice;
 
   /// Opens the date picker as the editor opens, for something added as a
@@ -94,7 +99,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   /// Photos and PDFs encrypted during this edit session (not yet in the
   /// database).
   late final List<Attachment> _created = [if (widget.isNew) ...widget.initial.attachments];
-  bool _dirty = false;
+  late bool _dirty = widget.unsaved;
   bool _saving = false;
 
   /// A PDF is being encrypted, which can take a moment for a large one.

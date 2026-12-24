@@ -13,6 +13,7 @@ import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
+import '../services/draft_store.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
@@ -20,6 +21,7 @@ import '../services/vault_keys.dart';
 import '../services/vault_setup.dart';
 import 'account_state.dart';
 import 'sync_state.dart';
+import 'today_state.dart';
 
 const repository = MemoryRepository();
 
@@ -652,6 +654,7 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       debugPrint('calendar removal failed: $e');
     }
     await AttachmentStore.wipe();
+    await DraftStore.clear();
     await VaultDatabase.destroy();
     _profiles = const [];
     state = const AsyncData([]);
@@ -822,6 +825,8 @@ final archivedProvider = FutureProvider<List<Memory>>((ref) async {
 /// Items with an expiry date, most urgent first. A passport or visa takes its
 /// place by when to renew it, not by when it expires.
 final radarProvider = Provider<List<Memory>>((ref) {
+  // Repeating dates move on, and every countdown changes, with the day.
+  ref.watch(todayProvider.select((t) => t.day));
   final items = ref.watch(vaultProvider).value ?? const <Memory>[];
   return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
 });

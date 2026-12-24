@@ -875,7 +875,7 @@ Toast toaster(BuildContext context) {
         width: width,
         content: Row(
           children: [
-            VIcon(icon, size: 18, color: c.acid, stroke: 2),
+            VIcon(icon, size: 18, color: c.onInkAccent, stroke: 2),
             const SizedBox(width: 12),
             Expanded(child: Text(message)),
           ],

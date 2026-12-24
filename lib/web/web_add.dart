@@ -127,14 +127,25 @@ class _SayItState extends State<_SayIt> {
     }
     final memory = _draft();
     setState(() => _saving = true);
+    final dialog = ModalRoute.of(context);
     try {
       await widget.controller.save(memory, add: _photos);
-      if (mounted) Navigator.of(context).pop(SayItResult.saved(memory.id));
+      if (!mounted) return;
+      // Saved while being asked whether to leave: the question is moot.
+      if (dialog != null && !dialog.isCurrent) Navigator.of(context).popUntil((r) => r == dialog);
+      Navigator.of(context).pop(SayItResult.saved(memory.id));
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       toaster(context)(e.message, icon: G.close);
     }
+  }
+
+  bool get _dirty => _text.text.trim().isNotEmpty || _photos.isNotEmpty;
+
+  /// A click outside, Escape and the ✕ all end here when something was typed.
+  Future<void> _askToClose() async {
+    if (await confirmDiscard(context, saving: _saving) && mounted) Navigator.of(context).pop();
   }
 
   void _editInstead() {
@@ -272,7 +283,7 @@ class _SayItState extends State<_SayIt> {
       ],
     );
 
-    return Dialog(
+    final sheet = Dialog(
       backgroundColor: w.sheet,
       insetPadding: EdgeInsets.all(narrow ? 12 : 32),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(36)),
@@ -287,7 +298,7 @@ class _SayItState extends State<_SayIt> {
               Row(
                 children: [
                   Expanded(child: accentTitle(context, 'Just say it.', webHeading(context, narrow ? 30 : 40))),
-                  WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).pop()),
+                  WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).maybePop()),
                 ],
               ),
               const SizedBox(height: 18),
@@ -310,6 +321,13 @@ class _SayItState extends State<_SayIt> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _askToClose();
+      },
+      child: sheet,
     );
   }
 }

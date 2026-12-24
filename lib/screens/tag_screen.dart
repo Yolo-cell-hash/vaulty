@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -104,6 +105,8 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    // For the countdowns.
+    ref.watch(todayProvider);
     final tag = (ref.watch(tagsProvider).value ?? const <Tag>[]).where((t) => t.id == _tagId).firstOrNull;
     final items = (ref.watch(vaultProvider).value ?? const <Memory>[])
         .where((m) => m.tags.any((t) => t.id == _tagId))
