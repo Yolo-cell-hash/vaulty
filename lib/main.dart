@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'services/picked_files.dart';
 import 'services/reminder_wake.dart';
 import 'services/secure_keys.dart';
 import 'services/settings.dart';
@@ -17,6 +18,8 @@ Future<void> main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await SecureKeys.ensureFreshInstallConsistency();
   initialSettings = await AppSettings.load();
+  // One may be left from a time the app was closed halfway.
+  unawaited(PickedFiles.clear());
   runApp(const ProviderScope(child: VaultyApp()));
 }
 

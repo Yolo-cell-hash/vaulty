@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../services/private_clipboard.dart';
 import '../services/vault_keys.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -42,8 +42,8 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
   Future<void> _copy() async {
     final toast = toaster(context);
-    await Clipboard.setData(ClipboardData(text: widget.recovery.formatted));
-    toast('Copied. Paste it into your password manager, then copy something else over it.', icon: G.copy);
+    await PrivateClipboard.copy(widget.recovery.formatted, secret: true);
+    toast('Copied. Paste it into your password manager within 2 minutes.', icon: G.copy);
   }
 
   Future<void> _check() async {

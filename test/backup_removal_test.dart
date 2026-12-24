@@ -62,6 +62,9 @@ void main() {
         calls.add(call);
         return switch (call.method) {
           'initialize' => true,
+          'pendingNotificationRequests' => [
+            {'id': 41, 'title': 't', 'body': 'b', 'payload': NotificationService.oldBackupPayload},
+          ],
           _ => null,
         };
       });
@@ -91,7 +94,7 @@ void main() {
       );
     });
 
-    test('rebuilding the queue cancels everything first, so a pending backup reminder never fires', () async {
+    test('planning reminders cancels a pending backup reminder first, so it never fires', () async {
       final now = DateTime.now();
       final passport = Memory(
         id: 'passport',
@@ -104,8 +107,9 @@ void main() {
       await NotificationService.rescheduleAll([passport], const MemoryRepository(), const ReminderDefaults());
 
       final methods = calls.map((c) => c.method).toList();
-      final cancelAt = methods.indexOf('cancelAll');
+      final cancelAt = methods.indexOf('cancel');
       expect(cancelAt, isNonNegative);
+      expect((calls[cancelAt].arguments as Map)['id'], 41);
       expect(methods.indexOf('zonedSchedule'), greaterThan(cancelAt), reason: 'scheduled after the cancel');
 
       final scheduled = [
