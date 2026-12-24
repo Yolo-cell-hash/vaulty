@@ -22,6 +22,7 @@ medium, low.
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
 | [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
 | [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
+| [#129](https://github.com/Yolo-cell-hash/vaulty/issues/129) | iPhone: with App lock on, the side button leaves the open page readable in the app switcher | functional | medium | Open | Testing #94, iOS |
 
 Fixed:
 
