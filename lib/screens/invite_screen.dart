@@ -194,7 +194,9 @@ class _InviteScreenState extends ConsumerState<InviteScreen> {
   Widget? _note(InviteStatus? invite, {required bool doubled, required String saved, InviteRefusal? refused}) {
     if (doubled) return null;
     if (invite?.used == InviteUse.waiting) {
-      final left = Invite.memories - (ref.watch(vaultProvider).value?.length ?? 0);
+      final saved = ref.watch(syncedCountProvider).value;
+      if (saved == null) return null;
+      final left = Invite.memories - saved;
       return NoteCard(
         glyph: G.clock,
         text: left > 0

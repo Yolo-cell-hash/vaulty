@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { Environment, SignedDataVerifier } from '@apple/app-store-server-library';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { defineInt, defineString } from 'firebase-functions/params';
 import { GoogleAuth } from 'google-auth-library';
@@ -36,6 +37,10 @@ export const PRODUCTS = {
 /// A renewal the App Store hasn't told us about yet keeps its plan this long
 /// past the date. The app sends the new one when it's next opened.
 export const LATE_DAYS = 3;
+
+/// Times to ask Google about a purchase when news of it keeps being saved
+/// meanwhile.
+const ASKS = 5;
 
 /// The app's id in both stores.
 const STORE_APP_ID = defineString('STORE_APP_ID', { default: 'com.apex.vaulty.vaulty' });
@@ -225,14 +230,14 @@ const googleId = (token) => `google_${createHash('sha256').update(token).digest(
 const appleId = (original) => `apple_${original}`;
 
 /**
- * Whether [next] is older news than the [old] record. Google's answers are
- * always current, so the later question wins. Apple's are signed notes that can
- * arrive in any order, or be sent again by a phone: an earlier period, or an
- * older note about the same one (from before a refund, say), changes nothing.
+ * Whether [next] is older news than the [old] record. Apple's are signed notes
+ * that can arrive in any order, or be sent again by a phone: an earlier period,
+ * or an older note about the same one (from before a refund, say), changes
+ * nothing. Google's answers don't say how old they are: [updateGoogle] asks
+ * again instead.
  */
 function stale(old, next) {
-  if (!old) return false;
-  if (next.store === 'google') return (old.checked?.toMillis() ?? 0) > next.checked;
+  if (!old || next.store === 'google') return false;
   if (next.bought !== old.bought) return next.bought < old.bought;
   return next.signed < old.signed;
 }
@@ -268,6 +273,10 @@ function planFields(records) {
   };
 }
 
+/** Whether a record is still as it was in the snapshot [before]. */
+const unchanged = (before, now) =>
+  before.exists === now.exists && (!now.exists || before.updateTime.isEqual(now.updateTime));
+
 /**
  * Saves what a store said about one subscription, and gives its account the
  * room that adds up to.
@@ -276,11 +285,16 @@ function planFields(records) {
  * (a notification, the sweep) only a subscription already in use is updated.
  * One subscription is one account's at a time. It's free again when that
  * account is deleted.
+ *
+ * [before] is the record from before the store was asked. If it has changed
+ * since, [next] may be older than what's there: nothing is saved, and the
+ * status is 'overtaken'.
  */
-async function save(id, next, claim) {
+async function save(id, next, { claim, before } = {}) {
   const ref = db().doc(`purchases/${id}`);
-  return db().runTransaction(async (tx) => {
+  const result = await db().runTransaction(async (tx) => {
     const seen = await tx.get(ref);
+    if (before && !unchanged(before, seen)) return { status: 'overtaken' };
     const old = seen.exists ? seen.data() : null;
     if (!old && !claim) return { status: 'unknown' };
     if (old && claim && old.uid !== claim.uid) throw new PurchaseError('other_account');
@@ -306,13 +320,34 @@ async function save(id, next, claim) {
     );
     return { status: kept.active ? 'active' : 'ended' };
   });
+  // A phone stays signed in for up to an hour after its account is deleted, so
+  // this can come after the clean-up (clearAccount in index.js) let go of the
+  // purchase. Let go again, or nobody else could use it.
+  if (claim && (await accountGone(claim.uid))) {
+    await releasePurchases(claim.uid);
+    throw new PurchaseError('invalid', 'account deleted');
+  }
+  return result;
 }
 
-/** Asks Google Play about a subscription and saves the answer. */
+const accountGone = async (uid) => (await getAuth().getUsers([{ uid }])).notFound.length > 0;
+
+/**
+ * Asks Google Play about a subscription and saves the answer. Two questions at
+ * once can be answered in either order, so an answer only counts when nothing
+ * was saved since before it was asked for. Otherwise Google is asked again.
+ */
 export async function updateGoogle(token, { claim, now = new Date() } = {}) {
-  const sub = await stores.google.subscription(token);
-  const next = { store: 'google', token, checked: now.getTime(), ...readGoogle(sub, now) };
-  const result = await save(googleId(token), next, claim);
+  const id = googleId(token);
+  let next, result;
+  for (let asks = 0; !result || result.status === 'overtaken'; asks++) {
+    // The caller tries again later.
+    if (asks === ASKS) throw new Error('purchase kept changing while Google Play was asked');
+    const before = await db().doc(`purchases/${id}`).get();
+    const sub = await stores.google.subscription(token);
+    next = { store: 'google', token, checked: now.getTime(), ...readGoogle(sub, now) };
+    result = await save(id, next, { claim, before });
+  }
   // Google refunds a purchase nobody acknowledges within three days. Only once
   // an account has it, so a purchase that gave nobody room is refunded.
   if (result.status === 'active' && !next.acknowledged) {
@@ -331,7 +366,7 @@ export async function updateApple(jws, { claim, now = new Date(), renewalJws, en
   const t = await checkApple(stores.apple.transaction, jws);
   const renewal = renewalJws ? await checkApple(stores.apple.renewal, renewalJws) : undefined;
   const next = { store: 'apple', checked: now.getTime(), ...readApple(t, now, { renewal, ended }) };
-  return save(appleId(t.originalTransactionId), next, claim);
+  return save(appleId(t.originalTransactionId), next, { claim });
 }
 
 /** A phone's purchase, for the account signed in on it. */
@@ -395,12 +430,12 @@ export async function sweepPlans(now) {
         status = await updateGoogle(old.token, { now }).then(
           (r) => r.status,
           (e) => {
-            if (e instanceof PurchaseError) return end(doc.id, old, now);
+            if (e instanceof PurchaseError) return end(doc, now);
             throw e;
           },
         );
       } else if (old.until.toMillis() < now.getTime() - LATE_DAYS * DAY) {
-        status = await end(doc.id, old, now);
+        status = await end(doc, now);
       }
       if (status === 'ended') ended++;
     } catch (e) {
@@ -410,8 +445,9 @@ export async function sweepPlans(now) {
   return ended;
 }
 
-/** Ends a plan on its date, without news from the store. */
-async function end(id, old, now) {
+/** Ends a plan on its date, without news from the store. Not if some came since [before] was read. */
+async function end(before, now) {
+  const old = before.data();
   const next = { ...old, active: false, renews: false, until: old.until.toMillis(), checked: now.getTime() };
-  return (await save(id, next)).status;
+  return (await save(before.id, next, { before })).status;
 }

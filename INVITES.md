@@ -9,8 +9,8 @@ once each. The app never says how many megabytes it is, only how full storage is
    the first time it's opened. **Share your code** opens the phone's share sheet with a short message, the website's
    address and the code.
 2. The friend taps **I have an invite code** on the sign-up step, or enters it later on the Invite a friend screen. They can
-   paste the whole message. A code typed before signing up is kept on the phone until the server has had it. If it turns
-   out to be wrong, the app says so on the home screen.
+   paste the whole message. A code typed before signing up is kept on the phone until the server has had it, and only
+   for the account that signed up with it. If it turns out to be wrong, the app says so on the home screen.
 3. It counts once the friend's account is confirmed and has **3 memories** saved. The `itemSaved` function sees to it.
 4. The server adds the room to both accounts (`usage/{uid}.bonus`). [storage.rules](storage.rules) and the app both read
    it, and photos that were waiting for room go up by themselves.

@@ -160,12 +160,34 @@ test('deleting an account takes its code and its name off the record; the friend
   assert.equal((await db().doc('referrals/i2').get()).exists, false);
 });
 
+test('a code entered while its owner is being deleted leaves no trace of them', async () => {
+  for (let round = 0; round < 8; round++) {
+    const { code } = await myInvite('i1', JOINED);
+    await Promise.all([clearInvites('i1'), useInvite('i2', code, JOINED, NOW).catch(refused('unknown'))]);
+    assert.equal((await db().doc('referrals/i2').get()).data()?.inviter, undefined);
+    await clearInvites('i2');
+    await db().recursiveDelete(db().collection('usage'));
+  }
+});
+
+test('two friends can delete their accounts at the same moment', async () => {
+  for (let round = 0; round < 8; round++) {
+    await enter('i2', 'i1');
+    await Promise.all([clearInvites('i1'), clearInvites('i2')]);
+    assert.equal((await db().collection('referrals').get()).size, 0);
+    await db().recursiveDelete(db().collection('usage'));
+  }
+});
+
 test('the sweep counts what the trigger missed', async () => {
   await saveAll('i2');
   await db().doc('usage/i1').set({ bytes: 0 });
   await db().doc('referrals/i2').set({ inviter: 'i1', at: NOW, counted: false });
   await db().doc('referrals/i3').set({ inviter: 'i1', at: NOW, counted: false });
-  assert.equal(await sweepInvites(), 1);
+  // Not how many it counted: the trigger above can still get to i2 first.
+  await sweepInvites();
+  assert.equal((await db().doc('referrals/i2').get()).data().counted, true);
+  assert.equal((await db().doc('referrals/i3').get()).data().counted, false);
   assert.equal((await usage('i1')).bonus, INVITE_BONUS);
   assert.equal((await usage('i3'))?.bonus, undefined);
 });

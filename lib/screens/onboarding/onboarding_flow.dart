@@ -573,7 +573,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
 
   /// A friend's code, entered for the account once there is one.
   Widget _inviteCode() {
-    final code = ref.watch(settingsProvider.select((s) => s.inviteCode));
+    // Not one that's still waiting for the account that was here before.
+    final code = ref.watch(settingsProvider.select((s) => s.inviteFor.isEmpty ? s.inviteCode : ''));
     return VButton(
       label: code.isEmpty ? 'I have an invite code' : 'Invite code ${Invite.pretty(code)}',
       icon: code.isEmpty ? null : G.check,

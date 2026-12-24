@@ -29,6 +29,7 @@ class AppSettings {
     this.signedOut = false,
     this.owner = '',
     this.inviteCode = '',
+    this.inviteFor = '',
   });
 
   final bool onboarded;
@@ -90,6 +91,10 @@ class AppSettings {
   /// A friend's code typed before signing up, until the server has had it.
   final String inviteCode;
 
+  /// The account that code is being entered for; empty while nobody has signed
+  /// in since it was typed. Nobody else who signs in here gets it.
+  final String inviteFor;
+
   /// What another account starts with on this phone: the phone's own
   /// settings (theme, app lock, update and review records) stay, and the
   /// previous person's name, goals and reminders go.
@@ -107,8 +112,9 @@ class AppSettings {
     analytics: analytics,
     signedOut: signedOut,
     owner: uid,
-    // Typed on the way to signing in, so it's the new account's.
-    inviteCode: inviteCode,
+    // Typed on the way to signing in, so it's the new account's. One still
+    // waiting for the account before isn't.
+    inviteCode: inviteFor.isEmpty ? inviteCode : '',
   );
 
   ReminderDefaults get reminders => ReminderDefaults(offsets: reminderOffsets, minutes: reminderMinutes);
@@ -139,6 +145,7 @@ class AppSettings {
     bool? signedOut,
     String? owner,
     String? inviteCode,
+    String? inviteFor,
   }) => AppSettings(
     onboarded: onboarded ?? this.onboarded,
     name: name ?? this.name,
@@ -163,6 +170,7 @@ class AppSettings {
     signedOut: signedOut ?? this.signedOut,
     owner: owner ?? this.owner,
     inviteCode: inviteCode ?? this.inviteCode,
+    inviteFor: inviteFor ?? this.inviteFor,
   );
 
   static Future<AppSettings> load() async {
@@ -195,6 +203,7 @@ class AppSettings {
       signedOut: all['pref_signed_out'] == '1',
       owner: all['pref_owner'] ?? '',
       inviteCode: all['pref_invite_code'] ?? '',
+      inviteFor: all['pref_invite_for'] ?? '',
     );
   }
 
@@ -230,6 +239,7 @@ class AppSettings {
     await SecureKeys.write('pref_signed_out', signedOut ? '1' : '0');
     await SecureKeys.write('pref_owner', owner);
     await SecureKeys.write('pref_invite_code', inviteCode);
+    await SecureKeys.write('pref_invite_for', inviteFor);
   }
 
   static List<int>? _offsets(String? raw) {

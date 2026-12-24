@@ -213,6 +213,70 @@ test('a canceled Play plan keeps its room until its date, then loses it; the pho
   assert.equal(u.bytes, 3 * FREE);
 });
 
+test('a late answer from Google never undoes a newer one, whichever way round they come', async () => {
+  const told = (now) => googleNotified({ subscriptionNotification: { purchaseToken: 't1' } }, now);
+  const ask = stores.google.subscription;
+  const expired = playSub('b1', { state: 'EXPIRED', until: later(-1), renews: false });
+  const renewed = playSub('b1', { until: later(60) });
+  for (const lateIs of ['expired', 'renewed']) {
+    await buyOnPlay('b1');
+    // The first question is answered at once, but its answer is slow to arrive.
+    let arrive;
+    const slow = new Promise((resolve) => (arrive = resolve));
+    let asked;
+    const reached = new Promise((resolve) => (asked = resolve));
+    let calls = 0;
+    stores.google.subscription = async (token) => {
+      if (++calls > 1) return ask(token);
+      asked();
+      await slow;
+      return lateIs === 'expired' ? expired : renewed;
+    };
+    const late = told(later(1));
+    await reached;
+    play.t1 = lateIs === 'expired' ? renewed : expired;
+    // The clock is no help: the second question's time can be either side of the first's.
+    assert.equal(await told(lateIs === 'expired' ? NOW : later(2)), lateIs === 'expired' ? 'active' : 'ended');
+    // What Google says by then.
+    play.t1 = renewed;
+    arrive();
+    assert.equal(await late, 'active', lateIs);
+    assert.equal(calls, 3, 'the late answer was dropped and Google asked again');
+    const u = await usage('b1');
+    assert.equal(u.quota, PLUS_QUOTA, lateIs);
+    assert.equal(u.plan.until.toMillis(), later(60).getTime());
+    stores.google.subscription = ask;
+  }
+});
+
+test('a purchase that never stops changing is left for later', async () => {
+  await buyOnPlay('b1');
+  const ref = (await db().collection('purchases').get()).docs[0].ref;
+  let calls = 0;
+  stores.google.subscription = async () => {
+    await ref.update({ checked: later(++calls) });
+    return playSub('b1', { state: 'EXPIRED' });
+  };
+  await assert.rejects(claimPurchase('b1', { store: 'google', purchase: 't1' }, NOW), /kept changing/);
+  assert.equal(calls, 5);
+  assert.equal((await usage('b1')).quota, PLUS_QUOTA);
+});
+
+test('a phone still signed in to a deleted account cannot hold on to its plan', async () => {
+  await getAuth().createUser({ uid: 'b4', email: 'b4@example.com' });
+  await buyOnPlay('b4');
+  await buyOnApple('b4');
+  await getAuth().deleteUser('b4');
+  await fn.clearAccount('b4');
+  play.t1 = playSub('b4');
+  acknowledged = [];
+  await assert.rejects(claimPurchase('b4', { store: 'google', purchase: 't1' }, NOW), refused('invalid'));
+  await assert.rejects(buyOnApple('b4'), refused('invalid'));
+  assert.deepEqual(await purchases(), []);
+  assert.deepEqual(acknowledged, [], 'Google refunds what nobody could use');
+  assert.deepEqual(await claimPurchase('b1', { store: 'google', purchase: 't1', restore: true }, NOW), { status: 'active' });
+});
+
 test('on hold and paused have no room; a grace period does', async () => {
   for (const [state, status] of [['ON_HOLD', 'ended'], ['PAUSED', 'ended'], ['IN_GRACE_PERIOD', 'active']]) {
     assert.deepEqual(await buyOnPlay('b1', `t-${state}`, playSub('b1', { state })), { status });

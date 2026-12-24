@@ -123,9 +123,18 @@ void main() {
     expect(const StorageUse(0, planQuota: 1000, bonus: 50).room(50), 1000);
   });
 
-  test('a friend’s code goes along when the phone changes account', () {
+  test('a friend’s code typed on the way in goes to whoever signs in; one waiting for an account stays its own', () {
     const typed = AppSettings(inviteCode: 'BCDF2345');
     expect(typed.forAnotherAccount('u2').inviteCode, 'BCDF2345');
+    final waiting = typed.copyWith(owner: 'u1', inviteFor: 'u1');
+    expect((waiting.forAnotherAccount('u2').inviteCode, waiting.forAnotherAccount('u2').inviteFor), ('', ''));
+  });
+
+  test('whose code it is survives a restart', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await const AppSettings(inviteCode: 'BCDF2345', inviteFor: 'u1').save();
+    final loaded = await AppSettings.load();
+    expect((loaded.inviteCode, loaded.inviteFor), ('BCDF2345', 'u1'));
   });
 
   group('in the app', () {
@@ -191,6 +200,52 @@ void main() {
       expect(server.entered, ['BCDF2345', 'BCDF2345']);
     });
 
+    Future<void> signInAs(ProviderContainer c, String uid) async {
+      AccountNotifier.auth = _Auth(uid: uid);
+      c.invalidate(accountProvider);
+      await c.read(accountProvider.future);
+      await pumpEventQueue();
+    }
+
+    test('a code waiting for one account is never entered for the next', () async {
+      initialSettings = const AppSettings(onboarded: true, inviteCode: 'BCDF2345');
+      server.fail = InviteRefusal.unreachable;
+      final c = await start();
+      expect(c.read(settingsProvider).inviteFor, 'u1');
+      server.fail = null;
+      await signInAs(c, 'u2');
+      expect(server.entered, ['BCDF2345'], reason: 'only the first account’s own try');
+      expect(c.read(settingsProvider).inviteCode, isEmpty);
+    });
+
+    test('and is entered once its own account is back', () async {
+      initialSettings = const AppSettings(onboarded: true, owner: 'u1', inviteCode: 'BCDF2345', inviteFor: 'u1');
+      AccountNotifier.auth = _Auth(signedIn: false);
+      final c = await start();
+      expect(server.entered, isEmpty);
+      await signInAs(c, 'u1');
+      expect(server.entered, ['BCDF2345']);
+      expect((c.read(settingsProvider).inviteCode, c.read(settingsProvider).inviteFor), ('', ''));
+    });
+
+    test('a slow answer for the last account doesn’t hold up the next one’s code, or drop it', () async {
+      initialSettings = const AppSettings(onboarded: true, inviteCode: 'BCDF2345');
+      final slow = server.hold = Completer();
+      final c = await start();
+      expect(server.entered, ['BCDF2345']);
+      await c.read(inviteProvider.notifier).save('GHJK6789');
+      server
+        ..hold = null
+        ..fail = InviteRefusal.unreachable;
+      await signInAs(c, 'u2');
+      expect(server.entered, ['BCDF2345', 'GHJK6789'], reason: 'not blocked by the first');
+      server.fail = InviteRefusal.unknown;
+      slow.complete();
+      await pumpEventQueue();
+      expect(c.read(settingsProvider).inviteCode, 'GHJK6789', reason: 'that answer was about another code');
+      expect(c.read(inviteProvider), isNull, reason: 'and another account');
+    });
+
     test('more room sends the photos that were waiting, once', () async {
       final c = await start();
       expect(c.read(roomProvider), PhotoSync.defaultQuota);
@@ -204,14 +259,14 @@ void main() {
       expect(sync.nows, 1);
     });
 
-    Future<ProviderContainer> open(WidgetTester tester, Widget home, {double text = 1}) async {
+    Future<ProviderContainer> open(WidgetTester tester, Widget home, {double text = 1, int synced = 0}) async {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final c = ProviderContainer(
         overrides: [
           itemSyncProvider.overrideWith(_Sync.new),
-          vaultProvider.overrideWith(_Vault.new),
+          vaultProvider.overrideWith(() => _Vault(synced)),
           biometricProvider.overrideWith((ref) async => Biometric.faceId),
           splashDoneProvider.overrideWith(_IntroDone.new),
         ],
@@ -313,6 +368,16 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('counts what the server counts, archived memories too', (tester) async {
+      use.first = const InviteStatus(code: 'BCDF2345', used: InviteUse.waiting).on(5);
+      await open(tester, const InviteScreen(), synced: 2);
+      expect(find.textContaining('Save 1 more memory and your room doubles'), findsOneWidget);
+      await close(tester);
+      await open(tester, const InviteScreen(), synced: 3);
+      expect(find.textContaining('Your room doubles once your memories have synced'), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('says why a friend’s code didn’t work', (tester) async {
       use.first = const InviteStatus(code: 'BCDF2345').on(5);
       await open(tester, const InviteScreen());
@@ -387,7 +452,8 @@ void main() {
 
     testWidgets('a new person types a code on the way in, and it’s kept', (tester) async {
       AccountNotifier.auth = _Auth(signedIn: false);
-      initialSettings = const AppSettings();
+      // Someone else's, still waiting for them: not shown as this person's.
+      initialSettings = const AppSettings(inviteCode: 'GHJK6789', inviteFor: 'u0');
       final c = await open(tester, const OnboardingFlow());
       final steps = ['Get started', 'Sounds good', Goals.expiries, 'Continue'];
       final choices = [reminderTimeChoices.first.$1, leadTimeChoices.first.$1];
@@ -400,7 +466,7 @@ void main() {
       await _settle(tester);
       await type(tester, 'bcdf-2345');
       expect(find.text('Invite code BCDF-2345'), findsOneWidget);
-      expect(c.read(settingsProvider).inviteCode, 'BCDF2345');
+      expect((c.read(settingsProvider).inviteCode, c.read(settingsProvider).inviteFor), ('BCDF2345', ''));
       expect(server.entered, isEmpty);
       await close(tester);
     });
@@ -422,6 +488,9 @@ class _Server implements InviteServer {
   final entered = <String>[];
   InviteRefusal? fail;
 
+  /// Holds back the answer to a code until it completes.
+  Completer<void>? hold;
+
   @override
   Future<void> makeCode() async {
     if (fail case final reason?) throw InviteRefused(reason);
@@ -431,6 +500,7 @@ class _Server implements InviteServer {
   @override
   Future<InviteUse> use(String code) async {
     entered.add(code);
+    await hold?.future;
     if (fail case final reason?) throw InviteRefused(reason);
     return InviteUse.waiting;
   }
@@ -452,12 +522,13 @@ class _Use implements PhotoServer {
 }
 
 class _Auth implements AccountAuth {
-  _Auth({this.signedIn = true});
+  _Auth({this.signedIn = true, this.uid = 'u1'});
   final bool signedIn;
+  final String uid;
 
   @override
   Future<Account?> current() async =>
-      signedIn ? const Account(uid: 'u1', method: SignInMethod.google, email: 'sam@example.com') : null;
+      signedIn ? Account(uid: uid, method: SignInMethod.google, email: 'sam@example.com') : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -485,6 +556,17 @@ class _IntroDone extends SplashDone {
 }
 
 class _Vault extends VaultNotifier {
+  _Vault(this.synced);
+
+  /// Items in the account, though none of them are on the home screen.
+  final int synced;
+
   @override
   Future<List<Memory>> build() async => const [];
+
+  @override
+  Future<List<Memory>> snapshot() async => List.filled(
+    synced,
+    Memory(id: 'm', title: 'm', createdAt: DateTime(2026), updatedAt: DateTime(2026), isArchived: true),
+  );
 }

@@ -29,6 +29,9 @@ export const INVITE_DAYS = 30;
 /// room earns nothing. Matches Invite.memories in lib/services/invites.dart.
 export const INVITE_ITEMS = 3;
 
+/// Firestore's code for a record that isn't there.
+const NOT_FOUND = 5;
+
 const db = () => getFirestore();
 
 export class InviteError extends Error {
@@ -121,16 +124,20 @@ export async function settleInvite(uid) {
 
 /** What a deleted account leaves: its code, and its place in others' records. */
 export async function clearInvites(uid) {
-  const [codes, friends] = await Promise.all([
-    db().collection('invites').where('uid', '==', uid).get(),
-    db().collection('referrals').where('inviter', '==', uid).get(),
-  ]);
-  await Promise.all([
-    db().doc(`referrals/${uid}`).delete(),
-    ...codes.docs.map((d) => d.ref.delete()),
-    // The friend keeps their room, without a trace of who invited them.
-    ...friends.docs.map((d) => d.ref.update({ inviter: FieldValue.delete() })),
-  ]);
+  // The code first: once it's gone nobody can enter it, so the friends found
+  // after that are all there will be.
+  const codes = await db().collection('invites').where('uid', '==', uid).get();
+  await Promise.all([db().doc(`referrals/${uid}`).delete(), ...codes.docs.map((d) => d.ref.delete())]);
+  const friends = await db().collection('referrals').where('inviter', '==', uid).get();
+  // The friend keeps their room, without a trace of who invited them.
+  await Promise.all(
+    friends.docs.map((d) =>
+      d.ref.update({ inviter: FieldValue.delete() }).catch((e) => {
+        // Their account is being deleted too, and this went with it.
+        if (e.code !== NOT_FOUND) throw e;
+      }),
+    ),
+  );
 }
 
 /** Codes still waiting, in case the moment they counted was missed. */

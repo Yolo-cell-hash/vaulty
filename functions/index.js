@@ -120,6 +120,10 @@ export async function clearAccount(uid) {
   await releasePurchases(uid);
   await clearInvites(uid);
   await db().recursiveDelete(db().doc(`usage/${uid}`));
+  // Again, for a purchase or a code that was still being saved the first time.
+  // One saved later than this comes with a new usage record, which [sweep] finds.
+  await releasePurchases(uid);
+  await clearInvites(uid);
   await db().doc(`emailsSent/${uid}`).delete();
 }
 

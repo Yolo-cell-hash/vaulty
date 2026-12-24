@@ -54,24 +54,71 @@ enum PlanOutcome {
   failed,
 }
 
+/// One tap on Subscribe or Restore purchases, until it has an answer.
+class _Ask {
+  _Ask({required this.restoring});
+
+  /// Looking for past purchases. Only then does an empty list answer it, and
+  /// may the server take a purchase made on an account that's gone.
+  bool restoring;
+
+  /// The store has been asked. What it says before that is about something else.
+  bool open = false;
+
+  /// The store has answered, so only the server is left to wait for.
+  bool heard = false;
+
+  final _answer = Completer<PlanOutcome>();
+  Timer? _deadline;
+
+  Future<PlanOutcome> get outcome => _answer.future;
+  bool get finished => _answer.isCompleted;
+
+  /// Gives the store this long to answer, and counts [late] when it hasn't.
+  void waitForStore(Duration patience, {required PlanOutcome late}) {
+    _deadline?.cancel();
+    if (!finished) _deadline = Timer(patience, () => finish(late));
+  }
+
+  void storeAnswered() {
+    heard = true;
+    _deadline?.cancel();
+  }
+
+  void finish(PlanOutcome outcome) {
+    _deadline?.cancel();
+    if (!finished) _answer.complete(outcome);
+  }
+}
+
 class PlanNotifier extends Notifier<PlanStep> {
   /// Longest a store sheet may stay open before the app stops waiting for it.
   /// An answer after that still counts.
   static const _patience = Duration(minutes: 10);
 
-  /// Longest to wait for the list after asking the store to restore.
-  static const _restorePatience = Duration(seconds: 15);
+  /// Longest to wait for the list after asking the store to restore. Checking
+  /// what's on it with the server takes as long as it takes.
+  @visibleForTesting
+  static Duration restorePatience = const Duration(seconds: 15);
+
+  /// Longest a tap waits for the quiet look at launch to finish.
+  static const _launchPatience = Duration(seconds: 5);
 
   /// A paid purchase the server couldn't be asked about is tried again after
   /// each of these, then when the app comes back or next opens.
   @visibleForTesting
   static List<Duration> retries = const [Duration(seconds: 5), Duration(seconds: 30), Duration(minutes: 2)];
 
+  /// Who the purchases are for. An answer for an account that has since signed
+  /// out changes nothing for the next one, so everything that waits checks it.
   String? _uid;
-  Completer<PlanOutcome>? _asked;
-  bool _restoring = false;
+  _Ask? _asked;
+  Future<void> _launch = Future.value();
   Future<void> _queue = Future.value();
-  final _unconfirmed = <String, StorePurchase>{};
+
+  /// Purchases the server couldn't be asked about, and whether they came from
+  /// Restore purchases: the server needs to hear that again.
+  final _unconfirmed = <String, (StorePurchase, {bool restoring})>{};
   Timer? _retry;
   int _tries = 0;
 
@@ -80,10 +127,12 @@ class PlanNotifier extends Notifier<PlanStep> {
     _uid = Billing.enabled && AccountService.enabled ? ref.watch(accountProvider.select((a) => a.value?.uid)) : null;
     final uid = _uid;
     if (uid == null) return PlanStep.idle;
-    final events = Billing.store.purchases.listen(
-      (all) => _queue = _queue.then((_) => _uid == uid ? _handle(all) : null),
-      onError: (Object e) => debugPrint('store: $e'),
-    );
+    final events = Billing.store.purchases.listen((all) {
+      final asked = _asked;
+      final ask = asked != null && asked.open ? asked : null;
+      if (ask != null && (all.isNotEmpty || ask.restoring)) ask.storeAnswered();
+      _add(uid, all, ask);
+    }, onError: (Object e) => debugPrint('store: $e'));
     final lifecycle = AppLifecycleListener(onResume: () => unawaited(_tryAgain()));
     ref.onDispose(() {
       events.cancel();
@@ -91,17 +140,19 @@ class PlanNotifier extends Notifier<PlanStep> {
       _retry?.cancel();
       _unconfirmed.clear();
       _tries = 0;
-      _finish(PlanOutcome.canceled);
+      _asked?.finish(PlanOutcome.canceled);
       _uid = null;
     });
     // What this phone already paid for: a renewal since last time, or a
     // purchase that was cut off before the server heard of it.
-    Future(() async {
+    _launch = Future(() async {
       if (_uid != uid) return;
       try {
         await Billing.store.restore();
-      } on StoreException catch (e) {
-        debugPrint('store not asked: ${e.detail}');
+        // What it found comes in a moment after it says it's done.
+        await Future<void>.delayed(Duration.zero);
+      } on Exception catch (e) {
+        debugPrint('store not asked: $e');
       }
     });
     return PlanStep.idle;
@@ -112,91 +163,116 @@ class PlanNotifier extends Notifier<PlanStep> {
     final uid = _uid;
     if (uid == null || _asked != null) return PlanOutcome.canceled;
     Analytics.track(UsageEvent.planPicked(offer.period));
-    return _ask(() => Billing.store.buy(offer, tag: accountTag(uid)), _patience, late: PlanOutcome.canceled);
+    return _ask(
+      _Ask(restoring: false),
+      () => Billing.store.buy(offer, tag: accountTag(uid)),
+      _patience,
+      late: PlanOutcome.canceled,
+    );
   }
 
   /// Looks for a plan this phone's store account already has.
   Future<PlanOutcome> restore() async {
     if (_uid == null || _asked != null) return PlanOutcome.canceled;
-    _restoring = true;
-    return _ask(() => Billing.store.restore(ask: true), _restorePatience, late: PlanOutcome.nothing);
+    return _ask(
+      _Ask(restoring: true),
+      () => Billing.store.restore(ask: true),
+      restorePatience,
+      late: PlanOutcome.nothing,
+    );
   }
 
-  Future<PlanOutcome> _ask(Future<void> Function() open, Duration patience, {required PlanOutcome late}) async {
-    final asked = _asked = Completer<PlanOutcome>();
+  Future<PlanOutcome> _ask(
+    _Ask ask,
+    Future<void> Function() open,
+    Duration patience, {
+    required PlanOutcome late,
+  }) async {
+    _asked = ask;
     state = PlanStep.asking;
     try {
       // The store's sheet covers the app; coming back from it isn't a reason
       // to lock.
       return await AuthService.guardExternal(() async {
+        // What the quiet look at launch finds isn't the answer to this.
+        await _launch.timeout(_launchPatience, onTimeout: () {});
+        if (ask.finished) return ask.outcome;
+        ask.open = true;
         await open();
-        return asked.future.timeout(patience, onTimeout: () => late);
+        if (!ask.heard) ask.waitForStore(patience, late: late);
+        return ask.outcome;
       });
     } on StoreException catch (e) {
       debugPrint('store: ${e.detail}');
       // Apple keeps an unfinished purchase of the same plan: finish that one.
-      if (e.detail == 'storekit_duplicate_product_object') return await _claimOwned(asked);
-      return PlanOutcome.failed;
+      if (e.detail != 'storekit_duplicate_product_object') return PlanOutcome.failed;
+      await _claimOwned(ask);
+      return await ask.outcome;
     } finally {
-      if (_asked == asked) _asked = null;
-      _restoring = false;
+      ask.finish(PlanOutcome.canceled);
+      if (_asked == ask) _asked = null;
       if (ref.mounted && state == PlanStep.asking) state = PlanStep.idle;
     }
   }
 
   /// The store says this phone's store account has the plan already: have the
-  /// server look at that one, as Restore purchases would.
-  Future<PlanOutcome> _claimOwned(Completer<PlanOutcome> asked) async {
-    _restoring = true;
+  /// server look at that one, as Restore purchases would. What the store finds
+  /// comes in like any other purchase.
+  Future<void> _claimOwned(_Ask? ask) async {
+    ask?.restoring = true;
+    ask?.waitForStore(restorePatience, late: PlanOutcome.failed);
     try {
       await Billing.store.restore();
     } on StoreException {
-      return PlanOutcome.failed;
+      ask?.finish(PlanOutcome.failed);
     }
-    return asked.future.timeout(_restorePatience, onTimeout: () => PlanOutcome.failed);
   }
 
-  void _finish(PlanOutcome outcome) {
-    final asked = _asked;
-    if (asked != null && !asked.isCompleted) asked.complete(outcome);
+  /// Handles what the store says one list at a time. [ask] is the tap it
+  /// answers; null when nobody is waiting for it.
+  void _add(String uid, List<StorePurchase> all, [_Ask? ask]) {
+    _queue = _queue.then((_) => _uid == uid ? _handle(uid, all, ask) : null).catchError((Object e) {
+      debugPrint('purchases not handled: $e');
+      ask?.finish(PlanOutcome.failed);
+    });
   }
 
-  Future<void> _handle(List<StorePurchase> all) async {
-    if (all.any((p) => p.status == StoreStatus.owned) && !_restoring) {
-      _restoring = true;
-      // Its answer comes through here again.
-      try {
-        await Billing.store.restore();
-      } on StoreException {
-        _finish(PlanOutcome.failed);
-      }
+  Future<void> _handle(String uid, List<StorePurchase> all, _Ask? ask) async {
+    final restoring = ask?.restoring ?? false;
+    if (!restoring && all.any((p) => p.status == StoreStatus.owned)) return _claimOwned(ask);
+    if (all.isEmpty) {
+      // Nothing to restore. It says nothing about a purchase being made.
+      if (restoring) ask?.finish(PlanOutcome.nothing);
       return;
     }
-    if (all.isEmpty) return _finish(PlanOutcome.nothing);
     var best = PlanOutcome.failed;
     for (final p in all) {
       final outcome = switch (p.status) {
-        StoreStatus.paid => await _check(p),
+        StoreStatus.paid => await _check(uid, p, ask),
         StoreStatus.waiting => PlanOutcome.waiting,
         StoreStatus.canceled => PlanOutcome.canceled,
         StoreStatus.owned || StoreStatus.failed => PlanOutcome.failed,
       };
       if (outcome.index < best.index) best = outcome;
     }
-    if (!ref.mounted) return;
-    state = best == PlanOutcome.waiting ? PlanStep.waiting : PlanStep.idle;
-    _finish(best);
+    if (_uid != uid) return;
+    // Someone else's news doesn't end what a tap is waiting for.
+    if (_asked == null || _asked == ask) state = best == PlanOutcome.waiting ? PlanStep.waiting : PlanStep.idle;
+    ask?.finish(best);
   }
 
-  Future<PlanOutcome> _check(StorePurchase p) async {
-    if (_asked != null) state = PlanStep.confirming;
+  Future<PlanOutcome> _check(String uid, StorePurchase p, _Ask? ask) async {
+    if (_uid != uid) return PlanOutcome.canceled;
+    if (ask != null && _asked == ask) state = PlanStep.confirming;
+    final restoring = (ask?.restoring ?? false) || (_unconfirmed[p.proof]?.restoring ?? false);
     final PlanCheck answer;
     try {
-      answer = await Billing.server.check(p, restore: _restoring);
+      answer = await Billing.server.check(p, restore: restoring);
     } on PlanRefused catch (e) {
       debugPrint('purchase not accepted: ${e.reason.name}');
+      if (_uid != uid) return PlanOutcome.canceled;
       if (e.reason == PlanRefusal.unreachable) {
-        _unconfirmed[p.proof] = p;
+        _unconfirmed[p.proof] = (p, restoring: restoring);
         _retryLater();
         return PlanOutcome.unconfirmed;
       }
@@ -204,7 +280,7 @@ class PlanNotifier extends Notifier<PlanStep> {
       // Never finished, so the store refunds it or offers it again.
       return e.reason == PlanRefusal.otherAccount ? PlanOutcome.otherAccount : PlanOutcome.failed;
     }
-    _unconfirmed.remove(p.proof);
+    if (_uid == uid) _unconfirmed.remove(p.proof);
     if (answer == PlanCheck.waiting) return PlanOutcome.waiting;
     try {
       await Billing.store.finish(p);
@@ -213,7 +289,7 @@ class PlanNotifier extends Notifier<PlanStep> {
       debugPrint('purchase not finished: $e');
     }
     if (answer == PlanCheck.ended) return PlanOutcome.nothing;
-    if (_asked != null) Analytics.track(UsageEvent.planStarted(restored: _restoring));
+    if (ask != null) Analytics.track(UsageEvent.planStarted(restored: restoring));
     return PlanOutcome.active;
   }
 
@@ -223,9 +299,9 @@ class PlanNotifier extends Notifier<PlanStep> {
   }
 
   Future<void> _tryAgain() async {
-    if (_unconfirmed.isEmpty) return;
-    final waiting = [..._unconfirmed.values];
-    _queue = _queue.then((_) => _uid == null ? null : _handle(waiting));
+    final uid = _uid;
+    if (uid == null || _unconfirmed.isEmpty) return;
+    _add(uid, [for (final (p, restoring: _) in _unconfirmed.values) p]);
     await _queue;
     if (_unconfirmed.isEmpty) _tries = 0;
   }

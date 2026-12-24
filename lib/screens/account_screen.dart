@@ -161,8 +161,19 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   Future<void> _delete(Account account) async {
     // Only the store can stop charging, and only for the person who pays.
-    final plan = ref.read(storageProvider).value?.plan;
-    final paying = plan != null && plan.active && plan.renews != false ? plan : null;
+    final storage = ref.read(storageProvider).value;
+    final plan = storage?.plan;
+    final String charging;
+    if (plan != null && plan.active && plan.renews != false) {
+      charging = 'It doesn’t cancel ${Plan.name}: do that in ${plan.store.label}, or it keeps charging you. ';
+    } else if (storage == null && Billing.enabled) {
+      // The server hasn't said yet, or couldn't be asked.
+      charging =
+          'If you pay for ${Plan.name}, this doesn’t cancel it: do that in ${StoreKind.google.label} or '
+          '${StoreKind.apple.label}, or it keeps charging you. ';
+    } else {
+      charging = '';
+    }
     final confirmWith = account.method == SignInMethod.email ? 'your password' : account.method.label;
     // Asked before the sign-in check, which may open a password prompt or
     // Apple's or Google's own sheet.
@@ -171,8 +182,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       title: 'Delete your account?',
       message:
           'This deletes your Vaulty account and everything in it, and erases your vault from this phone. '
-          'This can’t be undone. ${paying == null ? '' : 'It doesn’t cancel ${Plan.name}: do that in '
-                    '${paying.store.label}, or it keeps charging you. '}You’ll confirm with $confirmWith next.',
+          'This can’t be undone. ${charging}You’ll confirm with $confirmWith next.',
       confirm: 'Delete account',
     );
     if (!confirmed || !mounted) return;

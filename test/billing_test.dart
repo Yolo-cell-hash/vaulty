@@ -174,7 +174,7 @@ void main() {
         'store': 'google',
         'period': 'yearly',
         'active': true,
-        'until': Timestamp.fromDate(DateTime.utc(2027, 1, 5, 12)),
+        'until': Timestamp.fromDate(DateTime(2027, 1, 5, 12)),
         'renews': null,
       },
     });
@@ -268,7 +268,7 @@ void main() {
       expect(store.finished, isEmpty);
       server.fail = null;
       await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(server.asked.length, 2);
+      expect(server.asked, [('t1', false), ('t1', false)]);
       expect(store.finished, ['t1']);
     });
 
@@ -311,6 +311,114 @@ void main() {
       expect(store.asks, [false, true, true], reason: 'quietly at launch, then as asked');
       server.answer = PlanCheck.ended;
       expect(await c.read(planProvider.notifier).restore(), PlanOutcome.nothing);
+    });
+
+    void restorePatience(Duration patience) {
+      final before = PlanNotifier.restorePatience;
+      PlanNotifier.restorePatience = patience;
+      addTearDown(() => PlanNotifier.restorePatience = before);
+    }
+
+    test('restoring waits for the server once the store has found something', () async {
+      restorePatience(const Duration(milliseconds: 20));
+      final c = await start();
+      store.owned = [paid];
+      server.hold = Completer();
+      PlanOutcome? outcome;
+      final done = c.read(planProvider.notifier).restore().then((o) => outcome = o);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(outcome, isNull, reason: 'not “nothing to restore” while it’s being checked');
+      expect(c.read(planProvider), PlanStep.confirming);
+      server.hold!.complete();
+      await done;
+      expect(outcome, PlanOutcome.active);
+    });
+
+    test('a store that never answers has nothing to restore', () async {
+      restorePatience(const Duration(milliseconds: 20));
+      final c = await start();
+      store.silent = true;
+      expect(await c.read(planProvider.notifier).restore(), PlanOutcome.nothing);
+      expect(c.read(planProvider), PlanStep.idle);
+    });
+
+    test('an empty list from the store doesn’t end a purchase', () async {
+      final c = await start();
+      PlanOutcome? outcome;
+      store.onBuy = () => store.send(const []);
+      final done = c.read(planProvider.notifier).buy(yearly).then((o) => outcome = o);
+      await pumpEventQueue();
+      expect(outcome, isNull);
+      expect(c.read(planProvider), PlanStep.asking);
+      store.send([paid]);
+      await done;
+      expect(outcome, PlanOutcome.active);
+    });
+
+    test('what the look at launch finds isn’t the answer to a restore', () async {
+      store.gate = Completer();
+      final c = await start();
+      final restored = c.read(planProvider.notifier).restore();
+      await pumpEventQueue();
+      expect(store.asks, [false], reason: 'waits for the one at launch');
+      store.gate!.complete();
+      // Nothing at launch; the App Store finds it once it has asked again.
+      store.ownedAfterAsking = [paid];
+      expect(await restored, PlanOutcome.active);
+      expect(store.asks, [false, true]);
+      expect(server.asked, [('t1', true)]);
+    });
+
+    test('a restore the server missed is still a restore when it’s tried again', () async {
+      final before = PlanNotifier.retries;
+      PlanNotifier.retries = const [Duration(milliseconds: 20)];
+      addTearDown(() => PlanNotifier.retries = before);
+      final c = await start();
+      server.fail = PlanRefusal.unreachable;
+      store.owned = [paid];
+      expect(await c.read(planProvider.notifier).restore(), PlanOutcome.unconfirmed);
+      server.fail = null;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(server.asked, [('t1', true), ('t1', true)]);
+      expect(store.finished, ['t1']);
+    });
+
+    test('“already owned” with nobody waiting doesn’t make the next purchase a restore', () async {
+      await start();
+      store.send(const [StorePurchase(status: StoreStatus.owned, store: StoreKind.google)]);
+      await pumpEventQueue();
+      expect(store.asks, [false, false]);
+      store.send([paid]);
+      await pumpEventQueue();
+      expect(server.asked, [('t1', false)]);
+    });
+
+    test('an answer for the last account ends nothing for the next one', () async {
+      final auth = AccountNotifier.auth = _Auth();
+      final c = await start();
+      store.onBuy = () => store.send([paid]);
+      final hold = server.hold = Completer();
+      final first = c.read(planProvider.notifier).buy(yearly);
+      await pumpEventQueue();
+      auth.uid = 'u2';
+      c.invalidate(accountProvider);
+      await c.read(accountProvider.future);
+      await pumpEventQueue();
+      expect(await first, PlanOutcome.canceled);
+
+      server.hold = null;
+      store.onBuy = null;
+      PlanOutcome? outcome;
+      final second = c.read(planProvider.notifier).buy(yearly).then((o) => outcome = o);
+      await pumpEventQueue();
+      expect(store.tags, [accountTag('u1'), accountTag('u2')]);
+      hold.complete();
+      await pumpEventQueue();
+      expect(outcome, isNull);
+      expect(c.read(planProvider), PlanStep.asking);
+      store.send(const [StorePurchase(status: StoreStatus.canceled, store: StoreKind.google)]);
+      await second;
+      expect(outcome, PlanOutcome.canceled);
     });
 
     test('at launch, a purchase the server never heard of is sent, without taking another account’s', () async {
@@ -461,6 +569,37 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.textContaining('It doesn’t cancel Vaulty Plus: do that in Google Play'), findsOneWidget);
       });
+
+      Future<void> askToDelete(WidgetTester tester) async {
+        await open(tester, home: const AccountScreen());
+        await tester.ensureVisible(find.text('Delete account'));
+        await tester.tap(find.text('Delete account'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('This can’t be undone.'), findsOneWidget);
+      }
+
+      testWidgets('deleting before the plan is known says it for anyone who might pay', (tester) async {
+        use.silent = true;
+        await askToDelete(tester);
+        expect(
+          find.textContaining('If you pay for Vaulty Plus, this doesn’t cancel it: do that in Google Play or the App'),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('deleting a free account says nothing about paying', (tester) async {
+        await askToDelete(tester);
+        expect(find.textContaining('Vaulty Plus, this'), findsNothing);
+        expect(find.textContaining('charging'), findsNothing);
+      });
+
+      testWidgets('nor while there’s no plan to pay for', (tester) async {
+        Billing.enabledForTesting = false;
+        use.silent = true;
+        await askToDelete(tester);
+        expect(find.textContaining('charging'), findsNothing);
+      });
     });
   });
 }
@@ -469,6 +608,13 @@ class _Store implements PlanStore {
   final _events = StreamController<List<StorePurchase>>.broadcast();
   void Function()? onBuy;
   List<StorePurchase> owned = const [];
+
+  /// Found only once the App Store has asked for a password.
+  List<StorePurchase>? ownedAfterAsking;
+
+  /// Holds back every answer to [restore] until it completes, or for good.
+  Completer<void>? gate;
+  bool silent = false;
   bool offersFail = false;
   List<PlanOffer> forSale = const [
     PlanOffer(period: PlanPeriod.monthly, price: '₹99.00', amount: 99),
@@ -495,7 +641,8 @@ class _Store implements PlanStore {
   @override
   Future<void> restore({bool ask = false}) async {
     asks.add(ask);
-    send(owned);
+    await gate?.future;
+    if (!silent) send(ask ? ownedAfterAsking ?? owned : owned);
   }
 
   @override
@@ -513,9 +660,13 @@ class _Server implements PlanServer {
   PlanCheck answer = PlanCheck.active;
   PlanRefusal? fail;
 
+  /// Holds back the answer until it completes.
+  Completer<void>? hold;
+
   @override
   Future<PlanCheck> check(StorePurchase purchase, {required bool restore}) async {
     asked.add((purchase.proof, restore));
+    await hold?.future;
     if (fail case final reason?) throw PlanRefused(reason);
     return answer;
   }
@@ -526,9 +677,12 @@ class _Use implements PhotoServer {
   StorageUse first = const StorageUse(PhotoSync.defaultQuota ~/ 4);
   final now = StreamController<StorageUse>.broadcast();
 
+  /// The server hasn't said anything yet.
+  bool silent = false;
+
   @override
   Stream<StorageUse> watchUsage(String uid) async* {
-    yield first;
+    if (!silent) yield first;
     yield* now.stream;
   }
 
@@ -539,10 +693,11 @@ class _Use implements PhotoServer {
 class _Auth implements AccountAuth {
   _Auth({this.signedIn = true});
   final bool signedIn;
+  String uid = 'u1';
 
   @override
   Future<Account?> current() async =>
-      signedIn ? const Account(uid: 'u1', method: SignInMethod.google, email: 'sam@example.com') : null;
+      signedIn ? Account(uid: uid, method: SignInMethod.google, email: 'sam@example.com') : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
