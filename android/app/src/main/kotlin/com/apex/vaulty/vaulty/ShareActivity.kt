@@ -1,6 +1,7 @@
 package com.apex.vaulty.vaulty
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -83,11 +84,24 @@ class ShareActivity : Activity() {
     private fun done(message: Int?) {
         if (message != null) {
             Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
-        } else if (!isDestroyed) {
+        } else if (!isDestroyed && !isOverVaulty()) {
             // As if its icon was tapped: the app that's already open, or a new one.
             packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
         }
         finish()
+    }
+
+    /**
+     * Shared from Vaulty itself, an invite say, this opens on top of it, and
+     * only has to close. Starting it from here would open a second Vaulty.
+     */
+    private fun isOverVaulty(): Boolean = getSystemService(ActivityManager::class.java).appTasks.any {
+        try {
+            @Suppress("DEPRECATION") // taskId needs Android 10.
+            it.taskInfo.id == taskId && it.taskInfo.baseActivity?.className == MainActivity::class.java.name
+        } catch (e: IllegalArgumentException) {
+            false // Closed in the meantime.
+        }
     }
 
     /** Null once it's in the inbox, or what to tell the person. */
