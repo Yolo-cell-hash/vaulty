@@ -66,6 +66,23 @@ Future<List<NewPhoto>> pickWebPhotos() async {
   return (fits: fits, refused: said.isEmpty ? null : said.join(' '));
 }
 
+/// Asks before throwing away something typed. True when it may go.
+Future<bool> confirmDiscard(BuildContext context, {bool saving = false}) => saving
+    ? confirmDialog(
+        context,
+        title: 'Leave before it’s saved?',
+        message: 'Vaulty is still saving this. If you leave now, it may not be saved.',
+        confirm: 'Leave',
+        destructive: true,
+      )
+    : confirmDialog(
+        context,
+        title: 'Discard your changes?',
+        message: 'What you changed here won’t be saved.',
+        confirm: 'Discard',
+        destructive: true,
+      );
+
 /// Adds or changes one item, in the page, the way the phone's editor does.
 /// Calls [onDone] with true once saved, false when closed without saving.
 class WebEditor extends StatefulWidget {
@@ -91,7 +108,7 @@ class WebEditor extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<WebEditor> createState() => _WebEditorState();
+  State<WebEditor> createState() => WebEditorState();
 }
 
 class _Detail {
@@ -103,7 +120,7 @@ class _Detail {
   final TextEditingController value;
 }
 
-class _WebEditorState extends State<WebEditor> {
+class WebEditorState extends State<WebEditor> {
   static const _uuid = Uuid();
 
   late final _title = TextEditingController(text: widget.memory.title);
@@ -198,18 +215,15 @@ class _WebEditorState extends State<WebEditor> {
     if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
+  /// Whether the editor may close: asks first when something here isn't saved.
+  /// Everything that leads away from the editor goes through this.
+  Future<bool> confirmLeave() async {
+    if (!_dirty && !_saving) return true;
+    return confirmDiscard(context, saving: _saving);
+  }
+
   Future<void> _cancel() async {
-    if (_dirty) {
-      final ok = await confirmDialog(
-        context,
-        title: 'Discard your changes?',
-        message: 'What you changed here won’t be saved.',
-        confirm: 'Discard',
-        destructive: true,
-      );
-      if (!ok || !mounted) return;
-    }
-    widget.onDone(false);
+    if (await confirmLeave() && mounted) widget.onDone(false);
   }
 
   Future<void> _save() async {
@@ -235,9 +249,13 @@ class _WebEditorState extends State<WebEditor> {
       tags: [..._tagsFrom(_people.text, TagKind.person), ..._tagsFrom(_tags.text, TagKind.tag)],
     );
     setState(() => _saving = true);
+    final page = ModalRoute.of(context);
     try {
       await widget.controller.save(memory, add: _add, remove: _remove, baseVersion: _baseVersion);
-      if (mounted) widget.onDone(true);
+      if (!mounted) return;
+      // Saved while being asked whether to leave: the question is moot.
+      if (page != null && !page.isCurrent) Navigator.of(context).popUntil((r) => r == page);
+      widget.onDone(true);
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);

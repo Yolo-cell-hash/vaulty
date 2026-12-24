@@ -47,7 +47,8 @@ abstract interface class ViewerServer {
   Stream<WebLinkAnswer?> watchLink(String linkId);
 
   /// Every item of the account, as sealed boxes. Allowed only while the
-  /// session record exists and hasn't expired.
+  /// session record exists and hasn't expired: throws [ViewerSessionGone] once
+  /// it's over, and [ViewerServerError] when the server can't be reached.
   Future<List<RemoteItem>> items(String uid);
 
   /// Writes [item] if the server still holds [previousVersion] (null: no item
@@ -115,10 +116,10 @@ class FirestoreViewerServer implements ViewerServer {
   });
 
   @override
-  Future<List<RemoteItem>> items(String uid) async {
+  Future<List<RemoteItem>> items(String uid) => _guard(() async {
     final snap = await _db.collection('vaults/$uid/items').get(const GetOptions(source: Source.server));
     return [for (final d in snap.docs) ?_item(d.id, d.data())];
-  }
+  });
 
   @override
   Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) => _guard(() async {
@@ -173,9 +174,15 @@ class FirestoreViewerServer implements ViewerServer {
     }
   }
 
+  // Offline, the library answers from its own memory, where a record it hasn't
+  // read yet looks missing. Only the server can say the phone removed it.
   @override
-  Stream<bool> sessionAlive(String uid, String linkId) =>
-      _db.doc('vaults/$uid/webSessions/$linkId').snapshots().map((s) => s.exists).handleError((Object _) => false);
+  Stream<bool> sessionAlive(String uid, String linkId) => _db
+      .doc('vaults/$uid/webSessions/$linkId')
+      .snapshots(includeMetadataChanges: true)
+      .where((s) => s.exists || !s.metadata.isFromCache)
+      .map((s) => s.exists)
+      .handleError((Object _) => false);
 
   @override
   Future<void> signOut(String linkId, {String? uid}) async {

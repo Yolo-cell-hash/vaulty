@@ -411,8 +411,11 @@ class Memory {
   /// anniversary, else its category. The same word on every card.
   String get kindLabel => isOccasion ? 'Occasion' : category.label;
 
+  /// The clock countdowns go by. Swapped out in tests.
+  static DateTime Function() clock = DateTime.now;
+
   static DateTime get _today {
-    final now = DateTime.now();
+    final now = clock();
     return DateTime(now.year, now.month, now.day);
   }
 

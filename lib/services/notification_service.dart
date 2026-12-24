@@ -498,14 +498,30 @@ class NotificationService {
     iOS: DarwinNotificationDetails(categoryIdentifier: _category(n)),
   );
 
+  /// The time zone reminders were last planned for: its name, and the offset
+  /// Dart's own clock had.
+  static (String, Duration)? _zone;
+
   static Future<void> _setTimeZone() async {
     tzdata.initializeTimeZones();
     try {
       final info = await FlutterTimezone.getLocalTimezone();
+      _zone = (info.identifier, DateTime.now().timeZoneOffset);
       tz.setLocalLocation(tz.getLocation(info.identifier));
     } catch (e) {
       debugPrint('timezone lookup failed, using UTC: $e');
     }
+  }
+
+  /// Whether the phone has changed time zone since reminders were planned. The
+  /// phone holds each one as a moment, not as a time of day, so they then have
+  /// to be planned again to come at the hour that was picked (#107).
+  static Future<bool> timeZoneChanged() async {
+    final before = _zone;
+    // Not started yet: planning them for the first time looks the zone up.
+    if (!_ready || before == null) return false;
+    await _setTimeZone();
+    return _zone != before;
   }
 
   static Future<void> init() async {

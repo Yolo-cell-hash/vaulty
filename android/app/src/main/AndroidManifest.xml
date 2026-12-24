@@ -57,6 +57,12 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+        <!-- Keeps reminders at the hour that was picked when the phone changes time zone. -->
+        <receiver android:exported="false" android:name=".TimeZoneReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+            </intent-filter>
+        </receiver>
         <!-- Google Analytics starts switched off. lib/services/analytics.dart turns
              it on once the person's choice is known. -->
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>

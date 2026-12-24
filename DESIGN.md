@@ -39,7 +39,8 @@ Vo, the mascot, is still reserved for emotional moments: onboarding, empty state
    prompt.
 7. **Colour means something.** Countdowns are neutral ink until they need you: amber when soon, red when
    urgent or overdue.
-8. **Lime is rare.** Use it for the Up next numeral, the streak flame, toast icons and the "after" checks.
+8. **Lime is rare.** Use it for the Up next numeral, the streak flame, toast icons and the "after" checks. Only on dark
+   surfaces: `onInkAccent` picks violet where the dark theme's toast is light.
    Never use it for text on a light background.
 9. **Brand violet marks exactly one word per headline** ("Good morning, **Sam.**").
 10. **Copyable data is mono** (DM Mono): codes, sizes, prices, passwords.
