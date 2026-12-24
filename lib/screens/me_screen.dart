@@ -14,6 +14,7 @@ import '../services/update_service.dart';
 import '../state/account_state.dart';
 import '../state/calendar_state.dart';
 import '../state/usage_state.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -555,6 +556,8 @@ class _ArchivedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // For the countdowns.
+    ref.watch(todayProvider);
     final archived = ref.watch(archivedProvider);
     final items = archived.value ?? const [];
     return Scaffold(

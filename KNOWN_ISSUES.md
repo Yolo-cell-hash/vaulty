@@ -18,9 +18,24 @@ medium, low.
 | [#87](https://github.com/Yolo-cell-hash/vaulty/issues/87) | Templates save their blank details, shown as dots on private items | functional | low | Open | Round 15, iOS |
 | [#88](https://github.com/Yolo-cell-hash/vaulty/issues/88) | People & tags: people's photos are squashed into ovals | UI | low | Open | Round 15, iOS |
 | [#89](https://github.com/Yolo-cell-hash/vaulty/issues/89) | Small UI, wording and accessibility fixes (list in the issue) | UI | low | Open | Round 15, Android + iOS |
+| [#103](https://github.com/Yolo-cell-hash/vaulty/issues/103) | Small website fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, web |
+| [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
+| [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
+| [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
 
 Fixed:
 
+- Medium, from Round 16: on the website, [#100](https://github.com/Yolo-cell-hash/vaulty/issues/100) a failed reload signing the computer out,
+  [#101](https://github.com/Yolo-cell-hash/vaulty/issues/101) unsaved changes lost without asking and
+  [#102](https://github.com/Yolo-cell-hash/vaulty/issues/102) the home page contradicting the privacy policy. In the app,
+  [#105](https://github.com/Yolo-cell-hash/vaulty/issues/105) old countdowns on a later day,
+  [#106](https://github.com/Yolo-cell-hash/vaulty/issues/106) readable copies of picked photos left on the phone,
+  [#107](https://github.com/Yolo-cell-hash/vaulty/issues/107) reminders keeping the old time zone,
+  [#108](https://github.com/Yolo-cell-hash/vaulty/issues/108) copied secrets shown in the clear,
+  [#109](https://github.com/Yolo-cell-hash/vaulty/issues/109) "Type it" losing what was typed and
+  [#110](https://github.com/Yolo-cell-hash/vaulty/issues/110) the dark theme's unreadable "Undo".
+- High, from Round 16: [#104](https://github.com/Yolo-cell-hash/vaulty/issues/104) opening the app or saving cancelled
+  reminders that were due but not shown yet, and cleared the ones still showing.
 - [#92](https://github.com/Yolo-cell-hash/vaulty/issues/92) Turning on App lock asked twice, and the vault stayed open while a prompt was unanswered (medium): it's asked once, and always locks after 20 seconds away.
 - Medium, from Round 15: [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) a double tap in onboarding skipping a step and
   [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) dates and times quick capture missed, and appointments that "expire".
@@ -61,10 +76,17 @@ Fixed:
   tested on an emulator by pasting the code.
 - Accounts and sync on real phones (#31).
 - Remove a lost device (#20, draft): needs Cloud Functions on the Blaze plan.
-- Mandatory sign-in on a device: offline read-only mode, the unsynced-changes
-  warning at sign-out, and signing in as a second account over another's vault.
-  Unit tests cover all three; the device round (6) didn't cut the network.
-- Mandatory sign-in on the Android emulator (round 6 ran on iPhone only).
-- PDFs and reminder buttons on real phones and in a release build. On iPhone also
-  picking a PDF with Apple's own file picker, which stays blank for Vaulty on a
-  simulator; the picker was replaced for the test.
+- Google sign-in, photos taken with the camera and a release build on Android.
+  Round 16 ran a debug build on the Android emulator against local servers. It
+  covered email sign-in, offline read-only mode, the unsynced-changes warning at
+  sign-out, a second account over another's vault, and reminder buttons.
+- PDFs and reminder buttons on real phones and in a release build. Round 16 used
+  an older PDF library than the app's. On iPhone also picking a PDF with Apple's
+  own file picker, which stays blank for Vaulty on a simulator; the picker was
+  replaced for the test.
+- The fixes for late reminders (#104) and for #105 to #110 on an iPhone or simulator:
+  only unit tests cover iOS. On Android they were checked on the emulator. On iPhone,
+  look at the copied recovery key above all: it should be gone from the clipboard after
+  two minutes, and not reach the person's other Apple devices.
+- Changing time zone with Vaulty closed on iPhone (#107): the reminders keep the old
+  zone's hour until it's next opened, because iOS doesn't wake apps for it.

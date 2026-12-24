@@ -1,7 +1,8 @@
-// Vaulty's server side: counts each account's photo storage, and clears what a
-// deleted account leaves behind. It never sees inside anything: photos and
-// items are sealed on the phone (KEYS.md), so all it reads are object names
-// and sizes.
+// Vaulty's server side: counts each account's photo storage, clears what a
+// deleted account leaves behind, and emails people about their account
+// (email.js, off for now). It never sees inside anything: photos and items are
+// sealed on the phone (KEYS.md), so all it reads are object names and sizes,
+// and that something changed.
 //
 // usage/{uid}                  { bytes, updated }  storage.rules reads it to refuse uploads past the quota
 // usage/{uid}/photos/{photoId} { generation, size, deleted, deletedAt? }
@@ -21,6 +22,7 @@ import { setGlobalOptions } from 'firebase-functions/v2';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onObjectDeleted, onObjectFinalized } from 'firebase-functions/v2/storage';
 import * as v1 from 'firebase-functions/v1';
+import { emailTriggers, emailsRun } from './email.js';
 
 /// Must match the Cloud Storage bucket's location, and is Firestore's too.
 export const REGION = 'asia-south1';
@@ -99,11 +101,12 @@ export async function photoDeleted(uid, photoId, generation) {
   });
 }
 
-/** Everything an account left: sealed photos, the vault record and its items, the count. */
+/** Everything an account left: sealed photos, the vault record and its items, the counts. */
 export async function clearAccount(uid) {
   await bucket().deleteFiles({ prefix: `vaults/${uid}/` });
   await db().recursiveDelete(db().doc(`vaults/${uid}`));
   await db().recursiveDelete(db().doc(`usage/${uid}`));
+  await db().doc(`emailsSent/${uid}`).delete();
 }
 
 /** Accounts among [uids] that Firebase Authentication no longer has. */
@@ -180,6 +183,10 @@ export const sweepSessions = (now) =>
     db().collectionGroup('webSessions').where('expires', '<', Timestamp.fromMillis(now.getTime() - SESSION_DAYS * DAY)),
   );
 
+/** Each account's count of the emails it got (email.js), once its day (UTC) is over. */
+export const sweepEmailCounts = (now) =>
+  deleteAll(db().collection('emailsSent').where('day', '<', now.toISOString().slice(0, 10)));
+
 /**
  * Anonymous sign-ins (the website's browsers) not seen for [ANONYMOUS_DAYS].
  * One pass over every account a day is fine at today's size. Around 100k
@@ -228,8 +235,8 @@ async function bucketAccounts() {
 
 /**
  * The daily sweep: clears accounts deleted while a cleanup was cut off, old
- * tombstones, and what the website leaves behind (old link and session
- * records, unused anonymous sign-ins). Photos a live account no longer uses are the phone's to
+ * tombstones, past days' email counts, and what the website leaves behind (old
+ * link and session records, unused anonymous sign-ins). Photos a live account no longer uses are the phone's to
  * clear (PhotoSync.collect): which item names which photo is sealed, so the
  * server can't tell.
  */
@@ -264,7 +271,8 @@ export async function sweep(now = new Date()) {
   const links = await step('links', () => sweepLinks(now));
   const sessions = await step('sessions', () => sweepSessions(now));
   const anonymous = await step('anonymous', () => sweepAnonymous(now));
-  return { orphans: orphans.length, tombstones, links, sessions, anonymous };
+  const emailCounts = await step('email counts', () => sweepEmailCounts(now));
+  return { orphans: orphans.length, tombstones, links, sessions, anonymous, emailCounts };
 }
 
 export const countPhotoUpload = onObjectFinalized(photoEvents, async (event) => {
@@ -295,3 +303,8 @@ export const dailySweep = onSchedule({ schedule: 'every day 03:00', timeZone: 'A
   const result = await sweep();
   console.log('sweep', result);
 });
+
+// email-welcome, email-newPhone, email-openedOnComputer,
+// email-recoveryKeyReplaced and email-accountDeleted, or none while emails
+// are off.
+export const email = emailsRun() ? emailTriggers(REGION) : {};

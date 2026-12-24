@@ -130,7 +130,10 @@ Code: [web_access.dart](lib/services/web_access.dart) (protocol and the phone's 
    Enterprise in Firebase → App Check, and add its site key as the `RECAPTCHA_SITE_KEY` variable. Once Firestore
    enforcement is on, a site without it stops working.
 4. **A full Content Security Policy.** Whatever serves the site's code can read every vault opened there, so this is
-   part of the key review: no third-party scripts, and how releases are signed off.
+   part of the key review: no third-party scripts, and how releases are signed off. Google's sign-in script is kept out
+   by an empty stand-in for its package, [packages/google_sign_in_web](packages/google_sign_in_web), as the site has no
+   Google sign-in. Fonts still come from `fonts.gstatic.com`, which the privacy policy says; a policy that rules that out
+   means serving them from the site (`fontFallbackBaseUrl`).
 5. ~~**Clean-up**~~ Done: the daily sweep ([functions/index.js](functions/index.js)) deletes link records more than
    24 hours old, session records that expired more than 30 days ago, and anonymous sign-ins unused for 7 days. It
    needs the `webSessions.expires` index in [firestore.indexes.json](firestore.indexes.json), deployed with the
