@@ -61,7 +61,7 @@ If you buy Vaulty Plus:
 
 ## 8. Changes to Vaulty
 
-We keep improving Vaulty, and features may change or end. If we plan to shut Vaulty down, we'll tell you at least [TO FILL: number] days ahead, so you can make a backup.
+We keep improving Vaulty, and features may change or end. If we plan to shut Vaulty down, we'll tell you at least [TO FILL: number] days ahead, so you can copy out what you need.
 
 ## 9. Our responsibility
 

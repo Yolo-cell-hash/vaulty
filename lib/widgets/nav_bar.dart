@@ -14,10 +14,12 @@ PreferredSizeWidget vAppBar(
   String? title,
   String? largeTitle,
   List<Widget>? actions,
+  bool closable = true,
 }) {
   final ios = context.isCupertino;
   return AppBar(
     leading: leading,
+    automaticallyImplyLeading: closable,
     title: title != null ? Text(title) : (ios && largeTitle != null ? _InlineTitle(largeTitle) : null),
     actions: actions,
     bottom: ios ? const _EdgeLine() : null,

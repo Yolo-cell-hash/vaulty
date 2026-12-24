@@ -522,7 +522,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
         const SizedBox(height: 10),
         Text('Reminders are scheduled on your phone. No servers involved.', style: context.type.bodySoft),
         const SizedBox(height: 26),
-        const NotificationPreview(),
+        NotificationPreview(minutes: _reminderMinutes ?? const AppSettings().reminderMinutes),
       ],
       actions: [
         VButton(

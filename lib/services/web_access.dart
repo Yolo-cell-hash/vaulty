@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
+import '../models/memory.dart' show cutText;
 import 'account_service.dart';
 import 'firebase_app.dart';
 import 'vault_keys.dart';
@@ -60,7 +61,7 @@ class WebLinkCode {
     }
     label = label.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '').trim();
     if (label.isEmpty) label = 'A browser';
-    if (label.length > maxLabel) label = label.substring(0, maxLabel);
+    label = cutText(label, maxLabel);
     return WebLinkCode(linkId: linkId, publicKey: key, label: label);
   }
 

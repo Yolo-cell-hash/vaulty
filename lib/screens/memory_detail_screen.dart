@@ -204,7 +204,8 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     // Secrets, and everything while the home eye is closed, can be hidden.
     final hideable = m.isSensitive || hideAll;
     // One eye is enough: put it on the first section that can hide.
-    final firstSecret = m.metadata.isNotEmpty ? 0 : (m.attachments.isNotEmpty ? 1 : 2);
+    final details = m.details;
+    final firstSecret = details.isNotEmpty ? 0 : (m.attachments.isNotEmpty ? 1 : 2);
     Widget header(String title, int section) => Row(
       children: [
         Expanded(child: Eyebrow(title)),
@@ -278,7 +279,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
             const SizedBox(height: 24),
             _Countdown(memory: m, onRenew: m.canRenew && !m.isArchived ? () => _renew(m) : null),
           ],
-          if (m.metadata.isNotEmpty) ...[
+          if (details.isNotEmpty) ...[
             const SizedBox(height: 28),
             header('Details', 0),
             const SizedBox(height: 10),
@@ -286,13 +287,13 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  for (var i = 0; i < m.metadata.length; i++) ...[
+                  for (var i = 0; i < details.length; i++) ...[
                     if (i > 0) const Hairline(indent: 18),
                     _DetailRow(
-                      entry: m.metadata[i],
+                      entry: details[i],
                       hidden: hidden,
                       onReveal: () => _show(m),
-                      onCopy: hidden ? null : () => _copy(m, m.metadata[i].value),
+                      onCopy: hidden ? null : () => _copy(m, details[i].value),
                     ),
                   ],
                 ],
@@ -327,13 +328,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
                     );
                   }
                   if (a.isPdf) return PdfTile(name: a.name, onTap: () => openPdf(context, a));
-                  return GestureDetector(
-                    onTap: () => openImageViewer(context, a),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.m),
-                      child: SizedBox(width: 140, child: EncryptedImage(attachment: a)),
-                    ),
-                  );
+                  return PhotoTile(attachment: a, width: 140, place: (i + 1, m.attachments.length));
                 },
               ),
             ),

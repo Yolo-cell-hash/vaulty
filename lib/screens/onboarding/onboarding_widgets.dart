@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../models/memory.dart' show timeLabel;
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glyphs.dart';
@@ -24,19 +25,21 @@ class StepProgress extends StatelessWidget {
           const SizedBox(width: 36),
         const SizedBox(width: 8),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: (step / total).clamp(0, 1)),
-              duration: const Duration(milliseconds: 500),
-              curve: Curves.easeOutCubic,
-              builder: (_, v, _) =>
-                  LinearProgressIndicator(value: v, minHeight: 3, backgroundColor: c.line, color: c.ink),
+          child: ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: (step / total).clamp(0, 1)),
+                duration: const Duration(milliseconds: 500),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, _) =>
+                    LinearProgressIndicator(value: v, minHeight: 3, backgroundColor: c.line, color: c.ink),
+              ),
             ),
           ),
         ),
         const SizedBox(width: 14),
-        Text('$step/$total', style: context.type.mono(12, c.inkFaint)),
+        Text('$step/$total', semanticsLabel: 'Step $step of $total', style: context.type.mono(12, c.inkFaint)),
       ],
     );
   }
@@ -240,7 +243,10 @@ class AppIconTile extends StatelessWidget {
 
 /// Mock notification to preview reminders.
 class NotificationPreview extends StatelessWidget {
-  const NotificationPreview({super.key});
+  const NotificationPreview({super.key, required this.minutes});
+
+  /// When reminders come, in minutes after midnight.
+  final int minutes;
 
   @override
   Widget build(BuildContext context) {
@@ -260,7 +266,7 @@ class NotificationPreview extends StatelessWidget {
                   children: [
                     Text('VAULTY', style: context.type.eyebrow),
                     const Spacer(),
-                    Text('9:00', style: context.type.mono(11, c.inkFaint)),
+                    Text(timeLabel(minutes), style: context.type.mono(11, c.inkFaint)),
                   ],
                 ),
                 const SizedBox(height: 4),

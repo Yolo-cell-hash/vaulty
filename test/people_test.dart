@@ -309,8 +309,9 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Mom');
+      await tester.enterText(find.byType(TextField), 'mom');
       await tester.pump();
+      expect(find.textContaining('Someone called Mom is already here'), findsOneWidget, reason: 'their name, not mine');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(find.text('Merge Raj into Mom?'), findsOneWidget);
@@ -322,7 +323,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Merge'));
       await tester.pumpAndSettle();
-      expect(vault.renamed, ['Mom']);
+      expect(vault.renamed, ['mom']);
       expect(vault.mergedInto, ['t-mom'], reason: 'into the person asked about, by id');
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();

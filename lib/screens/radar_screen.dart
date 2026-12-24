@@ -161,7 +161,7 @@ class _Stat extends StatelessWidget {
         children: [
           Text('$value', style: context.type.numeral(38, color)),
           const SizedBox(height: 6),
-          Eyebrow(label),
+          FitLabel(child: Eyebrow(label)),
         ],
       ),
     );

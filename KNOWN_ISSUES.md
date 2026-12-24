@@ -12,12 +12,6 @@ medium, low.
 | [#25](https://github.com/Yolo-cell-hash/vaulty/issues/25) | Google sign-in hidden on iPhone until the iOS client ID is set | config | medium | Open | Round 1, iOS |
 | [#31](https://github.com/Yolo-cell-hash/vaulty/issues/31) | Accounts not yet checked on real phones (Google, Block Store, email links, Apple delete on Android) | functional | medium | Open | Round 1 |
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
-| [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) | Emoji cut in half ("�") at the end of long group names and titles | UI | low | Open | Round 15, Android + iOS |
-| [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) | Recovery key screen: the Close button does nothing | UI | low | Open | Round 15, Android |
-| [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) | Search: "wifi" doesn't find "Wi-Fi" | functional | low | Open | Round 15, Android |
-| [#87](https://github.com/Yolo-cell-hash/vaulty/issues/87) | Templates save their blank details, shown as dots on private items | functional | low | Open | Round 15, iOS |
-| [#88](https://github.com/Yolo-cell-hash/vaulty/issues/88) | People & tags: people's photos are squashed into ovals | UI | low | Open | Round 15, iOS |
-| [#89](https://github.com/Yolo-cell-hash/vaulty/issues/89) | Small UI, wording and accessibility fixes (list in the issue) | UI | low | Open | Round 15, Android + iOS |
 | [#103](https://github.com/Yolo-cell-hash/vaulty/issues/103) | Small website fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, web |
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
 | [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
@@ -25,6 +19,12 @@ medium, low.
 
 Fixed:
 
+- Low, from Round 15: [#84](https://github.com/Yolo-cell-hash/vaulty/issues/84) emoji cut in half,
+  [#85](https://github.com/Yolo-cell-hash/vaulty/issues/85) the recovery key's dead Close button,
+  [#86](https://github.com/Yolo-cell-hash/vaulty/issues/86) "wifi" not finding "Wi-Fi",
+  [#87](https://github.com/Yolo-cell-hash/vaulty/issues/87) blank template details,
+  [#88](https://github.com/Yolo-cell-hash/vaulty/issues/88) oval photos in People & tags and
+  [#89](https://github.com/Yolo-cell-hash/vaulty/issues/89) small wording, layout and accessibility fixes.
 - Medium, from Round 16: on the website, [#100](https://github.com/Yolo-cell-hash/vaulty/issues/100) a failed reload signing the computer out,
   [#101](https://github.com/Yolo-cell-hash/vaulty/issues/101) unsaved changes lost without asking and
   [#102](https://github.com/Yolo-cell-hash/vaulty/issues/102) the home page contradicting the privacy policy. In the app,
