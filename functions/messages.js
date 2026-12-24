@@ -34,13 +34,13 @@ const provider = (user) => {
 };
 
 /// What to do when someone else may be able to sign in as this person.
-/// Signing out erases the phone's vault, so the recovery key comes first.
+/// Never "sign out", which erases the phone's vault.
 function secureAccount(user) {
   const how = provider(user);
   if (how === 'password') {
     return (
-      'Someone may know your password. Check you have your recovery key, then sign out of Vaulty and choose ' +
-      '“Forgot password?” when you sign back in.'
+      'Someone may know your password. In Vaulty, go to You, then Account, then Change password. Your vault stays on ' +
+      'your phone, and your other phones are signed out within an hour.'
     );
   }
   if (how) return `Someone may be using your ${how} account. Check its security, and sign out any device you don’t know.`;

@@ -54,14 +54,15 @@ The words are in [messages.js](functions/messages.js).
    firebase functions:secrets:set RESEND_API_KEY --project vaulty-e33af
    ```
 
-6. **Switch:** set `EMAILS_ON` to `true` in [email.js](functions/email.js), then deploy. Say yes when it asks about
+6. **App:** release the version with Change password on the Account page first. The new phone email sends people there.
+7. **Switch:** set `EMAILS_ON` to `true` in [email.js](functions/email.js), then deploy. Say yes when it asks about
    retrying failed functions.
 
    ```bash
    firebase deploy --only functions --project vaulty-e33af
    ```
 
-7. **Check with testmail:** sign up in the app with a testmail.app address, and go through all five.
+8. **Check with testmail:** sign up in the app with a testmail.app address, and go through all five.
 
 Resend's free plan sends 100 emails a day and 3,000 a month. Past that, emails are dropped and the function logs show
 `daily_quota_exceeded`. People who already have a vault don't get the welcome.
