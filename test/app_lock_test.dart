@@ -114,6 +114,35 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('nothing can be typed into the vault while it is locked', (tester) async {
+    final text = TextEditingController(text: 'passport');
+    addTearDown(text.dispose);
+    await pump(tester, child: TextField(controller: text));
+    await tester.showKeyboard(find.byType(TextField));
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await leave(tester);
+    await comeBack(tester, after: shortAway);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await leave(tester);
+    await comeBack(tester, after: longAway);
+    await answer(tester, passed: false);
+    expect(locked, findsOneWidget);
+    // It would cover the Unlock button, and type into a field nobody can see.
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
+
+    await tester.tap(find.descendant(of: locked, matching: find.textContaining('Unlock')).last);
+    await frames(tester);
+    await answer(tester, passed: true);
+    expect(locked, findsNothing);
+    expect(text.text, 'passport');
+    await tester.showKeyboard(find.byType(TextField));
+    expect(tester.testTextInput.isVisible, isTrue);
+    await finish(tester);
+  });
+
   testWidgets('covers the vault in the app switcher', (tester) async {
     await pump(tester);
     await go(tester, const [AppLifecycleState.inactive]);

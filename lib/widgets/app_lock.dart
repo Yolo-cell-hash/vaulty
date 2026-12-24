@@ -97,7 +97,9 @@ class _AppLockState extends ConsumerState<AppLock> {
     final locked = settings.onboarded && settings.lockEnabled && !ref.watch(unlockedProvider);
     return Stack(
       children: [
-        widget.child,
+        // The keyboard would come back over the lock screen, and type into a
+        // field nobody can see.
+        ExcludeFocus(excluding: locked, child: widget.child),
         if (locked) const Positioned.fill(child: LockScreen()),
         if (_obscured && !locked) const Positioned.fill(child: PrivacyCover()),
       ],
