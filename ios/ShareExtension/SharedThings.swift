@@ -27,7 +27,7 @@ struct SharedThings {
         opened += 1
         guard opened <= ShareBox.maxFiles else { refuse(.tooMany); continue }
         switch await provider.pdf(type) {
-        case .success(let bytes): add("application/pdf", provider.suggestedName, bytes)
+        case .success(let pdf): add("application/pdf", pdf.name, pdf.bytes)
         case .failure(let why): refuse(why)
         }
       } else if provider.type(of: .image) != nil || provider.canLoadObject(ofClass: UIImage.self) {
@@ -92,15 +92,27 @@ extension NSItemProvider {
     }
   }
 
-  fileprivate func pdf(_ type: String) async -> Result<Data, SharedThings.Refusal> {
-    await file(type) { url -> Result<Data, SharedThings.Refusal>? in
+  fileprivate func pdf(_ type: String) async -> Result<(name: String?, bytes: Data), SharedThings.Refusal> {
+    let suggested = suggestedName
+    return await file(type) { url -> Result<(name: String?, bytes: Data), SharedThings.Refusal>? in
       let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
       if size > ShareBox.maxPdfBytes { return .failure(.pdfTooBig) }
       guard let bytes = try? Data(contentsOf: url) else { return nil }
       // By what's in the file, never its name. Readers accept a little junk
       // before the header, so the app does too.
-      return bytes.prefix(1024).range(of: Data("%PDF-".utf8)) == nil ? .failure(.unreadable) : .success(bytes)
+      guard bytes.prefix(1024).range(of: Data("%PDF-".utf8)) != nil else { return .failure(.unreadable) }
+      return .success((Self.pdfName(suggested, url), bytes))
     } ?? .failure(.unreadable)
+  }
+
+  /// What the PDF is called. Files and Mail suggest no name, but hand over a
+  /// file that has it. An app with only bytes to give may make up an ID, which
+  /// says nothing.
+  private static func pdfName(_ suggested: String?, _ url: URL) -> String? {
+    let own = url.deletingPathExtension().lastPathComponent
+    guard let name = [suggested, own].compactMap({ $0 }).first(where: { !$0.isEmpty && UUID(uuidString: $0) == nil })
+    else { return nil }
+    return name.lowercased().hasSuffix(".pdf") ? name : "\(name).pdf"
   }
 
   /// The photo as the app stores one: upright, no side over 1600, and without

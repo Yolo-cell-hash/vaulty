@@ -27,11 +27,7 @@ final class ShareViewController: UIViewController {
     spinner.stopAnimating()
     button.configuration = Self.look("Done", background: ink, words: onInk)
     if things.isEmpty {
-      return say(
-        "Couldn’t add that",
-        things.refused.contains(.pdfTooBig)
-          ? "That PDF is over 10 MB, the most Vaulty can keep in one file."
-          : "Vaulty takes photos, PDFs and text.")
+      return say("Couldn’t add that", Self.why(things.refused))
     }
     do {
       guard try ShareBox.waiting().count < ShareBox.maxWaiting else {
@@ -44,6 +40,12 @@ final class ShareViewController: UIViewController {
     } catch {
       say("Couldn’t add that", "Try again.")
     }
+  }
+
+  private static func why(_ refused: [SharedThings.Refusal]) -> String {
+    if refused.contains(.pdfTooBig) { return "That PDF is over 10 MB, the most Vaulty can keep in one file." }
+    if refused.contains(.unreadable) { return "Vaulty couldn’t open it. The file may be damaged." }
+    return "Vaulty takes photos, PDFs and text."
   }
 
   /// Done, or Cancel while it's still adding: then nothing is kept.

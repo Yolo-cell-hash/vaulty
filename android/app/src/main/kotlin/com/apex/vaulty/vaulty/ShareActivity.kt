@@ -128,7 +128,11 @@ class ShareActivity : Activity() {
 
         val words = text.toString().trim().take(MAX_TEXT)
         if (files.length() == 0 && words.isEmpty()) {
-            return if ("pdfTooBig" in refused) R.string.share_too_big else R.string.share_unsupported
+            return when {
+                "pdfTooBig" in refused -> R.string.share_too_big
+                "unreadable" in refused -> R.string.share_unreadable
+                else -> R.string.share_unsupported
+            }
         }
         val header = JSONObject()
             .put("version", 1)
@@ -186,8 +190,11 @@ class ShareActivity : Activity() {
             else Found.File("application/pdf", name(uri), bytes)
         }
         photo(bytes)?.let { return Found.File("image/jpeg", name(uri), it) }
-        if (contentResolver.getType(uri) == "text/plain") return Found.Words(bytes.decodeToString().take(MAX_TEXT))
-        return Found.Refused("unsupported")
+        val type = contentResolver.getType(uri).orEmpty()
+        if (type == "text/plain") return Found.Words(bytes.decodeToString().take(MAX_TEXT))
+        // Called a PDF or a photo, but there's none in it.
+        val damaged = type == "application/pdf" || type.startsWith("image/")
+        return Found.Refused(if (damaged) "unreadable" else "unsupported")
     }
 
     /**
