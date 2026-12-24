@@ -284,6 +284,8 @@ enum TravelDoc {
   /// renew by ("Renew passport by 5 Oct"), not when it expires.
   static TravelDoc? of(String title, {String details = ''}) {
     if (_aboutTravelDocRe.hasMatch(title)) return null;
+    // A "visit visa" is a kind of visa, not somewhere to be.
+    if (DateKind.soundsLikeAppointment(title.replaceAll(_visitVisaRe, 'visa'))) return null;
     if (_renewByGivenRe.hasMatch(details) && !DateKind._runsOutRe.hasMatch(details)) return null;
     if (_passportRe.hasMatch(title)) return passport;
     if (_visaRe.hasMatch(title) && !_bankCardRe.hasMatch(title) && !_bankCardRe.hasMatch(details)) return visa;
@@ -292,12 +294,14 @@ enum TravelDoc {
 
   static final _passportRe = RegExp(r'\bpassports?\b', caseSensitive: false);
   static final _visaRe = RegExp(r'\be?-?visas?\b', caseSensitive: false);
+  static final _visitVisaRe = RegExp(r'\bvisit\s+visas?\b', caseSensitive: false);
 
   /// "Passport due 5 Oct", "Visa renewal deadline is 5 Oct", "Renew my passport
-  /// by 5 Oct". Only with a date right after: "Renew online" says nothing.
+  /// by 5 Oct", "To be renewed by 5 Oct". Only with a date right after: "Renew
+  /// online" says nothing. Nor does "Renewed on 1 Jan": that's been done.
   static final _renewByGivenRe = RegExp(
     r'\b(?:(?:passports?|visas?)(?:\s+(?:is|renewal))*\s+(?:due|deadline)|'
-    r'renew(?:al|ed)?\b[^.\n]{0,30}\b(?:by|before|due|on|deadline))\b'
+    r'(?:renew(?:al)?|(?:be|get|have\s+(?:it|this|them))\s+renewed)\b[^.\n]{0,30}\b(?:by|before|due|on|deadline))\b'
     r'[^.\n]{0,20}?(?:\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|next|tomorrow))',
     caseSensitive: false,
   );
@@ -502,7 +506,8 @@ class Memory {
     final doc = travelDoc;
     if (doc == null) return null;
     final by = doc.renewBy(expiryDate!);
-    // A visa for one trip starts with less than that. It's never renewed.
+    // A visa for one trip starts with that or less, 90 days being the usual
+    // stay. It's never renewed.
     if (doc == TravelDoc.visa && daysBetween(createdAt, by) <= 0) return null;
     return by;
   }

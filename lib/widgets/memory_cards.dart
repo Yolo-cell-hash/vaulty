@@ -97,7 +97,14 @@ class HeroCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        [memory.dateCaptions(dateFmt.format).join('\n'), ?memory.milestone].join('  ·  '),
+                        [
+                          [
+                            // The big number counts to the expiry, which still looks far off.
+                            if (memory.needsRenewalNow) memory.countdownText,
+                            ...memory.dateCaptions(dateFmt.format),
+                          ].join('\n'),
+                          ?memory.milestone,
+                        ].join('  ·  '),
                         style: context.type.caption.copyWith(color: fgSoft),
                       ),
                     ],

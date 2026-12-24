@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/capture/draft.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
+import 'package:vaulty/screens/memory_editor_screen.dart';
 import 'package:vaulty/screens/radar_screen.dart';
 import 'package:vaulty/screens/vault_home_screen.dart';
 import 'package:vaulty/services/analytics.dart' show ReminderButton;
@@ -94,7 +95,15 @@ void main() {
       for (final t in ['Passport', 'passport', "Mom's passport", 'Indian Passport number', 'Passports']) {
         expectDoc(t, TravelDoc.passport);
       }
-      for (final t in ['Visa', 'Schengen visa', 'US B1/B2 Visa', 'Japan e-visa', 'eVisa for Vietnam', 'Work visa']) {
+      for (final t in [
+        'Visa',
+        'Schengen visa',
+        'US B1/B2 Visa',
+        'Japan e-visa',
+        'eVisa for Vietnam',
+        'Work visa',
+        'UAE visit visa',
+      ]) {
         expectDoc(t, TravelDoc.visa);
       }
     });
@@ -102,6 +111,9 @@ void main() {
     test('not things about one, or a pet’s', () {
       for (final t in [
         'Passport appointment',
+        'Passport appt',
+        'Visa meeting',
+        'Visit to the visa office',
         'Passport renewal',
         'Passport photos',
         'Visa application fee',
@@ -160,6 +172,9 @@ void main() {
     });
 
     test('is never set for a visa that started with less time than that', () {
+      // The usual short stay is 90 days, so it has just that when it's issued.
+      expect(item('Schengen visa', inDays(90), added: now).renewBy, isNull);
+      expect(item('Work visa', inDays(91), added: now).renewBy, inDays(1));
       final trip = item('Vietnam e-visa', inDays(30), added: now);
       expect(trip.renewBy, isNull);
       expect(trip.earlyOffsets, isEmpty);
@@ -543,6 +558,45 @@ void main() {
     });
   }
 
+  testWidgets('the Up next card says so once it’s time, though the expiry looks far off', (tester) async {
+    window(tester);
+    final p = item('Passport', inDays(170));
+    await show(tester, Scaffold(body: HeroCard(memory: p)), [p]);
+    expect(find.text('Renew now\nExpires ${fmt(inDays(170))}'), findsOneWidget);
+    expect(find.text('170'), findsOneWidget);
+    expect(find.text('days left'), findsOneWidget);
+
+    final car = item('Car insurance', inDays(40));
+    await show(tester, Scaffold(body: HeroCard(memory: car)), [car]);
+    expect(find.textContaining('Renew now'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('the editor goes by what’s typed so far, not by how the item started', (tester) async {
+    window(tester);
+    final m = item(
+      'Car insurance',
+      inDays(900),
+      metadata: const [MetaEntry(id: 'd', key: 'Card', value: '1')],
+    );
+    await show(tester, MemoryEditorScreen(initial: m), [m]);
+    final why = find.textContaining('start early');
+    Future<void> type(String now, String next) async {
+      await tester.enterText(find.widgetWithText(TextField, now), next);
+      await tester.pump();
+    }
+
+    await type('Car insurance', 'Car');
+    expect(why, findsNothing);
+    await type('Car', 'Work visa');
+    expect(why, findsNothing, reason: 'a detail says it’s a bank card');
+    await type('Card', 'Document');
+    expect(why, findsOneWidget);
+    await type('Document', 'Card');
+    expect(why, findsNothing);
+    await finish(tester);
+  });
+
   testWidgets('the reminder sheet shows the earlier ones, and saves only a change', (tester) async {
     window(tester);
     ReminderChoice? choice;
@@ -600,6 +654,7 @@ void main() {
         'Renew passport by 5 Oct 2037',
         'Renew my passport before 5 Oct 2037',
         'Passport must be renewed by 5 Oct 2037',
+        'Passport, get renewed by 5 Oct 2037',
       ]) {
         final m = typed(text);
         expect(m.expiryDate, DateTime(2037, 10, 5), reason: text);
@@ -615,7 +670,14 @@ void main() {
         expect(typed(text).renewBy, DateTime(2037, 4, 5), reason: text);
       }
       // Notes that only talk about renewing say nothing about the date.
-      for (final notes in ['Renew online, takes 3 weeks', 'Renewed on time', 'Fee due at the office']) {
+      for (final notes in [
+        'Renew online, takes 3 weeks',
+        'Renewed on time',
+        'Renewed on 1 Jan 2026',
+        'Was renewed by post on 1 Jan 2026',
+        'Has been renewed on 1 Jan 2026',
+        'Fee due at the office',
+      ]) {
         expect(item('Passport', inDays(900), notes: notes).renewBy, isNotNull, reason: notes);
       }
     });

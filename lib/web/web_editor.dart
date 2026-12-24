@@ -180,8 +180,16 @@ class WebEditorState extends State<WebEditor> {
         expiryDate: _date,
         clearExpiry: _date == null,
         recurrence: _recurrence,
+        metadata: _metadata,
       )
       .renewalText(webDate);
+
+  /// The details as typed so far.
+  List<MetaEntry> get _metadata => [
+    for (final d in _details)
+      if (d.key.text.trim().isNotEmpty || d.value.text.trim().isNotEmpty)
+        MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
+  ];
 
   void _change(VoidCallback fn) => setState(() {
     fn();
@@ -252,11 +260,7 @@ class WebEditorState extends State<WebEditor> {
       expiryDate: _date,
       clearExpiry: _date == null,
       recurrence: _date == null ? Recurrence.none : _recurrence,
-      metadata: [
-        for (final d in _details)
-          if (d.key.text.trim().isNotEmpty || d.value.text.trim().isNotEmpty)
-            MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
-      ],
+      metadata: _metadata,
       tags: [..._tagsFrom(_people.text, TagKind.person), ..._tagsFrom(_tags.text, TagKind.tag)],
     );
     setState(() => _saving = true);

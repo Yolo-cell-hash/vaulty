@@ -133,9 +133,9 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     super.dispose();
   }
 
-  void _touch() {
-    if (!_dirty) setState(() => _dirty = true);
-  }
+  /// Rebuilds every time: what's typed decides whether this is a passport or a
+  /// visa, and so its dates and reminders.
+  void _touch() => setState(() => _dirty = true);
 
   /// Something here would be lost by closing: an edit, or a new item's files.
   bool get _unsaved => _dirty || (widget.isNew && _attachments.isNotEmpty);
@@ -237,6 +237,13 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     return null;
   }
 
+  /// The details as typed so far.
+  List<MetaEntry> get _metadata => [
+    for (final r in _rows)
+      if (r.key.text.trim().isNotEmpty || r.value.text.trim().isNotEmpty)
+        MetaEntry(id: r.id, key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(), value: r.value.text.trim()),
+  ];
+
   Future<void> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) {
@@ -244,15 +251,6 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       return;
     }
     setState(() => _saving = true);
-    final meta = <MetaEntry>[
-      for (final r in _rows)
-        if (r.key.text.trim().isNotEmpty || r.value.text.trim().isNotEmpty)
-          MetaEntry(
-            id: r.id,
-            key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(),
-            value: r.value.text.trim(),
-          ),
-    ];
     final memory = widget.initial.copyWith(
       title: title,
       rawContent: _notes.text.trim(),
@@ -266,7 +264,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       clearReminderOffsets: _reminderOffsets == null,
       reminderMinutes: _reminderMinutes,
       clearReminderMinutes: _reminderMinutes == null,
-      metadata: meta,
+      metadata: _metadata,
       attachments: _attachments,
       tags: _tags,
     );
@@ -446,6 +444,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
             recurrence: _recurrence,
             title: _title.text,
             rawContent: _notes.text,
+            metadata: _metadata,
             remind: _remind,
             reminderOffsets: _reminderOffsets,
             clearReminderOffsets: _reminderOffsets == null,
