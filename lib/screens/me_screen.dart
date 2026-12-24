@@ -115,8 +115,9 @@ class MeScreen extends ConsumerWidget {
                 final ok = await AuthService.authenticate(v ? 'Turn on app lock' : 'Turn off app lock');
                 if (!ok) return;
                 Haptics.success();
-                await notifier.change((s) => s.copyWith(lockEnabled: v));
+                // First, or the lock screen comes up and asks again.
                 if (v) ref.read(unlockedProvider.notifier).set(true);
+                await notifier.change((s) => s.copyWith(lockEnabled: v));
               },
             ),
           ],
