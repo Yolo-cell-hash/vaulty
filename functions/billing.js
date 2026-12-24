@@ -378,10 +378,16 @@ export async function claimPurchase(uid, { store, purchase, restore } = {}, now 
   throw new PurchaseError('invalid', 'unknown store');
 }
 
-/** Lets go of a deleted account's purchases, so its owner can use them on a new one. */
+/**
+ * Lets go of a deleted account's purchases, so its owner can use them on a new
+ * one. In one go: with two clean-ups at once, the slower one could otherwise
+ * delete a purchase that another account has taken over by then.
+ */
 export async function releasePurchases(uid) {
-  const mine = await db().collection('purchases').where('uid', '==', uid).get();
-  await Promise.all(mine.docs.map((d) => d.ref.delete()));
+  await db().runTransaction(async (tx) => {
+    const mine = await tx.get(db().collection('purchases').where('uid', '==', uid));
+    for (const d of mine.docs) tx.delete(d.ref);
+  });
 }
 
 // ── News from the stores ─────────────────────────────────────────────────

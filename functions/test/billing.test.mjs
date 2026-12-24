@@ -21,7 +21,7 @@ const billing = await import('../billing.js');
 const { getAuth } = await import('firebase-admin/auth');
 const { getFirestore } = await import('firebase-admin/firestore');
 
-const { PLUS_QUOTA, PurchaseError, accountTag, claimPurchase, googleNotified, appleNotified, stores, sweepPlans } = billing;
+const { PLUS_QUOTA, PurchaseError, accountTag, claimPurchase, googleNotified, appleNotified, releasePurchases, stores, sweepPlans } = billing;
 const FREE = 250 * 1024 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2027-01-10T12:00:00Z');
@@ -275,6 +275,42 @@ test('a phone still signed in to a deleted account cannot hold on to its plan', 
   assert.deepEqual(await purchases(), []);
   assert.deepEqual(acknowledged, [], 'Google refunds what nobody could use');
   assert.deepEqual(await claimPurchase('b1', { store: 'google', purchase: 't1', restore: true }, NOW), { status: 'active' });
+});
+
+/** Starts [work] and holds it for a moment right after the first thing it looks up. */
+async function heldAfterReading(work) {
+  const query = Object.getPrototypeOf(db().collection('purchases').where('uid', '==', ''));
+  const transaction = await db().runTransaction(async (tx) => Object.getPrototypeOf(tx));
+  const real = [query, transaction].map((proto) => [proto, proto.get]);
+  const putBack = () => real.forEach(([proto, get]) => (proto.get = get));
+  let done;
+  try {
+    await new Promise((read, failed) => {
+      for (const [proto, get] of real) {
+        proto.get = async function (...args) {
+          putBack();
+          const found = await get.apply(this, args);
+          read();
+          await new Promise((r) => setTimeout(r, 500));
+          return found;
+        };
+      }
+      done = work();
+      done.catch(failed);
+    });
+  } finally {
+    putBack();
+  }
+  return { done };
+}
+
+test('a slow clean-up never takes a purchase another account has restored since', async () => {
+  await buyOnPlay('b1');
+  const slow = await heldAfterReading(() => releasePurchases('b1'));
+  await releasePurchases('b1');
+  await claimPurchase('b2', { store: 'google', purchase: 't1', restore: true }, NOW);
+  await slow.done;
+  assert.deepEqual((await purchases()).map((p) => p.uid), ['b2']);
 });
 
 test('on hold and paused have no room; a grace period does', async () => {

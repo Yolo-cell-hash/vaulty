@@ -102,7 +102,8 @@ class PlanNotifier extends Notifier<PlanStep> {
   static Duration restorePatience = const Duration(seconds: 15);
 
   /// Longest a tap waits for the quiet look at launch to finish.
-  static const _launchPatience = Duration(seconds: 5);
+  @visibleForTesting
+  static Duration launchPatience = const Duration(seconds: 5);
 
   /// A paid purchase the server couldn't be asked about is tried again after
   /// each of these, then when the app comes back or next opens.
@@ -114,6 +115,11 @@ class PlanNotifier extends Notifier<PlanStep> {
   String? _uid;
   _Ask? _asked;
   Future<void> _launch = Future.value();
+
+  /// Quiet looks for past purchases that haven't come back yet. The store's
+  /// lists don't say what they answer, so until these are in, an empty one may
+  /// be theirs and doesn't end a restore. Its deadline does, if nothing else.
+  int _looks = 0;
   Future<void> _queue = Future.value();
 
   /// Purchases the server couldn't be asked about, and whether they came from
@@ -129,7 +135,7 @@ class PlanNotifier extends Notifier<PlanStep> {
     if (uid == null) return PlanStep.idle;
     final events = Billing.store.purchases.listen((all) {
       final asked = _asked;
-      final ask = asked != null && asked.open ? asked : null;
+      final ask = asked != null && asked.open && (all.isNotEmpty || _looks == 0) ? asked : null;
       if (ask != null && (all.isNotEmpty || ask.restoring)) ask.storeAnswered();
       _add(uid, all, ask);
     }, onError: (Object e) => debugPrint('store: $e'));
@@ -141,21 +147,27 @@ class PlanNotifier extends Notifier<PlanStep> {
       _unconfirmed.clear();
       _tries = 0;
       _asked?.finish(PlanOutcome.canceled);
+      _asked = null;
       _uid = null;
     });
     // What this phone already paid for: a renewal since last time, or a
     // purchase that was cut off before the server heard of it.
-    _launch = Future(() async {
-      if (_uid != uid) return;
-      try {
-        await Billing.store.restore();
-        // What it found comes in a moment after it says it's done.
-        await Future<void>.delayed(Duration.zero);
-      } on Exception catch (e) {
-        debugPrint('store not asked: $e');
-      }
-    });
+    _launch = Future(() => _uid == uid ? _look() : null);
     return PlanStep.idle;
+  }
+
+  /// Has the store report what it already has, with nobody waiting for it.
+  Future<void> _look() async {
+    _looks++;
+    try {
+      await Billing.store.restore();
+      // What it found comes in a moment after it says it's done.
+      await Future<void>.delayed(Duration.zero);
+    } on Exception catch (e) {
+      debugPrint('store not asked: $e');
+    } finally {
+      _looks--;
+    }
   }
 
   /// Opens the store's sheet for [offer].
@@ -195,7 +207,7 @@ class PlanNotifier extends Notifier<PlanStep> {
       // to lock.
       return await AuthService.guardExternal(() async {
         // What the quiet look at launch finds isn't the answer to this.
-        await _launch.timeout(_launchPatience, onTimeout: () {});
+        await _launch.timeout(launchPatience, onTimeout: () {});
         if (ask.finished) return ask.outcome;
         ask.open = true;
         await open();
@@ -210,8 +222,10 @@ class PlanNotifier extends Notifier<PlanStep> {
       return await ask.outcome;
     } finally {
       ask.finish(PlanOutcome.canceled);
-      if (_asked == ask) _asked = null;
-      if (ref.mounted && state == PlanStep.asking) state = PlanStep.idle;
+      if (_asked == ask) {
+        _asked = null;
+        if (ref.mounted && state == PlanStep.asking) state = PlanStep.idle;
+      }
     }
   }
 
@@ -219,12 +233,13 @@ class PlanNotifier extends Notifier<PlanStep> {
   /// server look at that one, as Restore purchases would. What the store finds
   /// comes in like any other purchase.
   Future<void> _claimOwned(_Ask? ask) async {
-    ask?.restoring = true;
-    ask?.waitForStore(restorePatience, late: PlanOutcome.failed);
+    if (ask == null) return _look();
+    ask.restoring = true;
+    ask.waitForStore(restorePatience, late: PlanOutcome.failed);
     try {
       await Billing.store.restore();
     } on StoreException {
-      ask?.finish(PlanOutcome.failed);
+      ask.finish(PlanOutcome.failed);
     }
   }
 

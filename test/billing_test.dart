@@ -369,6 +369,46 @@ void main() {
       expect(server.asked, [('t1', true)]);
     });
 
+    group('a look at launch slower than anyone waits for', () {
+      late Completer<void> launch;
+
+      setUp(() {
+        final before = PlanNotifier.launchPatience;
+        PlanNotifier.launchPatience = const Duration(milliseconds: 20);
+        addTearDown(() => PlanNotifier.launchPatience = before);
+        launch = store.gate = Completer();
+      });
+
+      test('doesn’t end a restore with its own empty list', () async {
+        final c = await start();
+        final own = store.gate = Completer();
+        PlanOutcome? outcome;
+        final done = c.read(planProvider.notifier).restore().then((o) => outcome = o);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(store.asks, [false, true], reason: 'stopped waiting for the one at launch');
+        launch.complete();
+        await pumpEventQueue();
+        expect(outcome, isNull);
+        expect(c.read(planProvider), PlanStep.asking);
+        store.ownedAfterAsking = [paid];
+        own.complete();
+        await done;
+        expect(outcome, PlanOutcome.active);
+        expect(server.asked, [('t1', true)]);
+      });
+
+      test('nor keeps one that found nothing from ending', () async {
+        restorePatience(const Duration(milliseconds: 20));
+        final c = await start();
+        store.gate = null;
+        expect(await c.read(planProvider.notifier).restore(), PlanOutcome.nothing);
+        launch.complete();
+        await pumpEventQueue();
+        expect(await c.read(planProvider.notifier).restore(), PlanOutcome.nothing);
+        expect(c.read(planProvider), PlanStep.idle);
+      });
+    });
+
     test('a restore the server missed is still a restore when it’s tried again', () async {
       final before = PlanNotifier.retries;
       PlanNotifier.retries = const [Duration(milliseconds: 20)];
