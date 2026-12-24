@@ -124,6 +124,13 @@ void main() {
       expect(ShareRefusal.values.map((r) => r.name), containsAll(said));
     });
 
+    test('says when one will never open, the way the app checks', () {
+      final kotlin = File('android/app/src/main/kotlin/com/apex/vaulty/vaulty/ShareInbox.kt').readAsStringSync();
+      final swift = File('ios/Runner/ShareBridge.swift').readAsStringSync();
+      expect(kotlin, contains('is ShareInbox.Broken) "BROKEN" else "SHARE"'));
+      expect(swift, contains('broken ? "BROKEN" : "SHARE"'));
+    });
+
     test('never lets another app start a second Vaulty over the same vault', () {
       final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
       final activities = RegExp(r'<activity\b.*?</activity>', dotAll: true).allMatches(manifest).map((m) => m[0]!);
@@ -171,6 +178,26 @@ void main() {
       expect(await const ShareInbox().next(), isNull);
       await const ShareInbox().remove('a');
       await const ShareInbox().clear();
+    });
+
+    test('throws away what will never open, and keeps what the phone can’t read right now', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('vaulty/share');
+      final removed = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'remove') removed.add(call.arguments);
+        return switch ((call.method, call.arguments)) {
+          ('waiting', _) => ['1', '2', '3'],
+          ('read', '1') => throw PlatformException(code: 'SHARE', message: 'CocoaError'),
+          ('read', '2') => throw PlatformException(code: 'BROKEN', message: 'CryptoKitError'),
+          ('read', _) => layOut(text: 'Locker 12'),
+          _ => null,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      expect((await const ShareInbox().next())!.id, '3', reason: 'neither is in the way');
+      expect(removed, ['2']);
     });
 
     test('talks to the phone', () async {

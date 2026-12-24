@@ -41,8 +41,11 @@ final class ShareBridge: NSObject, FlutterPlugin {
       do {
         value = try work()
       } catch {
+        // Damaged, or its key is gone: it will never open. Anything else, like a
+        // locked phone, may only be for now.
+        let broken = error is CryptoKitError || (error as? ShareBox.Failure) == .notAShare
         // The kind of failure only, never what was shared.
-        value = FlutterError(code: "SHARE", message: "\(type(of: error))", details: nil)
+        value = FlutterError(code: broken ? "BROKEN" : "SHARE", message: "\(type(of: error))", details: nil)
       }
       DispatchQueue.main.async { result(value) }
     }

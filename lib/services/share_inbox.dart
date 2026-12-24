@@ -90,13 +90,17 @@ class ShareInbox {
           },
   );
 
-  /// The oldest share waiting, or null. One that can't be opened is thrown
-  /// away, or it would be in the way of every share after it.
+  /// The oldest share waiting, or null. One that will never open is thrown
+  /// away. One the phone can't read right now, because it's locked say, is
+  /// passed over and kept.
   Future<Share?> next() async {
     for (final id in await waiting()) {
       try {
         final share = Share.decode(id, await read(id));
         if (!share.isEmpty) return share;
+      } on PlatformException catch (e) {
+        debugPrint('share not read: ${e.code} ${e.message}');
+        if (e.code != 'BROKEN') continue;
       } on Object catch (e) {
         debugPrint('share not opened: ${e.runtimeType}');
       }

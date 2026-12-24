@@ -14,6 +14,7 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Executors
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -93,10 +94,18 @@ object ShareInbox {
         Handler(Looper.getMainLooper()).post { onArrived?.invoke() }
     }
 
-    /** Throws when the share is gone or can't be opened. */
-    fun read(context: Context, id: String): ByteArray {
-        val bytes = file(context, id).readBytes()
-        if (bytes.size <= HEADER_BYTES || bytes[0] != VERSION) throw IOException("Not a share")
+    /** It will never open: damaged, or its key is gone. */
+    class Broken : Exception()
+
+    /** Throws [Broken], or anything else when it only can't be read right now. */
+    fun read(context: Context, id: String): ByteArray = try {
+        open(file(context, id).readBytes())
+    } catch (e: AEADBadTagException) {
+        throw Broken()
+    }
+
+    private fun open(bytes: ByteArray): ByteArray {
+        if (bytes.size <= HEADER_BYTES || bytes[0] != VERSION) throw Broken()
         var at = 1
         fun next(size: Int) = bytes.copyOfRange(at, at + size).also { at += size }
         val wrapIv = next(IV_BYTES)
@@ -172,7 +181,8 @@ class ShareBridge(context: Context, private val channel: MethodChannel) : Method
         } catch (e: Exception) {
             // The kind of failure only, never what was shared.
             Log.w(TAG, "share inbox: ${e.javaClass.simpleName}")
-            main.post { result.error("SHARE", e.javaClass.simpleName, null) }
+            val code = if (e is ShareInbox.Broken) "BROKEN" else "SHARE"
+            main.post { result.error(code, e.javaClass.simpleName, null) }
         }
     }
 
