@@ -125,7 +125,10 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
     return ok;
   }
 
-  void _onChanged(String text) => setState(() => _parsed = _parser.parseText(text));
+  void _onChanged(String text) {
+    setState(() => _parsed = _parser.parseText(text));
+    _draft.changed();
+  }
 
   Future<void> _save() async {
     if (_parsed.isEmpty || _saving) return;

@@ -130,7 +130,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   @override
   void initState() {
     super.initState();
-    _draft; // Starts listening.
+    _draft?.changed(); // From text to an item.
     if (widget.pickDateFirst) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _pickDate();
@@ -150,6 +150,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   }
 
   void _touch() {
+    _draft?.changed();
     if (!_dirty) setState(() => _dirty = true);
   }
 

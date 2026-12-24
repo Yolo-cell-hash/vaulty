@@ -286,6 +286,37 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('it is kept while typing, not only on the way out', variant: phones, (tester) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextField), 'Visa expires 4 May');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+    await tester.pump(const Duration(milliseconds: 300));
+    await filesWritten(tester);
+    expect(files(), isEmpty, reason: 'still typing');
+    await tester.pump(const Duration(milliseconds: 300));
+    await filesWritten(tester);
+    expect((await waiting(tester))?.text, 'Visa expires 4 May 2031');
+
+    await tester.tap(find.text('Edit details'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+    await filesWritten(tester);
+    expect((await waiting(tester))?.item?.expiryDate, DateTime(2031, 5, 4), reason: 'in the editor');
+    await tester.enterText(find.byType(TextField).first, 'US visa');
+    await tester.pump(const Duration(milliseconds: 600));
+    await filesWritten(tester);
+    expect((await waiting(tester))?.item?.title, 'US visa');
+    expect(files(), hasLength(1));
+
+    await tester.tap(find.text('Save to vault'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await filesWritten(tester);
+    expect(files(), isEmpty, reason: 'saved');
+    await end(tester);
+  });
+
   group('text that is still waiting (#118)', () {
     const kept = TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031');
 

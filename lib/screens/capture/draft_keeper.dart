@@ -20,7 +20,18 @@ class DraftKeeper {
   /// The draft isn't this screen's any more.
   bool _done = false;
 
+  Timer? _soon;
+
+  /// Something was typed or changed. It's kept at the next pause, as iOS can
+  /// freeze the app before a draft that's only begun on the way out is written.
+  void changed() {
+    if (_done) return;
+    _soon?.cancel();
+    _soon = Timer(const Duration(milliseconds: 500), _keep);
+  }
+
   void _keep() {
+    _soon?.cancel();
     if (_done) return;
     final draft = unsaved(_id);
     unawaited(draft == null ? DraftStore.clear(_id) : DraftStore.save(draft));
@@ -30,12 +41,14 @@ class DraftKeeper {
   /// be opened again before that.
   void finish() {
     _done = true;
+    _soon?.cancel();
     unawaited(DraftStore.clear(_id));
   }
 
   /// For the next screen, which keeps the same draft from here on.
   String handOver() {
     _done = true;
+    _soon?.cancel();
     return _id;
   }
 
