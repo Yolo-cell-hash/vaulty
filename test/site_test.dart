@@ -147,6 +147,20 @@ void main() {
     expect(page('/privacy/'), isNot(contains('class="choices"')));
   });
 
+  test('the home page and the privacy policy agree (#102)', () {
+    final home = page('/'), privacy = page('/privacy/');
+    // Usage data is on until turned off outside Europe, and an encrypted copy
+    // of every vault is kept on the server.
+    expect(privacy, contains('elsewhere it is on until you turn it off'));
+    expect(home, contains('on until you turn it off'));
+    expect(home, isNot(contains('only if you allow it')));
+    expect(home, isNot(contains('stays on your phone')));
+    // What the vault page loads from Google, by name.
+    for (final host in ['www.gstatic.com', 'fonts.gstatic.com']) {
+      expect(privacy, contains(host));
+    }
+  });
+
   test('store buttons go nowhere until Vaulty is listed', () {
     final home = page('/');
     expect(home, contains('role="link" aria-disabled="true"'));

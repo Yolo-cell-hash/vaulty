@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
+import '../services/private_clipboard.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -96,11 +97,31 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     _peek = false;
   });
 
-  void _copy(String value) {
-    Clipboard.setData(ClipboardData(text: value));
+  Future<void> _copy(Memory m, String value) async {
+    final toast = toaster(context);
+    await PrivateClipboard.copy(value, secret: m.isSensitive);
     Analytics.track(UsageEvent.detailCopied());
-    showToast(context, 'Copied', icon: G.copy);
+    toast(m.isSensitive ? 'Copied. Paste it within 2 minutes.' : 'Copied', icon: G.copy);
   }
+
+  /// The notes' own "Copy", for the part that's selected. The usual one would
+  /// put it on show.
+  Widget _notesMenu(Memory m, BuildContext context, EditableTextState notes) =>
+      AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: notes.contextMenuAnchors,
+        buttonItems: [
+          for (final b in notes.contextMenuButtonItems)
+            b.type != ContextMenuButtonType.copy
+                ? b
+                : b.copyWith(
+                    onPressed: () {
+                      final TextEditingValue(:text, :selection) = notes.textEditingValue;
+                      notes.hideToolbar();
+                      if (selection.isValid && !selection.isCollapsed) _copy(m, selection.textInside(text));
+                    },
+                  ),
+        ],
+      );
 
   Future<void> _archive(Memory m) async {
     if (!mounted || blockedWhileReadOnly(context)) return;
@@ -161,6 +182,8 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    // For the countdown.
+    ref.watch(todayProvider);
     final m = _find();
     if (m == null) {
       return Scaffold(
@@ -269,7 +292,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
                       entry: m.metadata[i],
                       hidden: hidden,
                       onReveal: () => _show(m),
-                      onCopy: hidden ? null : () => _copy(m.metadata[i].value),
+                      onCopy: hidden ? null : () => _copy(m, m.metadata[i].value),
                     ),
                   ],
                 ],
@@ -324,7 +347,11 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               semanticLabel: hidden ? 'Hidden notes. Show' : null,
               child: hidden
                   ? MaskedValue(value: m.rawContent, hidden: true, style: context.type.body)
-                  : SelectableText(m.rawContent, style: context.type.body),
+                  : SelectableText(
+                      m.rawContent,
+                      style: context.type.body,
+                      contextMenuBuilder: (context, notes) => _notesMenu(m, context, notes),
+                    ),
             ),
           ],
           if (m.hasExpiry && !m.isArchived) ...[
