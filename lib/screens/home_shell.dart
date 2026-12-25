@@ -56,8 +56,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void initState() {
     super.initState();
-    Analytics.show(_screens[_tab]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      ScreenObserver.firstPage(ModalRoute.of(context), _screens[_tab]);
       ref.read(settingsProvider.notifier).change((s) => s.withStreakTick(DateTime.now()));
       _onceSettledIn();
     });

@@ -156,8 +156,13 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     return !await CalendarService.leftBehind();
   }
 
-  /// Re-plans every reminder (e.g. after the default time changes).
-  void reschedule() => _schedule(_items);
+  /// Re-plans every reminder (e.g. after the default time changes, or one was
+  /// put off from its button). The vault itself stays as it is, so an item's
+  /// page has to be told to read its reminders again (#133).
+  void reschedule() {
+    _schedule(_items);
+    ref.invalidate(remindersProvider);
+  }
 
   /// What the vault lists: everything but people's profiles and groups, which
   /// only [profilesProvider] and [groupsProvider] show. Sync sees them

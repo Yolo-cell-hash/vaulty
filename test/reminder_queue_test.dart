@@ -3,12 +3,19 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/data/memory_repository.dart';
+import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/services/analytics.dart' show ReminderButton;
+import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/reminder_store.dart';
+import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/state/vault_state.dart';
 
 /// Bringing the phone's reminders in line with the vault must never lose one
 /// that's due (#104), on Android or on iOS.
@@ -359,6 +366,82 @@ void main() {
     expect((await tap).renewed, isTrue);
     await pumpEventQueue();
     expect(phone.shownItems, ['visa']);
+  });
+
+  test('an app that’s open hears of a reminder put off from its button (#133)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final phone = _Phone(android: false);
+    FlutterLocalNotificationsPlatform.instance = IOSFlutterLocalNotificationsPlugin();
+    messenger.setMockMethodCallHandler(_Phone.channel, phone.handle);
+    final dir = Directory.systemTemp.createTempSync('reminders');
+    ReminderStore.supportDirectory = () async => dir;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_Phone.channel, null);
+      debugDefaultTargetPlatformOverride = null;
+      dir.deleteSync(recursive: true);
+    });
+    final saved = <int>[];
+    final app = NotificationService.putOffs().listen((_) async => saved.add((await ReminderStore.snoozes()).length));
+    addTearDown(app.cancel);
+    final bill = noteFor(item('bill', DateTime(2027)), 0);
+    await onReminderButton(
+      NotificationResponse(
+        notificationResponseType: NotificationResponseType.selectedNotificationAction,
+        id: phone.id(1),
+        actionId: 'later_tomorrow',
+        payload: bill.encode(),
+      ),
+    );
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(saved, [1], reason: 'told once, after it was saved');
+  });
+
+  test('an open item lists a reminder that was put off from its button (#133)', () async {
+    sqfliteFfiInit();
+    Future<Database> open() => databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        version: VaultDatabase.schemaVersion,
+        onConfigure: VaultDatabase.onConfigure,
+        onCreate: VaultDatabase.onCreate,
+        onUpgrade: VaultDatabase.onUpgrade,
+        onOpen: VaultDatabase.onOpen,
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    FlutterSecureStorage.setMockInitialValues({});
+    final dir = Directory.systemTemp.createTempSync('reminders');
+    ReminderStore.supportDirectory = () async => dir;
+    AttachmentStore.supportDirectory = () async => dir;
+    VaultDatabase.useForTesting(await open(), reopen: open);
+    initialSettings = const AppSettings(onboarded: true);
+    final phone = _Phone(android: false);
+    FlutterLocalNotificationsPlatform.instance = IOSFlutterLocalNotificationsPlugin();
+    messenger.setMockMethodCallHandler(_Phone.channel, phone.handle);
+    final container = ProviderContainer();
+    addTearDown(() async {
+      container.dispose();
+      (await VaultDatabase.instance).close();
+      messenger.setMockMethodCallHandler(_Phone.channel, null);
+      debugDefaultTargetPlatformOverride = null;
+      dir.deleteSync(recursive: true);
+    });
+
+    final now = DateTime.now();
+    final bill = item('bill', DateTime(now.year, now.month, now.day - 2));
+    await container.read(vaultProvider.future);
+    final vault = container.read(vaultProvider.notifier);
+    await vault.save(bill);
+    // The page, open all along.
+    container.listen(remindersProvider('bill'), (_, _) {});
+    expect(await container.read(remindersProvider('bill').future), isEmpty, reason: 'all of them have passed');
+
+    await NotificationService.putOff('later_tomorrow', noteFor(bill, 0).encode(), shownId: phone.id(1));
+    // What coming back to the app does.
+    vault.reschedule();
+    final listed = (await container.read(remindersProvider('bill').future)).single.scheduledFor;
+    expect(DateTime(listed.year, listed.month, listed.day), DateTime(now.year, now.month, now.day + 1));
   });
 }
 

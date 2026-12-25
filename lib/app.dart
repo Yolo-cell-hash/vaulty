@@ -42,6 +42,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   late final AppLifecycleListener _lifecycle;
   final _screens = ScreenObserver();
   StreamSubscription<ReminderTap>? _taps;
+  StreamSubscription<void>? _putOffs;
   Timer? _nextToday;
 
   @override
@@ -51,6 +52,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     // Tapping a reminder opens the memory it's about, whether the app was
     // running (stream) or launched by the tap.
     _taps = NotificationService.taps.listen(_openFromNotification);
+    _putOffs = NotificationService.putOffs().listen((_) => _onPutOff());
     unawaited(_openLaunchNotification());
     _watchToday();
   }
@@ -78,6 +80,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   @override
   void dispose() {
     _taps?.cancel();
+    _putOffs?.cancel();
     _nextToday?.cancel();
     _lifecycle.dispose();
     super.dispose();
@@ -130,6 +133,18 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     // One that was saved but never scheduled comes back whatever that choice.
     if (!newDay && !tapped && !moved && !await NotificationService.lostSnooze()) return;
     if (mounted && ref.read(vaultProvider).hasValue) ref.read(vaultProvider.notifier).reschedule();
+  }
+
+  /// Someone pressed "Remind me later" on a banner over the app: whatever is
+  /// open lists the new reminder right away (#133). Out of sight there's no
+  /// hurry, and [_catchUp] does it once the app is back.
+  void _onPutOff() {
+    final hidden = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => true,
+      _ => false,
+    };
+    if (hidden || !ref.read(settingsProvider).onboarded || !ref.read(vaultProvider).hasValue) return;
+    ref.read(vaultProvider.notifier).reschedule();
   }
 
   void _onLifecycle(AppLifecycleState s) {

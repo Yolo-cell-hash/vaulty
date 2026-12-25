@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 ///
 /// Android draws what was copied on the screen, and the keyboard offers it in
 /// any app, unless the app says it's private: then both show dots (#108).
+/// Before Android 13 they take no notice, so the message says so (#134).
 /// Something secret also leaves the clipboard after [lifetime]. On iOS the
 /// system sees to that, and keeps it off the person's other devices.
 ///
@@ -17,8 +18,13 @@ abstract final class PrivateClipboard {
   /// that mention it say "2 minutes".
   static const lifetime = Duration(minutes: 2);
 
+  /// Said instead of the usual message about a secret when [copy] returns true.
+  static const mayShow = 'Copied for 2 minutes. Your keyboard may show it.';
+
   /// [secret]: the recovery key, or anything in an item marked as a secret.
-  static Future<void> copy(String text, {required bool secret}) async {
+  ///
+  /// True when this phone's keyboard may show what was copied.
+  static Future<bool> copy(String text, {required bool secret}) async {
     final native =
         !kIsWeb &&
         switch (defaultTargetPlatform) {
@@ -29,12 +35,13 @@ abstract final class PrivateClipboard {
         };
     if (native) {
       try {
-        await _channel.invokeMethod<void>('copy', {'text': text, if (secret) 'seconds': lifetime.inSeconds});
-        return;
+        return await _channel.invokeMethod<bool>('copy', {'text': text, if (secret) 'seconds': lifetime.inSeconds}) ??
+            false;
       } on Object catch (e) {
         debugPrint('private copy failed: $e');
       }
     }
     await Clipboard.setData(ClipboardData(text: text));
+    return false;
   }
 }

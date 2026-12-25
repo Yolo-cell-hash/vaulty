@@ -99,9 +99,13 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
 
   Future<void> _copy(Memory m, String value) async {
     final toast = toaster(context);
-    await PrivateClipboard.copy(value, secret: m.isSensitive);
+    final mayShow = await PrivateClipboard.copy(value, secret: m.isSensitive);
     Analytics.track(UsageEvent.detailCopied());
-    toast(m.isSensitive ? 'Copied. Paste it within 2 minutes.' : 'Copied', icon: G.copy);
+    toast(switch (m.isSensitive) {
+      true when mayShow => PrivateClipboard.mayShow,
+      true => 'Copied. Paste it within 2 minutes.',
+      false => 'Copied',
+    }, icon: G.copy);
   }
 
   /// The notes' own "Copy", for the part that's selected. The usual one would
