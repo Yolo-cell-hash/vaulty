@@ -136,6 +136,7 @@ Other Play Console items:
 | Photos and PDFs | Only sealed on the phone, to Cloud Storage for Firebase. A PDF's file name goes inside its sealed item. |
 | Paid plan | The store's proof of purchase goes to our server, which checks it with Google or against Apple's signature and keeps the store, plan, dates and purchase number. The store gets a one-way code made from the account ID. |
 | Invitations | A friend's code goes to our server, which keeps the account's own code and which account invited it. The app never reads contacts: sharing goes through the phone's share sheet. |
+| Things shared from another app | Never, until saved as an item. Encrypted on the phone while they wait. |
 | Vault key | Only sealed under the recovery key, to Firestore; also to iCloud Keychain (iPhone) or Block Store (Android), in the user's own account |
 | Device approval request | To Firestore: a public key, "An iPhone"/"An Android phone", a time; deleted after use |
 | OCR text | Never, except as part of a sealed item |

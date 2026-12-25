@@ -37,12 +37,14 @@ class RadarScreen extends ConsumerWidget {
           if (!alreadyInVault(memoryFromEvent(e), all)) e,
     ];
     final groups = <(String, List<Memory>)>[
-      ('Overdue', radar.where((m) => m.daysLeft! < 0).toList()),
-      ('Next 2 weeks', radar.where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 14).toList()),
-      ('Next 2 months', radar.where((m) => m.daysLeft! > 14 && m.daysLeft! <= 60).toList()),
-      ('Later', radar.where((m) => m.daysLeft! > 60).toList()),
+      ('Overdue', radar.where((m) => m.dueIn! < 0).toList()),
+      ('Next 2 weeks', radar.where((m) => m.dueIn! >= 0 && m.dueIn! <= 14).toList()),
+      ('Renew now', radar.where((m) => m.needsRenewalNow).toList()),
+      ('Next 2 months', radar.where((m) => m.dueIn! > 14 && m.dueIn! <= 60).toList()),
+      ('Later', radar.where((m) => m.dueIn! > 60 && !m.needsRenewalNow).toList()),
     ];
     final urgent = groups[0].$2.length + groups[1].$2.length;
+    final soon = groups[2].$2.length + groups[3].$2.length;
 
     return PageScrollView(
       slivers: [
@@ -77,11 +79,11 @@ class RadarScreen extends ConsumerWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _Stat(value: groups[2].$2.length, label: 'Soon'),
+                      child: _Stat(value: soon, label: 'Soon'),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _Stat(value: groups[3].$2.length, label: 'Later'),
+                      child: _Stat(value: groups[4].$2.length, label: 'Later'),
                     ),
                   ],
                 ),
@@ -104,7 +106,7 @@ class RadarScreen extends ConsumerWidget {
         else
           for (final (i, (title, items)) in groups.indexed) ...[
             // After what's overdue or close, before what can wait.
-            if (i == 2 && events.isNotEmpty) ...[
+            if (i == 3 && events.isNotEmpty) ...[
               const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(Space.page, 30, Space.page, 10),

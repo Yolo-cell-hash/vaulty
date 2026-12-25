@@ -23,6 +23,7 @@ import '../widgets/update_prompt.dart';
 import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
 import 'capture/quick_capture_screen.dart';
+import 'capture/shared_items.dart';
 import 'invite_screen.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
@@ -46,6 +47,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final _scrolls = List.generate(4, (_) => ScrollController());
 
   bool _settledIn = false;
+  final _shared = GlobalKey<SharedItemsState>();
 
   bool _toldAboutCode = false;
 
@@ -63,7 +65,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   /// Once per launch, after the intro and any unlock, so nothing sits on top
-  /// of the lock screen. First any text that was being typed when the phone
+  /// of the lock screen. First anything shared from another app, which is what
+  /// the person just did, then any text that was being typed when the phone
   /// closed the app. Then the question about usage data, where it has to be
   /// asked, and the update check, which itself runs about once a day.
   void _onceSettledIn() {
@@ -72,7 +75,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (!ref.read(splashDoneProvider) || locked) return;
     _settledIn = true;
     unawaited(() async {
-      await Future.wait([_pickUpDraft(), Future<void>.delayed(const Duration(seconds: 2))]);
+      final quiet = Future<void>.delayed(const Duration(seconds: 2));
+      await _shared.currentState?.settled;
+      await _pickUpDraft();
+      await quiet;
       if (mounted) await askAboutUsage(context, ref);
       if (mounted) await checkForUpdate(context, ref);
     }());
@@ -180,21 +186,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmClose();
       },
-      child: PrimaryScrollController(
-        controller: _scrolls[_tab],
-        child: Scaffold(
-          extendBody: true,
-          body: IndexedStack(
-            index: _tab,
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                PrimaryScrollController(
-                  controller: _scrolls[i],
-                  child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
-                ),
-            ],
+      child: SharedItems(
+        key: _shared,
+        child: PrimaryScrollController(
+          controller: _scrolls[_tab],
+          child: Scaffold(
+            extendBody: true,
+            body: IndexedStack(
+              index: _tab,
+              children: [
+                for (var i = 0; i < tabs.length; i++)
+                  PrimaryScrollController(
+                    controller: _scrolls[i],
+                    child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
+                  ),
+              ],
+            ),
+            bottomNavigationBar: _FloatingNav(
+              index: _tab,
+              onSelect: _select,
+              onCapture: () => showCaptureSheet(context),
+            ),
           ),
-          bottomNavigationBar: _FloatingNav(index: _tab, onSelect: _select, onCapture: () => showCaptureSheet(context)),
         ),
       ),
     );

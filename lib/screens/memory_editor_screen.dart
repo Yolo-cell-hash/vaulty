@@ -70,7 +70,7 @@ class MemoryEditorScreen extends ConsumerStatefulWidget {
   final Memory initial;
   final bool isNew;
 
-  /// [initial] holds something the person typed, so closing asks first even if
+  /// [initial] holds something typed or shared, so closing asks first even if
   /// nothing is changed here.
   final bool unsaved;
   final String? notice;
@@ -149,9 +149,11 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     super.dispose();
   }
 
+  /// Rebuilds every time: what's typed decides whether this is a passport or a
+  /// visa, and so its dates and reminders.
   void _touch() {
     _draft?.changed();
-    if (!_dirty) setState(() => _dirty = true);
+    setState(() => _dirty = true);
   }
 
   /// Something here would be lost by closing: an edit, or a new item's files.
@@ -165,7 +167,9 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
-      message: 'What you’ve typed here won’t be saved.',
+      message: widget.source == CaptureSource.shared
+          ? 'What you shared won’t be saved.'
+          : 'What you’ve typed here won’t be saved.',
       confirm: 'Discard',
       destructive: true,
     );
@@ -258,6 +262,14 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     return null;
   }
 
+  /// The details as typed so far.
+  List<MetaEntry> get _metadata => [
+    for (final r in _rows)
+      // A label alone, such as one left blank in a template, isn't kept (#87).
+      if (r.value.text.trim().isNotEmpty)
+        MetaEntry(id: r.id, key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(), value: r.value.text.trim()),
+  ];
+
   /// The item as it stands on this page.
   Memory get _edited => widget.initial.copyWith(
     title: _title.text.trim(),
@@ -272,16 +284,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     clearReminderOffsets: _reminderOffsets == null,
     reminderMinutes: _reminderMinutes,
     clearReminderMinutes: _reminderMinutes == null,
-    metadata: [
-      for (final r in _rows)
-        // A label alone, such as one left blank in a template, isn't kept (#87).
-        if (r.value.text.trim().isNotEmpty)
-          MetaEntry(
-            id: r.id,
-            key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(),
-            value: r.value.text.trim(),
-          ),
-    ],
+    metadata: _metadata,
     attachments: [..._attachments],
     tags: [..._tags],
   );
@@ -473,6 +476,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
             recurrence: _recurrence,
             title: _title.text,
             rawContent: _notes.text,
+            metadata: _metadata,
             remind: _remind,
             reminderOffsets: _reminderOffsets,
             clearReminderOffsets: _reminderOffsets == null,
@@ -547,12 +551,16 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
               style: context.type.caption,
             ),
           ],
+          if (preview!.renewalText(dateFmt.format) case final text?) ...[
+            const SizedBox(height: 8),
+            Text(text, style: context.type.caption),
+          ],
           const SizedBox(height: 12),
           VCard(
             padding: EdgeInsets.zero,
             child: ListRow(
               title: 'Reminders',
-              subtitle: preview!.reminderSummary(defaults),
+              subtitle: preview.reminderSummary(defaults),
               glyph: _remind ? G.bell : G.eyeOff,
               onTap: () async {
                 final choice = await showReminderSheet(
@@ -562,6 +570,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                   minutes: _reminderMinutes,
                   remind: _remind,
                   recurrence: _recurrence,
+                  early: preview.earlyOffsets,
                 );
                 if (choice == null) return;
                 setState(() {

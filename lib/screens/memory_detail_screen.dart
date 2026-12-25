@@ -164,6 +164,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
       minutes: m.reminderMinutes,
       remind: m.remind,
       recurrence: m.recurrence,
+      early: m.earlyOffsets,
     );
     if (choice == null || !mounted) return;
     await ref
@@ -399,8 +400,11 @@ class _Countdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    final days = memory.daysLeft!;
+    final days = memory.dueIn!;
     final u = memory.urgency!;
+    final renewing = memory.isRenewalAhead;
+    // Close enough that renewing is the thing to do here.
+    final actNow = days <= 60 || memory.needsRenewalNow;
     final color = u == Urgency.chill ? c.acid : u.color(c);
     final progress = days < 0 ? 1.0 : (1 - days / memory.recurrence.days).clamp(0.02, 1.0);
     const fg = Colors.white;
@@ -477,6 +481,13 @@ class _Countdown extends StatelessWidget {
               memory.dateCaption(DateFormat('EEEE, d MMMM yyyy').format),
               style: context.type.body.copyWith(color: fg),
             ),
+            if (memory.renewalNote case final note?) ...[
+              const SizedBox(height: 4),
+              Text(
+                [if (renewing) '${memory.renewalExpiry(DateFormat('d MMMM yyyy').format)}.', note].join(' '),
+                style: context.type.caption.copyWith(color: fgSoft),
+              ),
+            ],
             if (memory.isRecurring) ...[
               const SizedBox(height: 2),
               Text(
@@ -494,7 +505,7 @@ class _Countdown extends StatelessWidget {
                   height: 50,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: days <= 60 ? Colors.white : Colors.white.withValues(alpha: .16),
+                    color: actNow ? Colors.white : Colors.white.withValues(alpha: .16),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: Colors.white.withValues(alpha: .4)),
                   ),
@@ -502,11 +513,11 @@ class _Countdown extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      VIcon(G.repeat, size: 19, color: days <= 60 ? const Color(0xFF1F8A5B) : fg),
+                      VIcon(G.repeat, size: 19, color: actNow ? const Color(0xFF1F8A5B) : fg),
                       const SizedBox(width: 9),
                       Text(
                         'Renewed it',
-                        style: context.type.button.copyWith(color: days <= 60 ? const Color(0xFF151419) : fg),
+                        style: context.type.button.copyWith(color: actNow ? const Color(0xFF151419) : fg),
                       ),
                     ],
                   ),
@@ -589,14 +600,23 @@ class _Reminders extends ConsumerWidget {
                 children: [
                   VIcon(G.bell, size: 18, color: c.inkSoft),
                   const SizedBox(width: 16),
+                  // One line where it fits; the lead time drops below when
+                  // large text needs the width.
                   Expanded(
-                    child: Text(DateFormat('EEE d MMM yyyy').format(items[i].scheduledFor), style: context.type.body),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Text(DateFormat('EEE d MMM yyyy').format(items[i].scheduledFor), style: context.type.body),
+                        Text(switch (items[i].offsetDays) {
+                          -1 => '1 day after',
+                          final d when d < 0 => '${-d} days after',
+                          final d => offsetLabel(d).toLowerCase(),
+                        }, style: context.type.mono(12.5, c.inkSoft)),
+                      ],
+                    ),
                   ),
-                  Text(switch (items[i].offsetDays) {
-                    0 => 'on the day',
-                    final d when d < 0 => '${-d}d after',
-                    final d => '${d}d before',
-                  }, style: context.type.mono(12.5, c.inkSoft)),
                 ],
               ),
             ),

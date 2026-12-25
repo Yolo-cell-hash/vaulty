@@ -62,7 +62,7 @@ enum AppScreen {
 }
 
 /// Where a new item came from.
-enum CaptureSource { typed, camera, photos, pdf, template, example, personPage }
+enum CaptureSource { typed, camera, photos, pdf, template, example, personPage, shared }
 
 enum ScanResult { nothing, text, date, failed }
 

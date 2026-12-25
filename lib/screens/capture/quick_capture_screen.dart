@@ -71,15 +71,19 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
 
   late final _draft = DraftKeeper(
     id: widget._draftId,
-    unsaved: (id) => _unsaved ? TypedDraft(id: id, text: _controller.text, source: widget.source) : null,
+    unsaved: (id) => _unsaved && !_shared ? TypedDraft(id: id, text: _controller.text, source: widget.source) : null,
   );
 
-  /// Something typed here would be lost by closing. A prefill or an example
-  /// is a tap away, so that isn't.
+  /// Shared from another app. It waits in the share inbox until this closes, so
+  /// it needs no draft, and mustn't touch the one kept from "Type it".
+  bool get _shared => widget.source == CaptureSource.shared;
+
+  /// Something typed here would be lost by closing, and so would something
+  /// shared. A prefill or an example is a tap away, so that isn't.
   bool get _unsaved {
     final text = _controller.text.trim();
     if (text.isEmpty || _examples.contains(text)) return false;
-    return widget._draftId != null || text != widget.initialText.trim();
+    return widget._draftId != null || _shared || text != widget.initialText.trim();
   }
 
   /// Prefills from a person/tag page want the keyboard up; examples don't.
@@ -114,7 +118,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
-      message: 'What you’ve typed here won’t be saved.',
+      message: _shared ? 'What you shared won’t be saved.' : 'What you’ve typed here won’t be saved.',
       confirm: 'Discard',
       destructive: true,
     );
@@ -152,16 +156,15 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
 
   void _fineTune() {
     final unsaved = _unsaved, draftId = _draft.handOver();
-    Navigator.of(context).pushReplacement(
-      screenRoute<void>(
-        AppScreen.editor,
-        (_) => MemoryEditorScreen(
-          initial: memoryFromParsed(_parsed, known: _known),
-          isNew: true,
-          unsaved: unsaved,
-          source: widget.source,
-          draftId: draftId,
-        ),
+    nextStep(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(
+        initial: memoryFromParsed(_parsed, known: _known),
+        isNew: true,
+        unsaved: unsaved,
+        source: widget.source,
+        draftId: _shared ? null : draftId,
       ),
     );
   }
@@ -330,12 +333,22 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        [dateFmt.format(draft.nextDate!), ?draft.milestone].join('  ·  '),
+                        [
+                          if (draft.renewBy == null)
+                            dateFmt.format(draft.nextDate!)
+                          else
+                            ...draft.dateCaptions(dateFmt.format),
+                          ?draft.milestone,
+                        ].join('  ·  '),
                         style: context.type.caption,
                       ),
                     ),
                   ],
                 ),
+                if (draft.renewalNote case final note?) ...[
+                  const SizedBox(height: 6),
+                  Text(note, style: context.type.caption),
+                ],
                 const SizedBox(height: 6),
                 Text(
                   draft.reminderSummary(ref.watch(settingsProvider).reminders),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
@@ -39,6 +40,20 @@ class OcrService {
   }
 
   static Future<String> recognize(File image) => _read(InputImage.fromFilePath(image.path));
+
+  /// Reads a photo held in memory, without it ever becoming a file.
+  static Future<String> recognizePhoto(Uint8List photo) async {
+    final codec = await ui.instantiateImageCodec(photo);
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    try {
+      final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (rgba == null) return '';
+      return await recognizePixels(rgba.buffer.asUint8List(), width: image.width, height: image.height);
+    } finally {
+      image.dispose();
+    }
+  }
 
   /// Reads a picture held in memory, as raw RGBA: a scanned PDF's page is
   /// drawn and read without ever becoming a file.
