@@ -70,7 +70,6 @@ void main() {
         isNull,
       );
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': 41}), isNull);
-      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': PhotoSync.maxSealedBytes + 1}), isNull);
       expect(ref({'id': '', 'mimeType': 'image/jpeg', 'key': key, 'size': 100}), isNull);
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': 'not base64!', 'size': 100}), isNull);
     });
@@ -229,6 +228,26 @@ void main() {
     expect(photos.stored[uid]!.keys, [p1]);
     await b.sync(uid);
     expect(b.photoOf('m1', p1), jpeg(1, 1000));
+  });
+
+  test('a file too big for this version is never lost from its item', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.photoSync.upload(uid, a.mine.values.toList());
+    // As a newer version with a higher limit would list it.
+    final big = (await a.photoLedger.entries(uid))[p1]!.copyWith(size: PhotoSync.maxSealedBytes + 1);
+    await a.photoLedger.put(uid, big);
+    await a.sync(uid);
+
+    final r = await b.sync(uid);
+    expect((r.down.downloaded, r.down.unreadable, r.down.stopped), (1, 1, null), reason: 'the others still arrive');
+    expect(b.mine['m1']!.attachments.map((x) => (x.id, x.isPending)), [(p1, true), (p2, false)]);
+
+    b.put(b.mine['m1']!.copyWith(title: 'Renamed here', updatedAt: DateTime.utc(2026, 7, 1)));
+    await b.sync(uid);
+    await a.sync(uid);
+    expect(a.mine['m1']!.title, 'Renamed here');
+    expect(a.mine['m1']!.attachments.map((x) => x.id), [p1, p2]);
+    expect(photos.stored[uid]!.keys, [p1, p2]);
   });
 
   group('a PDF', () {

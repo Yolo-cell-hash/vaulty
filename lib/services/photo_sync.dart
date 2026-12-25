@@ -244,6 +244,10 @@ class PhotoSync {
           missing++;
           continue;
         }
+        if (record.size > maxSealedBytes) {
+          unreadable++; // From a newer version with a higher limit.
+          continue;
+        }
         if (cache != null && !m.isProfile && used + record.size > cacheBytes) {
           await cache.markCloud(a.id, bytes: record.size);
           inAccount++;
@@ -319,6 +323,7 @@ class PhotoSync {
   Future<({Uint8List? bytes, PhotoFetch result})> fetchBytes(String uid, Attachment a) async {
     final record = (await ledger.entries(uid))[a.id];
     if (record == null) return (bytes: null, result: PhotoFetch.missing);
+    if (record.size > maxSealedBytes) return (bytes: null, result: PhotoFetch.unreadable);
     final Uint8List? sealed;
     try {
       sealed = await server.get(uid, a.id, maxBytes: maxSealedBytes);
@@ -455,7 +460,10 @@ class PhotoRef {
     'name': ?name,
   };
 
-  /// Null for anything that isn't a well-formed entry.
+  /// Null for anything that isn't a well-formed entry. One over
+  /// [PhotoSync.maxSealedBytes] is kept: a newer version with a higher limit
+  /// made it, and leaving it out would delete the file from every phone the
+  /// next time this one saves the item.
   static PhotoRef? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final id = raw['id'], mime = raw['mimeType'], key = raw['key'], size = raw['size'];
@@ -466,9 +474,7 @@ class PhotoRef {
     } on FormatException {
       return null;
     }
-    if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead || size > PhotoSync.maxSealedBytes) {
-      return null;
-    }
+    if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead) return null;
     final name = raw['name'];
     return PhotoRef(
       id: id,
