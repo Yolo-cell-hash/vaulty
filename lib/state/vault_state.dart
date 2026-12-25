@@ -17,6 +17,7 @@ import '../services/draft_store.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import '../services/share_inbox.dart';
 import '../services/vault_keys.dart';
 import '../services/vault_setup.dart';
 import 'account_state.dart';
@@ -655,6 +656,8 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     }
     await AttachmentStore.wipe();
     await DraftStore.clear();
+    // Things shared to this phone but not added yet belong to whoever's leaving.
+    await ShareInbox.instance.clear();
     await VaultDatabase.destroy();
     _profiles = const [];
     state = const AsyncData([]);

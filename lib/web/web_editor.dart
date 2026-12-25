@@ -11,6 +11,7 @@ import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
 import '../widgets/pdf_tile.dart';
 import 'vault_view.dart' show webDate;
+import 'page_files.dart';
 import 'viewer_controller.dart';
 import 'web_look.dart';
 
@@ -34,13 +35,7 @@ Future<List<NewPhoto>> pickWebPhotos() async {
   final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: webPhotoTypes.keys.toList());
   return [
     for (final f in files)
-      if (webPhotoTypes[f.extension?.toLowerCase()] case final mime?)
-        NewPhoto(
-          bytes: await f.readAsBytes(),
-          mimeType: mime,
-          // Only a PDF shows its name.
-          name: mime == Attachment.pdfType ? Attachment.cleanName(f.name) : null,
-        ),
+      if (webPhotoTypes.containsKey(_extension(f.name))) _newPhoto(f.name, await f.readAsBytes()),
   ];
 }
 
@@ -64,6 +59,44 @@ Future<List<NewPhoto>> pickWebPhotos() async {
     if (notPdf > 1) '$notPdf files aren’t really PDFs, so they weren’t added.',
   ];
   return (fits: fits, refused: said.isEmpty ? null : said.join(' '));
+}
+
+/// Reads files dropped or pasted into the page. Ones that can't be kept aren't
+/// read at all; [refused] says why.
+Future<({List<NewPhoto> photos, String? refused})> readPageFiles(List<PageFile> files) async {
+  final read = <NewPhoto>[];
+  var tooBig = 0, other = 0, failed = 0;
+  for (final f in files) {
+    if (!webPhotoTypes.containsKey(_extension(f.name))) {
+      other++;
+    } else if (f.size > PhotoSync.maxPhotoBytes) {
+      tooBig++;
+    } else {
+      try {
+        read.add(_newPhoto(f.name, await f.read()));
+      } on Object {
+        failed++;
+      }
+    }
+  }
+  final (:fits, :refused) = checkPicked(read);
+  final said = [
+    if (tooBig == 1) 'One file is over 10 MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over 10 MB, so they weren’t added.',
+    if (other > 0) 'Only PDFs and JPG, PNG, WebP or GIF photos can be added.',
+    if (failed == 1) 'One file couldn’t be opened.',
+    if (failed > 1) '$failed files couldn’t be opened.',
+    ?refused,
+  ];
+  return (photos: fits, refused: said.isEmpty ? null : said.join(' '));
+}
+
+String _extension(String name) => name.split('.').last.toLowerCase();
+
+NewPhoto _newPhoto(String name, Uint8List bytes) {
+  final mime = webPhotoTypes[_extension(name)]!;
+  // Only a PDF shows its name.
+  return NewPhoto(bytes: bytes, mimeType: mime, name: mime == Attachment.pdfType ? Attachment.cleanName(name) : null);
 }
 
 /// Asks before throwing away something typed. True when it may go.
@@ -230,6 +263,14 @@ class WebEditorState extends State<WebEditor> {
     if (!mounted) return;
     final (:fits, :refused) = checkPicked(picked);
     if (fits.isNotEmpty) _change(() => _add.addAll(fits));
+    if (refused != null) toaster(context)(refused, icon: G.close);
+  }
+
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (_saving) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    if (photos.isNotEmpty) _change(() => _add.addAll(photos));
     if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
@@ -663,36 +704,41 @@ class WebEditorState extends State<WebEditor> {
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true): _save,
         const SingleActivator(LogicalKeyboardKey.escape): _cancel,
       },
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final narrow = box.maxWidth < 760;
-          final body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(context, narrow),
-              const SizedBox(height: 22),
-              Container(
-                decoration: webGlass(context, radius: 28),
-                padding: EdgeInsets.all(narrow ? 18 : 26),
-                child: narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_left(context), const SizedBox(height: 26), _right(context)],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 3, child: _left(context)),
-                          const SizedBox(width: 28),
-                          Expanded(flex: 2, child: _right(context)),
-                        ],
-                      ),
-              ),
-            ],
-          );
-          if (!box.hasBoundedHeight) return body;
-          return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
-        },
+      child: TakesFiles(
+        onFiles: _takeFiles,
+        label: 'Drop to add to this item',
+        radius: 28,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final narrow = box.maxWidth < 760;
+            final body = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, narrow),
+                const SizedBox(height: 22),
+                Container(
+                  decoration: webGlass(context, radius: 28),
+                  padding: EdgeInsets.all(narrow ? 18 : 26),
+                  child: narrow
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_left(context), const SizedBox(height: 26), _right(context)],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: _left(context)),
+                            const SizedBox(width: 28),
+                            Expanded(flex: 2, child: _right(context)),
+                          ],
+                        ),
+                ),
+              ],
+            );
+            if (!box.hasBoundedHeight) return body;
+            return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
+          },
+        ),
       ),
     );
   }

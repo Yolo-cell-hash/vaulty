@@ -32,12 +32,13 @@ python3 -m http.server -d build/site 8000   # then open http://localhost:8000
 
 ## Your vault on a computer
 
-A website that opens someone's vault on a computer and works like another phone, for up to an hour at a time: they
-can view, add, change and delete items, and add photos and PDFs. The site shows a QR code; they scan it on a phone that has
-the vault (You → Account → Open on a computer) and approve. The phone hands the browser the vault key, sealed so only
-that browser can open it, and the browser encrypts and decrypts everything itself, the way a phone does. The server
-never sees a key or an item. The browser shows on the phone under Open on a computer, where Sign out cuts it off at
-once. The protocol is flow 6 in [KEYS.md](KEYS.md), with the reviewer questions it raises.
+A website that opens someone's vault on a computer and works like another phone, for up to an hour at a time: they can
+view, add, change and delete items, and add photos and PDFs, which can also be dropped on the page or pasted. The site
+shows a QR code; they scan it on a phone that has the vault (You → Account → Open on a computer) and approve. The phone
+hands the browser the vault key, sealed so only that browser can open it, and the browser encrypts and decrypts
+everything itself, the way a phone does. The server never sees a key or an item. The browser shows on the phone under
+Open on a computer, where Sign out cuts it off at once. The protocol is flow 6 in [KEYS.md](KEYS.md), with the reviewer
+questions it raises.
 
 Signing a browser out stops it reading or writing anything, but doesn't change the vault key; that waits for removing
 a lost device. Photos and PDFs added in the browser go up as picked (up to 10 MB each, PDF, JPG, PNG, WebP or GIF), without the

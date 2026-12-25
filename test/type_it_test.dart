@@ -198,6 +198,43 @@ void main() {
     expect(file().existsSync(), isFalse);
     await end(tester);
   });
+
+  // It waits in the share inbox until this closes, and is gone after that.
+  testWidgets('something shared from another app asks too, and leaves the draft alone', variant: phones, (
+    tester,
+  ) async {
+    Future<void> filesWritten() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+    }
+
+    await tester.runAsync(() => DraftStore.save((text: 'Visa expires 4 May 2031', source: CaptureSource.typed)));
+    DraftStore.forgetTurns();
+    final kept = file().readAsBytesSync();
+    await open(
+      tester,
+      screen: const QuickCaptureScreen(initialText: 'Gym locker 42', source: CaptureSource.shared),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await filesWritten();
+    expect(file().readAsBytesSync(), kept, reason: 'away');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(question, findsOneWidget);
+    expect(find.text('What you shared won’t be saved.'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QuickCaptureScreen), findsNothing);
+    await filesWritten();
+    expect(file().readAsBytesSync(), kept, reason: 'closed');
+    await end(tester);
+  });
 }
 
 class _Settings extends SettingsNotifier {

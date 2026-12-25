@@ -59,12 +59,16 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
 
   late final _lifecycle = AppLifecycleListener(onHide: _keepDraft);
 
-  /// Something typed here would be lost by closing. A prefill or an example
-  /// is a tap away, so that isn't.
+  /// Shared from another app. It waits in the share inbox until this closes, so
+  /// it needs no draft, and mustn't touch the one kept from "Type it".
+  bool get _shared => widget.source == CaptureSource.shared;
+
+  /// Something typed here would be lost by closing, and so would something
+  /// shared. A prefill or an example is a tap away, so that isn't.
   bool get _unsaved {
     final text = _controller.text.trim();
     if (text.isEmpty || _examples.contains(text)) return false;
-    return widget._restored || text != widget.initialText.trim();
+    return widget._restored || _shared || text != widget.initialText.trim();
   }
 
   /// Prefills from a person/tag page want the keyboard up; examples don't.
@@ -88,13 +92,13 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
     _lifecycle.dispose();
     _controller.dispose();
     // Saved, thrown away, or handed to the editor.
-    unawaited(DraftStore.clear());
+    if (!_shared) unawaited(DraftStore.clear());
     super.dispose();
   }
 
   /// The phone may close the app while it's out of sight, without a word.
   void _keepDraft() {
-    if (_saving) return;
+    if (_saving || _shared) return;
     unawaited(_unsaved ? DraftStore.save((text: _controller.text, source: widget.source)) : DraftStore.clear());
   }
 
@@ -104,7 +108,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
-      message: 'What you’ve typed here won’t be saved.',
+      message: _shared ? 'What you shared won’t be saved.' : 'What you’ve typed here won’t be saved.',
       confirm: 'Discard',
       destructive: true,
     );
@@ -129,15 +133,14 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   }
 
   void _fineTune() {
-    Navigator.of(context).pushReplacement(
-      screenRoute<void>(
-        AppScreen.editor,
-        (_) => MemoryEditorScreen(
-          initial: memoryFromParsed(_parsed, known: _known),
-          isNew: true,
-          unsaved: _unsaved,
-          source: widget.source,
-        ),
+    nextStep(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(
+        initial: memoryFromParsed(_parsed, known: _known),
+        isNew: true,
+        unsaved: _unsaved,
+        source: widget.source,
       ),
     );
   }

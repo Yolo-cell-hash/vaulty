@@ -21,6 +21,7 @@ import 'package:vaulty/services/web_access.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/web/main_web.dart';
+import 'package:vaulty/web/page_files.dart';
 import 'package:vaulty/web/viewer_app.dart';
 import 'package:vaulty/web/vault_view.dart' show webDate;
 import 'package:vaulty/web/viewer_controller.dart';
@@ -913,6 +914,116 @@ void main() {
       expect(find.text(read.memory.title), findsWidgets, reason: 'the new item is picked');
     });
 
+    testWidgets('files dropped on the vault start a new item, and more can join it', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      final controller = await pump(tester);
+      expect(page.onFiles, isNull, reason: 'nothing is taken before the vault is open');
+      await approve(tester, controller);
+
+      page.onHover!(true);
+      await tester.pump();
+      expect(find.text('Drop to add to your vault'), findsOneWidget);
+      page.onHover!(false);
+      await tester.pump();
+      expect(find.text('Drop to add to your vault'), findsNothing);
+
+      page.onHover!(true);
+      page.onFiles!([page.file('front.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Drop to add to your vault'), findsNothing);
+      expect(find.text('Just say it.'), findsOneWidget);
+      expect(find.text('1 file added'), findsOneWidget);
+
+      // Now the dialog is on top, so it gets the next ones.
+      page.onHover!(true);
+      await tester.pump();
+      expect(find.text('Drop to add to this item'), findsOneWidget);
+      expect(find.text('Drop to add to your vault'), findsNothing);
+      page.onFiles!([page.file('back.JPG')]);
+      await tester.pumpAndSettle();
+      expect(find.text('2 files added'), findsOneWidget);
+      expect(find.text('Just say it.'), findsOneWidget, reason: 'no second dialog');
+
+      // And then the editor, with the photos carried over.
+      await tester.tap(find.text('Edit the details instead'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove this photo'), findsNWidgets(2));
+      page.onFiles!([page.file('receipt.webp')]);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove this photo'), findsNWidgets(3));
+      expect(find.text('Just say it.'), findsNothing);
+
+      await tester.enterText(find.byKey(const ValueKey('title')), 'Library card');
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final read = await tester.runAsync(() => world.open(world.stored.values.single));
+      expect(read!.memory.title, 'Library card');
+      expect(read.photos.map((p) => p.mimeType), ['image/png', 'image/jpeg', 'image/webp']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('files that can’t be kept are turned away without being read', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      final controller = await pump(tester);
+      await approve(tester, controller);
+
+      page.onFiles!([page.file('setup.exe'), page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('One file is over 10 MB'), findsOneWidget);
+      expect(find.textContaining('Only PDFs and JPG, PNG, WebP or GIF'), findsOneWidget);
+      expect(find.text('Just say it.'), findsNothing, reason: 'there’s nothing to add');
+      expect(page.read, isEmpty);
+
+      await tester.pump(const Duration(seconds: 10));
+
+      // Its name says PDF, but it's a picture.
+      page.onFiles!([page.file('policy.pdf')]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('isn’t really a PDF'), findsOneWidget);
+      expect(find.text('Just say it.'), findsNothing);
+
+      // One that can't be opened, like a folder, doesn't stop the others.
+      page.onFiles!([page.file('broken.png', broken: true), page.file('ok.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('1 file added'), findsOneWidget);
+
+      // A real one joins it, under its own name.
+      page.onFiles!([page.file('policy.pdf', bytes: Uint8List.fromList('%PDF-1.7 x'.codeUnits))]);
+      await tester.pumpAndSettle();
+      expect(find.text('2 files added'), findsOneWidget);
+      await tester.tap(find.text('Edit the details instead'));
+      await tester.pumpAndSettle();
+      expect(find.text('policy.pdf'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('dropped files are left alone while a question is open, and after signing out', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      await tester.runAsync(() => world.addItem('w', 'Home wifi'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Home wifi').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete this item'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete “Home wifi”?'), findsOneWidget);
+      page.onFiles!([page.file('front.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Just say it.'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(controller.signOut);
+      await tester.pumpAndSettle();
+      expect(page.onFiles, isNull, reason: 'the page stopped listening');
+    });
+
     testWidgets('radar groups dated items, and renews and archives them', (tester) async {
       final today = DateUtils.dateOnly(DateTime.now());
       await tester.runAsync(() async {
@@ -1133,6 +1244,37 @@ class _Link {
   String? uid;
   Uint8List? approverKey;
   Uint8List? box;
+}
+
+/// Files dropped on the page, without a browser.
+class _DroppedFiles implements PageFiles {
+  ValueChanged<bool>? onHover;
+  ValueChanged<List<PageFile>>? onFiles;
+  final read = <String>[];
+
+  PageFile file(String name, {int? size, bool broken = false, Uint8List? bytes}) => PageFile(
+    name: name,
+    size: size ?? (bytes ?? _pixel).length,
+    read: () async {
+      read.add(name);
+      if (broken) throw StateError('not a file');
+      return bytes ?? _pixel;
+    },
+  );
+
+  @override
+  void start({required ValueChanged<bool> onHover, required ValueChanged<List<PageFile>> onFiles}) {
+    this.onHover = onHover;
+    this.onFiles = onFiles;
+  }
+
+  @override
+  void stop() => onHover = onFiles = null;
+
+  /// A real one, so it can be drawn.
+  static final _pixel = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  );
 }
 
 /// The server and one phone, in memory, following firestore.rules: a code is
