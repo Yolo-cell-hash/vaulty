@@ -35,7 +35,7 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   [reminder_store.dart](lib/services/reminder_store.dart) leaves the app a note to plan it in.
   On iOS the tap starts the whole app out of sight as well, and freezes it a moment later:
   [reminder_wake.dart](lib/services/reminder_wake.dart) asks for time to finish, and holds the app back until someone opens it.
-- **PDFs**: add one from Files, up to 10 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
+- **PDFs**: add one from Files, up to 25 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
   scans go through the on-device OCR) to fill in the title and date. It's stored, synced and hidden like a photo, and
   opens inside the app from memory, never from a file on disk. PDFs with a password ask for it each time.
 - **Repeating dates**: birthdays and anniversaries repeat yearly, and anything can repeat weekly, monthly,
@@ -88,7 +88,7 @@ Closing it without saving throws the share away.
 | Lock | A fresh key per share, itself locked by a key in the Android Keystore | Sealed to a public key the app leaves there; the private key is in the app's own Keychain, so the extension can't open what it wrote |
 | Afterwards | Vaulty opens | iOS doesn't let an extension open its app, so a card says it's ready in Vaulty |
 
-Up to 10 files and 20 MB per share, 10 MB per PDF, and 20 shares waiting. Photos are made as small as the app makes its
+Up to 10 files and 30 MB per share, 25 MB per PDF, and 20 shares waiting. Photos are made as small as the app makes its
 own, and lose the place and time they carry. Android only takes files the other app offers it, never a path, which could
 point at Vaulty's own. A share that closes the app twice, within seconds of opening, isn't opened again. Signing out
 clears the inbox. The layout they share with [share_inbox.dart](lib/services/share_inbox.dart) is described there.

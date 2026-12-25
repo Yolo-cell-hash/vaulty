@@ -347,7 +347,7 @@ void main() {
       expect(picked.fits.map((f) => f.name), ['a.pdf']);
       expect(
         picked.refused,
-        'One file is over 10 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
+        'One file is over 25 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
       );
       expect(checkPicked(picked.fits).refused, isNull);
     });
@@ -361,7 +361,7 @@ void main() {
       expect(await controller.photo('a', photo.id), jpeg);
     });
 
-    test('turns away a photo over 10 MB before uploading anything', () async {
+    test('turns away a photo over 25 MB before uploading anything', () async {
       final controller = await opened();
       final big = Uint8List(PhotoSync.maxPhotoBytes + 1);
       await expectLater(
@@ -973,7 +973,7 @@ void main() {
       page.onFiles!([page.file('setup.exe'), page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('One file is over 10 MB'), findsOneWidget);
+      expect(find.textContaining('One file is over 25 MB'), findsOneWidget);
       expect(find.textContaining('Only PDFs and JPG, PNG, WebP or GIF'), findsOneWidget);
       expect(find.text('Just say it.'), findsNothing, reason: 'there’s nothing to add');
       expect(page.read, isEmpty);
@@ -991,11 +991,28 @@ void main() {
       page.onFiles!([page.file('broken.png', broken: true), page.file('ok.png')]);
       await tester.pumpAndSettle();
       expect(find.text('1 file added'), findsOneWidget);
+      // Said in the window: a toast would be behind it.
+      Finder inWindow(String text) => find.descendant(of: find.byType(Dialog), matching: find.textContaining(text));
+      expect(inWindow('One file couldn’t be opened.'), findsOneWidget);
+      page.onFiles!([page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
+      await tester.pumpAndSettle();
+      expect(inWindow('One file is over 25 MB'), findsOneWidget);
 
       // A real one joins it, under its own name.
       page.onFiles!([page.file('policy.pdf', bytes: Uint8List.fromList('%PDF-1.7 x'.codeUnits))]);
       await tester.pumpAndSettle();
       expect(find.text('2 files added'), findsOneWidget);
+      expect(inWindow('over 25 MB'), findsNothing);
+
+      // So is why it couldn't be saved.
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Library card');
+      await tester.pump();
+      world.browser.offline = true;
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      expect(inWindow('Couldn’t reach Vaulty'), findsOneWidget);
+      world.browser.offline = false;
+
       await tester.tap(find.text('Edit the details instead'));
       await tester.pumpAndSettle();
       expect(find.text('policy.pdf'), findsOneWidget);
@@ -1116,13 +1133,25 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('say')), 'Passport expires 5 Oct $year');
       await tester.pump();
       expect(find.text('Renewal'), findsOneWidget);
-      expect(
-        find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'),
-        findsOneWidget,
-      );
+      expect(find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('say')), 'Car insurance expires 5 Oct $year');
       await tester.pump();
       expect(find.text('Renewal'), findsNothing);
+    });
+
+    testWidgets('an example answers "type something first"', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsOneWidget);
+      await tester.tap(find.text('Car insurance renews 4 Feb #car'));
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsNothing);
     });
 
     testWidgets('fits a phone-sized window', (tester) async {

@@ -7,7 +7,6 @@ import 'package:uuid/uuid.dart';
 import '../models/memory.dart';
 import '../services/smart_parser.dart';
 import '../theme/app_theme.dart';
-import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kMask;
 import '../widgets/glyphs.dart';
 import 'page_files.dart';
@@ -62,14 +61,15 @@ Future<SayItResult?> showSayIt(
   PhotoPicker? pick,
   List<Tag> known = const [],
   List<NewPhoto> photos = const [],
+  String? refused,
 }) => showDialog<SayItResult>(
   context: context,
   barrierColor: context.web.scrim,
-  builder: (_) => _SayIt(controller: controller, pick: pick, known: known, photos: photos),
+  builder: (_) => _SayIt(controller: controller, pick: pick, known: known, photos: photos, refused: refused),
 );
 
 class _SayIt extends StatefulWidget {
-  const _SayIt({required this.controller, required this.known, required this.photos, this.pick});
+  const _SayIt({required this.controller, required this.known, required this.photos, this.pick, this.refused});
 
   final ViewerController controller;
   final PhotoPicker? pick;
@@ -77,6 +77,9 @@ class _SayIt extends StatefulWidget {
 
   /// Dropped or pasted on the vault before this opened.
   final List<NewPhoto> photos;
+
+  /// Why others dropped with them were left out.
+  final String? refused;
 
   @override
   State<_SayIt> createState() => _SayItState();
@@ -93,6 +96,11 @@ class _SayItState extends State<_SayIt> {
     ],
   );
   bool _saving = false;
+
+  /// What went wrong last. Said in here: a toast would sit behind this window.
+  late String? _problem = widget.refused;
+
+  static const _nothingTyped = 'Type what you want to keep first.';
 
   static const _examples = [
     'Home wifi password is sunshine22',
@@ -115,31 +123,38 @@ class _SayItState extends State<_SayIt> {
     try {
       picked = await (widget.pick ?? pickWebPhotos)();
     } on Object {
-      if (mounted) toaster(context)('Couldn’t open that file.', icon: G.close);
+      if (mounted) setState(() => _problem = 'Couldn’t open that file.');
       return;
     }
     if (!mounted) return;
     final (:fits, :refused) = checkPicked(picked);
-    setState(() => _photos.addAll(fits));
-    if (refused != null) toaster(context)(refused, icon: G.close);
+    setState(() {
+      _photos.addAll(fits);
+      _problem = refused;
+    });
   }
 
   Future<void> _takeFiles(List<PageFile> files) async {
     if (_saving) return;
     final (:photos, :refused) = await readPageFiles(files);
     if (!mounted) return;
-    setState(() => _photos.addAll(photos));
-    if (refused != null) toaster(context)(refused, icon: G.close);
+    setState(() {
+      _photos.addAll(photos);
+      _problem = refused;
+    });
   }
 
   Future<void> _save() async {
     if (_saving) return;
     if (_text.text.trim().isEmpty) {
-      toaster(context)('Type what you want to keep first.', icon: G.close);
+      setState(() => _problem = _nothingTyped);
       return;
     }
     final memory = _draft();
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
     final dialog = ModalRoute.of(context);
     try {
       await widget.controller.save(memory, add: _photos);
@@ -149,9 +164,15 @@ class _SayItState extends State<_SayIt> {
       Navigator.of(context).pop(SayItResult.saved(memory.id));
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
-      setState(() => _saving = false);
-      toaster(context)(e.message, icon: G.close);
+      setState(() {
+        _saving = false;
+        _problem = e.message;
+      });
     }
+  }
+
+  void _typed() {
+    if (_problem == _nothingTyped) _problem = null;
   }
 
   bool get _dirty => _text.text.trim().isNotEmpty || _photos.isNotEmpty;
@@ -189,7 +210,7 @@ class _SayItState extends State<_SayIt> {
             autofocus: true,
             minLines: 3,
             maxLines: 6,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(_typed),
             style: webText(context, narrow ? 20 : 24, weight: FontWeight.w600, height: 1.3),
             decoration:
                 webField(
@@ -222,6 +243,7 @@ class _SayItState extends State<_SayIt> {
                 onPressed: () => setState(() {
                   _text.text = e;
                   _text.selection = TextSelection.collapsed(offset: e.length);
+                  _typed();
                 }),
               ),
           ],
@@ -334,6 +356,28 @@ class _SayItState extends State<_SayIt> {
                     ],
                   ),
                 const SizedBox(height: 22),
+                if (_problem case final problem?) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: VIcon(G.close, size: 18, color: c.danger),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            problem,
+                            style: webText(context, 15, weight: FontWeight.w600, color: c.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 footer,
               ],
             ),

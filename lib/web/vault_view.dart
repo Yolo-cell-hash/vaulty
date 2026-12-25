@@ -235,12 +235,19 @@ class _VaultViewState extends State<VaultView> {
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final (:photos, :refused) = await readPageFiles(files);
     if (!mounted) return;
+    if (photos.isNotEmpty && (ModalRoute.of(context)?.isCurrent ?? true)) return _add(photos, refused);
     if (refused != null) toaster(context)(refused, icon: G.close);
-    if (photos.isNotEmpty && (ModalRoute.of(context)?.isCurrent ?? true)) await _add(photos);
   }
 
-  Future<void> _add([List<NewPhoto> photos = const []]) async {
-    final result = await showSayIt(context, controller: _ctrl, pick: widget.pick, known: _knownTags, photos: photos);
+  Future<void> _add([List<NewPhoto> photos = const [], String? refused]) async {
+    final result = await showSayIt(
+      context,
+      controller: _ctrl,
+      pick: widget.pick,
+      known: _knownTags,
+      photos: photos,
+      refused: refused,
+    );
     if (!mounted || result == null) return;
     if (result.saved != null) {
       setState(() {

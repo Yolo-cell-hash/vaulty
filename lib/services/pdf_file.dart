@@ -40,7 +40,7 @@ class PdfRefused implements Exception {
 
   /// What to tell the person.
   String get message => switch (why) {
-    PdfRefusal.tooBig => 'That PDF is over 10 MB, the most Vaulty can keep in one file.',
+    PdfRefusal.tooBig => 'That PDF is over ${PhotoSync.maxPhotoMb} MB, the most Vaulty can keep in one file.',
     PdfRefusal.notAPdf => 'That file isn’t a PDF.',
   };
 }

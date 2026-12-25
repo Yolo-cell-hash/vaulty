@@ -70,7 +70,6 @@ void main() {
         isNull,
       );
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': 41}), isNull);
-      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': PhotoSync.maxSealedBytes + 1}), isNull);
       expect(ref({'id': '', 'mimeType': 'image/jpeg', 'key': key, 'size': 100}), isNull);
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': 'not base64!', 'size': 100}), isNull);
     });
@@ -210,6 +209,45 @@ void main() {
     await b.sync(uid);
     expect(b.mine['m1']!.attachments.map((x) => x.id), [p2]);
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('too big'));
+  });
+
+  test('a file kept here by a lower limit is backed up once it fits', () async {
+    a.put(memory('m1'), {p1: jpeg(1, 1000)});
+    await a.photoLedger.put(
+      uid,
+      PhotoRecord(
+        id: p1,
+        itemId: 'm1',
+        key: VaultCrypto.newKey(),
+        mimeType: 'image/jpeg',
+        size: 1000 + VaultCrypto.overhead,
+        localOnly: true,
+      ),
+    );
+    expect((await a.sync(uid)).up.uploaded, 1);
+    expect(photos.stored[uid]!.keys, [p1]);
+    await b.sync(uid);
+    expect(b.photoOf('m1', p1), jpeg(1, 1000));
+  });
+
+  test('a file too big for this version is never lost from its item', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.photoSync.upload(uid, a.mine.values.toList());
+    // As a newer version with a higher limit would list it.
+    final big = (await a.photoLedger.entries(uid))[p1]!.copyWith(size: PhotoSync.maxSealedBytes + 1);
+    await a.photoLedger.put(uid, big);
+    await a.sync(uid);
+
+    final r = await b.sync(uid);
+    expect((r.down.downloaded, r.down.unreadable, r.down.stopped), (1, 1, null), reason: 'the others still arrive');
+    expect(b.mine['m1']!.attachments.map((x) => (x.id, x.isPending)), [(p1, true), (p2, false)]);
+
+    b.put(b.mine['m1']!.copyWith(title: 'Renamed here', updatedAt: DateTime.utc(2026, 7, 1)));
+    await b.sync(uid);
+    await a.sync(uid);
+    expect(a.mine['m1']!.title, 'Renamed here');
+    expect(a.mine['m1']!.attachments.map((x) => x.id), [p1, p2]);
+    expect(photos.stored[uid]!.keys, [p1, p2]);
   });
 
   group('a PDF', () {
@@ -499,6 +537,24 @@ void main() {
       expect(b.photoOf('m1', p1), isNull);
       expect(cache.rows[p1]!.place, PhotoPlace.cloud);
       expect(b.waits, isEmpty, reason: 'an open tries once; tapping tries again');
+    });
+
+    test('one too big for this version waits in the account, not "on its way"', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.photoSync.upload(uid, a.mine.values.toList());
+      final record = (await a.photoLedger.entries(uid))[p1]!;
+      await a.photoLedger.put(uid, record.copyWith(size: PhotoSync.maxSealedBytes + 1));
+      await a.sync(uid);
+
+      await b.sync(uid);
+      expect(cache.rows[p1]!.place, PhotoPlace.cloud);
+      final pending = b.mine['m1']!.attachments.single;
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.unreadable);
+
+      // This version is updated to one with a higher limit.
+      await b.photoLedger.put(uid, (await b.photoLedger.entries(uid))[p1]!.copyWith(size: record.size));
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.done);
+      expect(b.photoOf('m1', p1), jpeg(1));
     });
 
     test('at most three photos download at once when opened', () async {

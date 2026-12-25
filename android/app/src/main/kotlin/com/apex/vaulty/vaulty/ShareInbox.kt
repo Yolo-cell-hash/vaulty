@@ -8,8 +8,11 @@ import android.security.keystore.KeyProperties
 import android.util.Log
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.UUID
@@ -39,12 +42,16 @@ object ShareInbox {
     private const val KEY_ALIAS = "vaulty_share_inbox"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALGORITHM = "AES/GCM/NoPadding"
-    private const val VERSION: Byte = 1
+    private const val VERSION: Byte = 2
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
     private const val KEY_BYTES = 32
     private const val WRAPPED_BYTES = KEY_BYTES + TAG_BITS / 8
-    private const val HEADER_BYTES = 1 + IV_BYTES + WRAPPED_BYTES + IV_BYTES
+    private const val TAG_BYTES = TAG_BITS / 8
+    private const val HEADER_BYTES = 1 + IV_BYTES + WRAPPED_BYTES
+
+    /** Encrypted this much at a time, so a large share needs no second copy in memory. */
+    private const val BLOCK_BYTES = 1024 * 1024
     private val ID = Regex("[0-9]{13}-[0-9a-f-]{36}")
 
     /** Told on the main thread when a share arrives while the app is open. */
@@ -62,15 +69,13 @@ object ShareInbox {
 
     fun isFull(context: Context) = waiting(context).size >= MAX_WAITING
 
-    fun put(context: Context, contents: ByteArray) {
+    /** [pieces] one after another make up the share. */
+    fun put(context: Context, pieces: List<ByteArray>) {
         val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
         // The Keystore picks its own nonce, and encrypts only the small key:
         // running a whole PDF through it takes seconds on some phones.
         val wrap = Cipher.getInstance(ALGORITHM).apply { init(Cipher.ENCRYPT_MODE, wrappingKey()) }
         val wrapped = wrap.doFinal(key)
-        val seal = Cipher.getInstance(ALGORITHM).apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES")) }
-        val sealed = seal.doFinal(contents)
-        key.fill(0)
 
         val dir = dir(context)
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("No folder for shares")
@@ -83,13 +88,13 @@ object ShareInbox {
                 it.write(byteArrayOf(VERSION))
                 it.write(wrap.iv)
                 it.write(wrapped)
-                it.write(seal.iv)
-                it.write(sealed)
+                seal(pieces, key, it)
                 it.fd.sync()
             }
             if (!partial.renameTo(File(dir, id + EXTENSION))) throw IOException("Share not saved")
         } finally {
             partial.delete()
+            key.fill(0)
         }
         Handler(Looper.getMainLooper()).post { onArrived?.invoke() }
     }
@@ -99,24 +104,66 @@ object ShareInbox {
 
     /** Throws [Broken], or anything else when it only can't be read right now. */
     fun read(context: Context, id: String): ByteArray = try {
-        open(file(context, id).readBytes())
+        open(file(context, id))
     } catch (e: AEADBadTagException) {
         throw Broken()
     }
 
-    private fun open(bytes: ByteArray): ByteArray {
-        if (bytes.size <= HEADER_BYTES || bytes[0] != VERSION) throw Broken()
-        var at = 1
-        fun next(size: Int) = bytes.copyOfRange(at, at + size).also { at += size }
-        val wrapIv = next(IV_BYTES)
-        val wrapped = next(WRAPPED_BYTES)
-        val iv = next(IV_BYTES)
+    private fun seal(pieces: List<ByteArray>, key: ByteArray, out: OutputStream) {
+        var left = pieces.sumOf { it.size }
+        val block = ByteArray(BLOCK_BYTES)
+        var filled = 0
+        var index = 0L
+        for (piece in pieces) {
+            var at = 0
+            while (at < piece.size) {
+                val n = minOf(BLOCK_BYTES - filled, piece.size - at)
+                piece.copyInto(block, filled, at, at + n)
+                at += n
+                filled += n
+                left -= n
+                if (filled == BLOCK_BYTES || left == 0) {
+                    out.write(blockCipher(Cipher.ENCRYPT_MODE, key, index++, last = left == 0).doFinal(block, 0, filled))
+                    filled = 0
+                }
+            }
+        }
+        block.fill(0)
+    }
+
+    private fun open(file: File): ByteArray = file.inputStream().buffered().use { stream ->
+        val input = DataInputStream(stream)
+        var left = file.length() - HEADER_BYTES
+        if (left <= TAG_BYTES || input.readByte() != VERSION) throw Broken()
+        val wrapIv = ByteArray(IV_BYTES).also(input::readFully)
+        val wrapped = ByteArray(WRAPPED_BYTES).also(input::readFully)
         val key = Cipher.getInstance(ALGORITHM)
             .apply { init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(TAG_BITS, wrapIv)) }
             .doFinal(wrapped)
+        val sealedBlock = BLOCK_BYTES + TAG_BYTES
+        val blocks = (left + sealedBlock - 1) / sealedBlock
+        if (left - (blocks - 1) * sealedBlock <= TAG_BYTES) throw Broken()
+        val contents = ByteArray((left - blocks * TAG_BYTES).toInt())
+        val block = ByteArray(sealedBlock)
+        var at = 0
+        for (index in 0 until blocks) {
+            val n = minOf(sealedBlock.toLong(), left).toInt()
+            input.readFully(block, 0, n)
+            left -= n
+            at += blockCipher(Cipher.DECRYPT_MODE, key, index, last = left == 0L).doFinal(block, 0, n, contents, at)
+        }
+        contents
+    }
+
+    /**
+     * Each share has a key of its own, so counting blocks never repeats a nonce.
+     * The count and the mark on the last one mean that blocks moved around, or a
+     * file cut short, won't open.
+     */
+    private fun blockCipher(mode: Int, key: ByteArray, index: Long, last: Boolean): Cipher {
+        val nonce = ByteBuffer.allocate(IV_BYTES).putInt(if (last) 1 else 0).putLong(index).array()
         return Cipher.getInstance(ALGORITHM)
-            .apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, iv)) }
-            .doFinal(bytes, at, bytes.size - at)
+            .apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce)) }
     }
 
     fun remove(context: Context, id: String) {

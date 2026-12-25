@@ -41,7 +41,7 @@ Open on a computer, where Sign out cuts it off at once. The protocol is flow 6 i
 questions it raises.
 
 Signing a browser out stops it reading or writing anything, but doesn't change the vault key; that waits for removing
-a lost device. Photos and PDFs added in the browser go up as picked (up to 10 MB each, PDF, JPG, PNG, WebP or GIF), without the
+a lost device. Photos and PDFs added in the browser go up as picked (up to 25 MB each, PDF, JPG, PNG, WebP or GIF), without the
 phone's resizing.
 
 **Off by default** in the phone app, behind the same switch as accounts. The deployed site is built with it on.

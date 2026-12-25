@@ -37,7 +37,7 @@ class AttachmentStore {
   static int _cachedBytes = 0;
 
   /// Most decrypted bytes kept at once. Photos are a few hundred KB, but a
-  /// PDF can be 10 MB, so a count alone would let a handful fill the memory.
+  /// PDF can be 25 MB, so a count alone would let a handful fill the memory.
   @visibleForTesting
   static int maxCachedBytes = 32 * 1024 * 1024;
   static const _maxCached = 24;
@@ -76,7 +76,7 @@ class AttachmentStore {
   static Future<SecretKey> _secret() async => _key ??= SecretKey(await SecureKeys.mediaKey());
 
   /// Files from this size are encrypted and decrypted off the main isolate: a
-  /// 10 MB PDF takes a couple of seconds, which would freeze the screen.
+  /// 25 MB PDF takes a few seconds, which would freeze the screen.
   static const _inBackground = 1024 * 1024;
 
   static Future<Uint8List> _seal(Uint8List bytes) async {

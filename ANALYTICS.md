@@ -41,7 +41,7 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `scan_finished` | `result`: nothing, text, date, failed | Whether scanning works |
 | `pdf_import_finished` | `result`: nothing, text, date, locked, failed; `is_scan` | Whether Vaulty can read the PDFs people start an item from, and how many are scans |
 | `pdf_added` | `is_new` (a new item, or one they already had) | How PDFs come in |
-| `pdf_refused` | `reason`: too_big, not_a_pdf | Whether 10 MB is enough |
+| `pdf_refused` | `reason`: too_big, not_a_pdf | Whether 25 MB is enough |
 | `pdf_opened` | `result`: shown, not_here_yet, offline, failed; `has_password`, `downloaded` | Whether people come back to their documents, and whether opening works |
 | `item_deleted`, `item_delete_undone`, `item_archived`, `item_unarchived` | | |
 | `item_renewed` | `from_reminder` | Whether reminders lead to a renewal |
