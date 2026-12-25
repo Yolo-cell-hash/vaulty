@@ -26,7 +26,7 @@ class SceneDelegate: FlutterSceneDelegate {
 final class AppCover: NSObject, FlutterPlugin {
   private static var on = false
   private static var view: UIView?
-  private static var putAt = Date()
+  private static var leftAt = Date()
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "vaulty/cover", binaryMessenger: registrar.messenger())
@@ -48,7 +48,10 @@ final class AppCover: NSObject, FlutterPlugin {
 
   /// The launch screen, which shows nothing of the vault.
   static func put(over window: UIWindow?) {
-    guard on, view == nil, let window,
+    guard on else { return }
+    // Also when the last cover is still there: this is a new time away.
+    leftAt = Date()
+    guard view == nil, let window,
       let cover = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
     else { return }
     cover.frame = window.bounds
@@ -56,21 +59,21 @@ final class AppCover: NSObject, FlutterPlugin {
     window.addSubview(cover)
     window.layoutIfNeeded()
     view = cover
-    putAt = Date()
   }
 
   /// iOS brings the keyboard back above any cover, with the last word typed in
   /// its suggestions. So it goes first when the lock screen is about to go up:
   /// after 20 seconds away (`AppLock.grace`), and a second to be sure.
   static func closeKeyboard(in window: UIWindow?) {
-    if view != nil, Date().timeIntervalSince(putAt) > 19 { window?.endEditing(true) }
+    if view != nil, Date().timeIntervalSince(leftAt) > 19 { window?.endEditing(true) }
   }
 
-  /// Should Dart never answer, the app can still be used.
+  /// Should Dart never answer, the app can still be used. Leaving again in the
+  /// meantime starts this over, on the next return.
   static func liftIfForgotten() {
-    guard let waiting = view else { return }
+    let left = leftAt
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-      if view === waiting { lift() }
+      if leftAt == left { lift() }
     }
   }
 
