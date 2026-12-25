@@ -16,7 +16,6 @@ medium, low.
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
 | [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
 | [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
-| [#129](https://github.com/Yolo-cell-hash/vaulty/issues/129) | iPhone: with App lock on, the side button leaves the open page readable in the app switcher | functional | medium | Open | Testing #94, iOS |
 | [#132](https://github.com/Yolo-cell-hash/vaulty/issues/132) | The iPhone camera and photo permission texts say "Photos never leave your device", untrue since photos sync | config | medium | Open | PDFs and reminder buttons, iOS |
 | [#133](https://github.com/Yolo-cell-hash/vaulty/issues/133) | An item's page that was already open still says "No upcoming reminders" after "Remind me tomorrow". The reminder itself comes | UI | low | Open | Main fc85ae0, iOS |
 | [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) | Android 12: after copying a secret, the keyboard shows it in plain text on its suggestion bar until it is cleared 2 minutes later. Dots only work from Android 13 | UI | low | Open | Main 2d375de, Android 12 |
@@ -28,6 +27,7 @@ medium, low.
 
 Fixed:
 
+- [#129](https://github.com/Yolo-cell-hash/vaulty/issues/129) iPhone: the side button left the open page readable in the app switcher with App lock on (medium): iOS now covers it itself.
 - Medium, "Type it" losing or blocking what was typed: [#118](https://github.com/Yolo-cell-hash/vaulty/issues/118) kept text deleted by another "Type it",
   [#119](https://github.com/Yolo-cell-hash/vaulty/issues/119) text lost after "Edit details" and
   [#120](https://github.com/Yolo-cell-hash/vaulty/issues/120) a failed save leaving Save spinning, with no way to close.

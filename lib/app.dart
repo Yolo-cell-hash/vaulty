@@ -11,6 +11,7 @@ import 'screens/onboarding/onboarding_flow.dart';
 import 'screens/sign_in_gate_screen.dart';
 import 'services/account_service.dart';
 import 'services/analytics.dart';
+import 'services/app_cover.dart';
 import 'services/billing.dart';
 import 'services/notification_service.dart';
 import 'services/settings.dart';
@@ -138,6 +139,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     final settings = ref.watch(settingsProvider);
     final introDone = ref.watch(splashDoneProvider);
     ref.watch(usageProvider);
+    ref.listen(appCoverProvider, (_, _) {});
     // Kept running for as long as the app is open.
     if (AccountService.enabled) {
       ref.listen(roomProvider, (_, _) {});
