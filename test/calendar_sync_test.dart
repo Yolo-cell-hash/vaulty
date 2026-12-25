@@ -250,6 +250,14 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(tester.getCenter(find.text('Mom’s birthday')).dy, lessThan(button.top));
+        final handle = tester.ensureSemantics();
+        await tester.pump();
+        expect(
+          tester.getSemantics(find.text('Mom’s birthday')),
+          isSemantics(hasCheckedState: true, isChecked: true, hasEnabledState: true, isEnabled: true),
+          reason: 'iOS reads it as dimmed otherwise (#136)',
+        );
+        handle.dispose();
       });
     }
   });

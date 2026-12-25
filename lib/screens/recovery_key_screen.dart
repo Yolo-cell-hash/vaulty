@@ -42,8 +42,11 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
   Future<void> _copy() async {
     final toast = toaster(context);
-    await PrivateClipboard.copy(widget.recovery.formatted, secret: true);
-    toast('Copied. Paste it into your password manager within 2 minutes.', icon: G.copy);
+    final mayShow = await PrivateClipboard.copy(widget.recovery.formatted, secret: true);
+    toast(
+      mayShow ? PrivateClipboard.mayShow : 'Copied. Paste it into your password manager within 2 minutes.',
+      icon: G.copy,
+    );
   }
 
   Future<void> _check() async {
