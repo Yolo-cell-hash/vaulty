@@ -14,7 +14,6 @@ medium, low.
 | [#45](https://github.com/Yolo-cell-hash/vaulty/issues/45) | Website: no `script-src` in the CSP yet. FlutterFire writes inline loader scripts, so a strict policy breaks the vault page; needs nonces or a loader without inline scripts. Analytics' script is skipped. | config | low | Open | Round 2, web |
 | [#103](https://github.com/Yolo-cell-hash/vaulty/issues/103) | Small website fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, web |
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
-| [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
 | [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
 | [#121](https://github.com/Yolo-cell-hash/vaulty/issues/121) | Website vault: the page goes blank if a save finishes while the Add window is closing | functional | low | Open | Review of #115, web |
 | [#122](https://github.com/Yolo-cell-hash/vaulty/issues/122) | After a time zone change, a reminder update that failed isn't tried again that day | functional | low | Open | Review of #115, app |
@@ -29,6 +28,10 @@ medium, low.
 
 Fixed:
 
+- The code page for approving a new phone could be left by going back, which opened the app with the vault still locked
+  (high): the app now stays on it until the phone is approved, the recovery key is typed, or you sign out. Signing up
+  with an account that already has a vault now says so instead of showing the steps that make a new one.
+- [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) Debug builds: unlocking with the recovery key did nothing (low).
 - From the test of 24 December: [#132](https://github.com/Yolo-cell-hash/vaulty/issues/132) iPhone permission texts saying photos never leave the phone (medium),
   [#133](https://github.com/Yolo-cell-hash/vaulty/issues/133) a put-off reminder missing from an open item,
   [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) no word that Android 12's keyboard may show a copied secret,

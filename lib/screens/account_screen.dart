@@ -15,7 +15,6 @@ import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
 import '../widgets/password_prompt.dart';
 import 'approve_devices_screen.dart';
-import 'approve_this_phone_screen.dart';
 import 'invite_screen.dart';
 import 'memory_detail_screen.dart';
 import 'plan_screen.dart';
@@ -36,10 +35,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Future<void> _run(Future<bool> Function() job, String done) async {
     final toast = toaster(context);
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     setState(() => _busy = true);
     try {
       if (await job()) {
-        nav.pop();
+        // Another phone approving this one closes this page, and may do so
+        // meanwhile. Going back once more would close the app's first page.
+        if (page?.isCurrent ?? false) nav.pop();
         toast(done, icon: G.check);
       }
     } on AccountError catch (e) {
@@ -205,27 +207,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     );
   }
 
-  Future<void> _unlock() async {
-    final done = await Navigator.of(context).push<bool>(
-      screenRoute(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
-    );
-    if (done == true && mounted) {
-      ref.invalidate(vaultUnlockedProvider);
-      setState(() => _keyCheck = null);
-    }
-  }
-
-  String? _keyCheckUid;
-  Future<bool>? _keyCheck;
-
-  /// Whether this phone has the vault key, checked once per account and
-  /// again after unlocking.
-  Future<bool> _hasKey(String uid) {
-    if (_keyCheckUid != uid || _keyCheck == null) {
-      _keyCheckUid = uid;
-      _keyCheck = VaultKeyStore.deviceKey(uid).then((k) => k != null);
-    }
-    return _keyCheck!;
+  /// Back to the page that asks for approval, which is under this one.
+  void _unlock() {
+    ref.read(readOnlyProvider.notifier).set(false);
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -237,12 +222,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         leading: VIconButton(G.chevronLeft, label: 'Back', onTap: () => Navigator.pop(context)),
         largeTitle: 'Account',
       ),
-      body: FutureBuilder<bool>(
-        future: account == null ? null : _hasKey(account.uid),
-        // Approving a phone, opening the website and a new recovery key all
-        // need the vault key, so they wait until this phone has unlocked it.
-        builder: (context, keyCheck) => _body(account, unlocked: keyCheck.data),
-      ),
+      // Approving a phone, opening the website and a new recovery key all
+      // need the vault key, so they wait until this phone has unlocked it.
+      body: _body(account, unlocked: ref.watch(vaultUnlockedProvider).value),
     );
   }
 

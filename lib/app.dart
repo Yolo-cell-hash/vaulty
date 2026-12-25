@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'screens/approve_this_phone_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/memory_detail_screen.dart';
 import 'screens/onboarding/onboarding_flow.dart';
@@ -85,8 +86,8 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     super.dispose();
   }
 
-  void _openFromNotification(ReminderTap tap) {
-    if (!ref.read(settingsProvider).onboarded) return;
+  Future<void> _openFromNotification(ReminderTap tap) async {
+    if (!ref.read(settingsProvider).onboarded || await _awaitingApproval() || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = rootNavigatorKey.currentState;
       if (nav == null) return;
@@ -105,6 +106,18 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
             : UsageEvent.notificationOpened(NudgeKind.item, snoozed: note?.snoozed ?? false),
       );
     });
+  }
+
+  /// Whether the app is on [ApproveThisPhoneScreen]. Nothing opens over that.
+  Future<bool> _awaitingApproval() async {
+    if (!AccountService.enabled) return false;
+    try {
+      await ref.read(accountProvider.future);
+      return !await ref.read(vaultUnlockedProvider.future) && !ref.read(readOnlyProvider);
+    } catch (e) {
+      debugPrint('checking the vault is unlocked failed: ${e.runtimeType}');
+      return false;
+    }
   }
 
   /// Plans reminders again if something changed since they were planned, mostly
@@ -201,12 +214,22 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
 
 /// Onboarding, then sign-in, then the vault. Everyone signs in: someone who
 /// set Vaulty up before accounts, or whose sign-in ended, meets the sign-in
-/// gate, and can open the vault read-only while offline.
-class RootGate extends ConsumerWidget {
+/// gate, and can open the vault read-only while offline. Signing in doesn't
+/// open the account's vault by itself: until this phone has its key, the app
+/// stays on [ApproveThisPhoneScreen], also after it's closed and opened again.
+class RootGate extends ConsumerStatefulWidget {
   const RootGate({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<RootGate> {
+  /// The kind of page that's up, and the one it took over from.
+  Type? _page, _before;
+
+  @override
+  Widget build(BuildContext context) {
     final onboarded = ref.watch(settingsProvider.select((s) => s.onboarded));
     final signedOut = ref.watch(settingsProvider.select((s) => s.signedOut));
     final Widget child;
@@ -221,13 +244,22 @@ class RootGate extends ConsumerWidget {
         // A moment at launch, under the intro.
         child = const SizedBox.shrink(key: ValueKey('account'));
       } else if (account.value != null) {
-        child = const HomeShell();
+        child = _signedIn();
       } else if (ref.watch(readOnlyProvider)) {
         child = const ReadOnlyHome();
       } else {
         child = const SignInGateScreen();
       }
     }
+    if (child.runtimeType != _page) {
+      _before = _page;
+      _page = child.runtimeType;
+    }
+    // Only the vault crosses over from the page before it, onboarding or
+    // sign-in. The others come in alone, or a toast from a page closing just
+    // then would show in both. So does the vault after an approval, which
+    // says "Vault unlocked", and it never fades into a second copy of itself.
+    final crossesOver = child is HomeShell && _before != ApproveThisPhoneScreen && _before != ReadOnlyHome;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 500),
       switchInCurve: Curves.easeOutCubic,
@@ -235,8 +267,23 @@ class RootGate extends ConsumerWidget {
         opacity: anim,
         child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(anim), child: child),
       ),
+      layoutBuilder: (current, leaving) =>
+          Stack(alignment: Alignment.center, children: [if (crossesOver) ...leaving, ?current]),
       child: child,
     );
+  }
+
+  Widget _signedIn() {
+    final unlocked = ref.watch(vaultUnlockedProvider);
+    // Not known yet for this account. Checking again after an unlock keeps
+    // the last answer meanwhile, so that isn't this.
+    if (unlocked is AsyncLoading && !unlocked.hasError) {
+      return const SizedBox.shrink(key: ValueKey('account'));
+    }
+    // Only a clear no: a phone that can't read its own storage for a moment
+    // doesn't take someone's vault away from them.
+    if (unlocked.value != false) return const HomeShell();
+    return ref.watch(readOnlyProvider) ? const ReadOnlyHome() : const ApproveThisPhoneScreen();
   }
 }
 

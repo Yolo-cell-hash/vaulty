@@ -11,7 +11,9 @@ them off with `AccountService.enabledForTesting`.
 
 - **Onboarding** asks for an account after the questions and before the vault is made: Apple and Google, in their own
   button styles, and "Continue with email", with no way to skip. The welcome page also has **I already have an
-  account**, which signs in, restores the vault from the account and skips the questions.
+  account**, which signs in, restores the vault from the account and skips the questions. Signing up with an account
+  that already has a vault opens that vault and says so: an account only ever has one. A phone without its key asks to
+  be approved first.
 - **The sign-in gate** ([sign_in_gate_screen.dart](lib/screens/sign_in_gate_screen.dart)) meets anyone onboarded
   without an account: people from before accounts, on their next open, and anyone whose sign-in ended. Their items
   stay; signing in uploads them, encrypted. Offline, or after a failed sign-in, **Open my vault read-only** shows the
@@ -64,7 +66,11 @@ them off with `AccountService.enabledForTesting`.
   lost one. Signing out forgets the phone's copy; deleting the account forgets every copy.
 - **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
   Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
-  The recovery key is the fallback.
+  The recovery key is the fallback. Until one of them works, the app stays on that page
+  ([approve_this_phone_screen.dart](lib/screens/approve_this_phone_screen.dart), shown by `RootGate`): going back or
+  opening the app again doesn't pass it, and a tapped reminder or a share doesn't open over it. The ways out are
+  signing out or deleting the account. A phone that already held items (from before accounts, say) can open them
+  read-only from there; they go up to the account once it's approved.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
   a change (after the undo window), on sign-in and from You → Account → Sync now, only in the foreground. A local

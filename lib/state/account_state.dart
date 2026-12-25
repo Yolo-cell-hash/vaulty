@@ -29,8 +29,9 @@ final vaultUnlockedProvider = FutureProvider<bool>((ref) async {
   return await VaultKeyStore.deviceKey(uid) != null;
 });
 
-/// True while someone who must sign in, and can't (offline), looks at their
-/// vault without changing it. Never stored: the next launch asks again.
+/// True while someone looks at what this phone holds without changing it: they
+/// must sign in and can't (offline), or this phone hasn't been approved yet.
+/// Never stored: the next launch asks again.
 final readOnlyProvider = NotifierProvider<ReadOnlyNotifier, bool>(ReadOnlyNotifier.new);
 
 class ReadOnlyNotifier extends Notifier<bool> {
@@ -73,6 +74,27 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Backs up and restores items now that this phone may hold the vault key.
   void _syncNow() => unawaited(ref.read(itemSyncProvider.notifier).now());
 
+  /// This phone has just got the vault key.
+  void _unlocked() {
+    // Through the container: [vaultUnlockedProvider] watches the account, so
+    // in debug builds Riverpod takes this for a circle and throws.
+    ref.container.invalidate(vaultUnlockedProvider);
+    unawaited(_writable());
+    _syncNow();
+  }
+
+  /// Ends read-only for someone who opened this phone's items while its
+  /// approval was coming in. Only once the vault counts as unlocked: sooner,
+  /// the approval page would show for a moment and ask all over again.
+  Future<void> _writable() async {
+    try {
+      final unlocked = await ref.container.read(vaultUnlockedProvider.future);
+      if (unlocked && ref.mounted) ref.read(readOnlyProvider.notifier).set(false);
+    } catch (e) {
+      debugPrint('still read-only after unlocking: ${e.runtimeType}');
+    }
+  }
+
   /// Null when the person backed out. Otherwise signed in, with where this
   /// phone stands with the account's vault. For [SignInMethod.email], call
   /// this once the email screens have signed in with a verified email.
@@ -109,8 +131,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   /// Opens the account's vault on this phone. Throws SealError for a wrong key.
   Future<void> restore(RecoveryKey recovery) async {
     await VaultSetup.restore(_uid, recovery);
-    ref.invalidate(vaultUnlockedProvider);
-    _syncNow();
+    _unlocked();
   }
 
   Future<void> recoveryKeySaved() => VaultSetup.recoveryKeySaved(_uid);
@@ -221,9 +242,7 @@ class AccountNotifier extends AsyncNotifier<Account?> {
   Future<PendingApproval> requestApproval({required String device}) async {
     final pending = await VaultSetup.requestApproval(_uid, device: device);
     pending.approved.then((_) {
-      if (!ref.mounted) return;
-      ref.invalidate(vaultUnlockedProvider);
-      _syncNow();
+      if (ref.mounted) _unlocked();
     }, onError: (Object _) {});
     return pending;
   }

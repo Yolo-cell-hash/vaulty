@@ -157,8 +157,9 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
   }
 }
 
-/// The vault for someone who must sign in and can't yet: everything to look
-/// at, nothing to change, and a banner saying why.
+/// The vault for someone who must sign in and can't yet, or whose phone hasn't
+/// been approved yet: everything on this phone to look at, nothing to change,
+/// and a banner saying why.
 class ReadOnlyHome extends StatelessWidget {
   const ReadOnlyHome({super.key});
 
