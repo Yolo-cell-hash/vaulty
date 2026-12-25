@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,9 +14,25 @@ import '../../widgets/common.dart';
 import '../../widgets/flow_sheet.dart';
 import '../../widgets/glyphs.dart';
 import '../../widgets/memory_cards.dart';
+import '../../widgets/read_only.dart';
 import '../../widgets/tag_widgets.dart';
 import '../memory_editor_screen.dart';
 import 'draft.dart';
+import 'draft_keeper.dart';
+
+/// What's waiting from last time, unless it did get saved.
+Future<TypedDraft?> waitingDraft(WidgetRef ref) => DraftStore.load(saved: ref.read(vaultProvider.notifier).has);
+
+/// "Type it", for `presentFlow`: empty, or as it was left in [draft], in the
+/// editor if that's how far it got.
+(AppScreen, WidgetBuilder) typeIt(TypedDraft? draft) => switch (draft) {
+  null => (AppScreen.quickCapture, (_) => const QuickCaptureScreen()),
+  TypedDraft(:final item?) => (
+    AppScreen.editor,
+    (_) => MemoryEditorScreen(initial: item, isNew: true, unsaved: true, source: draft.source, draftId: draft.id),
+  ),
+  _ => (AppScreen.quickCapture, (_) => QuickCaptureScreen.restored(draft)),
+};
 
 class QuickCaptureScreen extends ConsumerStatefulWidget {
   const QuickCaptureScreen({
@@ -26,14 +40,16 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
     this.initialText = '',
     this.cursorAtStart = false,
     this.source = CaptureSource.typed,
-  }) : _restored = false;
+  }) : _draftId = null,
+       _itemId = null;
 
   /// Picks up text that was being typed when the phone closed the app.
   QuickCaptureScreen.restored(TypedDraft draft, {super.key})
     : initialText = draft.text,
       source = draft.source,
       cursorAtStart = false,
-      _restored = true;
+      _draftId = draft.id,
+      _itemId = draft.itemId;
 
   final String initialText;
 
@@ -42,8 +58,12 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
 
   final CaptureSource source;
 
-  /// [initialText] is the person's own, not a prefill.
-  final bool _restored;
+  /// The draft it was opened with. [initialText] is then the person's own, not
+  /// a prefill.
+  final String? _draftId;
+
+  /// The id that draft was to be saved under.
+  final String? _itemId;
 
   @override
   ConsumerState<QuickCaptureScreen> createState() => _QuickCaptureScreenState();
@@ -57,7 +77,16 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   late ParsedCapture _parsed = _parser.parseText(widget.initialText);
   bool _saving = false;
 
-  late final _lifecycle = AppLifecycleListener(onHide: _keepDraft);
+  /// One for the whole page: saving can fail after the item was written, and
+  /// trying again mustn't add it twice.
+  late final _itemId = widget._itemId ?? newId();
+
+  late final _draft = DraftKeeper(
+    id: widget._draftId,
+    unsaved: (id) => _unsaved && !_shared
+        ? TypedDraft(id: id, itemId: _itemId, text: _controller.text, source: widget.source)
+        : null,
+  );
 
   /// Shared from another app. It waits in the share inbox until this closes, so
   /// it needs no draft, and mustn't touch the one kept from "Type it".
@@ -68,7 +97,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   bool get _unsaved {
     final text = _controller.text.trim();
     if (text.isEmpty || _examples.contains(text)) return false;
-    return widget._restored || _shared || text != widget.initialText.trim();
+    return widget._draftId != null || _shared || text != widget.initialText.trim();
   }
 
   /// Prefills from a person/tag page want the keyboard up; examples don't.
@@ -84,27 +113,22 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   @override
   void initState() {
     super.initState();
-    _lifecycle; // Starts listening.
+    _draft; // Starts listening.
   }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
+    _draft.dispose();
     _controller.dispose();
-    // Saved, thrown away, or handed to the editor.
-    if (!_shared) unawaited(DraftStore.clear());
     super.dispose();
-  }
-
-  /// The phone may close the app while it's out of sight, without a word.
-  void _keepDraft() {
-    if (_saving || _shared) return;
-    unawaited(_unsaved ? DraftStore.save((text: _controller.text, source: widget.source)) : DraftStore.clear());
   }
 
   Future<bool> _confirmDiscard() async {
     if (_saving) return false;
-    if (!_unsaved) return true;
+    if (!_unsaved) {
+      _draft.finish();
+      return true;
+    }
     final ok = await confirmDialog(
       context,
       title: 'Discard changes?',
@@ -112,35 +136,49 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
       confirm: 'Discard',
       destructive: true,
     );
-    if (ok) Analytics.track(UsageEvent.editDiscarded(isNew: true));
+    if (ok) {
+      _draft.finish();
+      Analytics.track(UsageEvent.editDiscarded(isNew: true));
+    }
     return ok;
   }
 
-  void _onChanged(String text) => setState(() => _parsed = _parser.parseText(text));
+  void _onChanged(String text) {
+    setState(() => _parsed = _parser.parseText(text));
+    _draft.changed();
+  }
 
   Future<void> _save() async {
     if (_parsed.isEmpty || _saving) return;
     setState(() => _saving = true);
-    final memory = memoryFromParsed(_parsed, known: _known);
-    await ref.read(vaultProvider.notifier).save(memory);
+    final toast = toaster(context);
+    final memory = memoryFromParsed(_parsed, id: _itemId, known: _known);
+    try {
+      await ref.read(vaultProvider.notifier).save(memory);
+    } on Object catch (e) {
+      if (mounted) setState(() => _saving = false);
+      return tellNotSaved(toast, e);
+    }
+    _draft.finish();
     Analytics.track(UsageEvent.itemAdded(memory, widget.source));
     if (!mounted) return;
     Haptics.success();
-    final toast = toaster(context);
     ReviewService.maybeAsk(ref);
     closeFlow(context);
     toast('Saved “${_parsed.title}”');
   }
 
   void _fineTune() {
+    final unsaved = _unsaved, draftId = _draft.handOver();
     nextStep(
       context,
       AppScreen.editor,
       (_) => MemoryEditorScreen(
-        initial: memoryFromParsed(_parsed, known: _known),
+        initial: memoryFromParsed(_parsed, id: _itemId, known: _known),
         isNew: true,
-        unsaved: _unsaved,
+        unsaved: unsaved,
         source: widget.source,
+        draftId: _shared ? null : draftId,
       ),
     );
   }
@@ -218,7 +256,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
                         child: VButton(
                           label: 'Edit details',
                           kind: ButtonStyleKind.outline,
-                          onPressed: hasText ? _fineTune : null,
+                          onPressed: hasText && !_saving ? _fineTune : null,
                         ),
                       ),
                       const SizedBox(width: 10),
