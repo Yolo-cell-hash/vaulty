@@ -10,6 +10,7 @@ import '../state/conflict_state.dart';
 import '../state/sync_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/change_password_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
@@ -308,6 +309,15 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                   subtitle: 'If you’ve lost the one you saved',
                   glyph: G.key,
                   onTap: _busy ? null : _newRecoveryKey,
+                ),
+              // Only an email account has a password of Vaulty's own. It never
+              // opens the vault, so it doesn't wait for this phone to unlock.
+              if (account.method == SignInMethod.email)
+                ListRow(
+                  title: 'Change password',
+                  subtitle: 'Your vault stays on this phone',
+                  glyph: G.shield,
+                  onTap: _busy ? null : () => showChangePasswordSheet(context),
                 ),
               ListRow(title: 'Sign out', glyph: G.arrowRight, chevron: false, onTap: _busy ? null : _signOut),
               ListRow(

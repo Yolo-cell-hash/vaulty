@@ -57,11 +57,16 @@ test('they say what happened and when', () => {
 
 test('the advice fits how the person signs in', () => {
   const advice = (user) => messages.newPhone({ device: 'An iPhone', time, user }).text;
-  assert.match(advice(by('password')), /Check you have your recovery key, then sign out of Vaulty/);
+  assert.match(advice(by('password')), /go to You, then Account, then Change password/);
+  // Signing out erases the phone's vault.
+  assert.doesNotMatch(advice(by('password')), /sign out of Vaulty|Forgot password/);
   assert.match(advice(by('google.com')), /your Google account/);
   assert.match(advice(by('apple.com')), /your Apple account/);
-  // Deleted: there's no account left to reset the password of.
-  assert.doesNotMatch(messages.accountDeleted({ user: by('password') }).text, /Forgot password|sign out of Vaulty/);
+  // Deleted: there's no account left to change the password of.
+  assert.doesNotMatch(
+    messages.accountDeleted({ user: by('password') }).text,
+    /Change password|Forgot password|sign out of Vaulty/,
+  );
 });
 
 test("a device can't put its own words in an email", () => {

@@ -29,6 +29,11 @@ abstract class EmailAuth {
   /// exists for [email], so the screen mustn't either.
   Future<void> sendPasswordReset(String email);
 
+  /// Changes the signed-in account's password, once [current] is confirmed.
+  /// This phone stays signed in; Firebase ends every other phone's sign-in.
+  /// Nothing about the vault or its keys changes.
+  Future<void> changePassword({required String current, required String next});
+
   /// Signs out of a half-finished email sign-in, such as an unverified one.
   Future<void> cancel();
 }
@@ -81,10 +86,23 @@ String explainEmailError(String code) => switch (code) {
   _ => 'Something went wrong. Try again in a moment.',
 };
 
-class FirebaseEmailAuth implements EmailAuth {
-  const FirebaseEmailAuth();
+/// The same, where only a password was asked for: a wrong one is just that.
+/// [wrong] says which, on a form that asks for more than one.
+String explainPasswordError(String code, {String wrong = 'That password isn’t right.'}) => switch (code) {
+  'invalid-credential' || 'wrong-password' || 'invalid-login-credentials' => wrong,
+  _ => explainEmailError(code),
+};
 
-  FirebaseAuth get _auth => FirebaseAuth.instance;
+class FirebaseEmailAuth implements EmailAuth {
+  const FirebaseEmailAuth() : _given = null;
+
+  /// Stands in for Firebase, which tests can't start.
+  @visibleForTesting
+  const FirebaseEmailAuth.using(FirebaseAuth this._given);
+
+  final FirebaseAuth? _given;
+
+  FirebaseAuth get _auth => _given ?? FirebaseAuth.instance;
 
   @override
   Future<bool> createAccount(String email, String password) => _run(() async {
@@ -136,13 +154,43 @@ class FirebaseEmailAuth implements EmailAuth {
   });
 
   @override
+  Future<void> changePassword({required String current, required String next}) => _run(() async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) throw const AccountError('Your sign-in has expired. Sign in again.');
+    // Firebase changes a password only soon after a sign-in, and whoever holds
+    // an open phone shouldn't be able to change it without knowing it.
+    try {
+      await user.reauthenticateWithCredential(EmailAuthProvider.credential(email: email, password: current));
+    } on FirebaseAuthException catch (e) {
+      debugPrint('confirming the password failed: ${e.code}');
+      throw AccountError(explainPasswordError(e.code, wrong: 'That isn’t your current password.'));
+    }
+    try {
+      await user.updatePassword(next);
+    } on FirebaseAuthException catch (e) {
+      // The connection can drop after Firebase took the new password: on the
+      // way back, or in the reload the plugin does next. Don't claim either.
+      if (e.code != 'network-request-failed') rethrow;
+      throw const AccountError(
+        'The connection dropped, so your password may already have changed. Try again. '
+        'If your current password is refused, the new one is in place.',
+      );
+    }
+  });
+
+  @override
   Future<void> cancel() async {
-    await startFirebase();
+    await _start();
     await _auth.signOut();
   }
 
-  static Future<T> _run<T>(Future<T> Function() job) async {
-    await startFirebase();
+  Future<void> _start() async {
+    if (_given == null) await startFirebase();
+  }
+
+  Future<T> _run<T>(Future<T> Function() job) async {
+    await _start();
     try {
       return await job();
     } on FirebaseAuthException catch (e) {
