@@ -15,17 +15,21 @@ import 'package:vaulty/data/vault_owner.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/account_screen.dart';
 import 'package:vaulty/screens/approve_this_phone_screen.dart';
+import 'package:vaulty/screens/capture/quick_capture_screen.dart';
 import 'package:vaulty/screens/enter_recovery_key_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
 import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
+import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/auth_service.dart';
+import 'package:vaulty/services/draft_store.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/notification_service.dart';
 import 'package:vaulty/services/reachability.dart';
 import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/services/share_inbox.dart';
 import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/services/vault_server.dart';
 import 'package:vaulty/services/vault_setup.dart';
@@ -67,6 +71,7 @@ void main() {
     VaultDatabase.useForTesting(await open(), reopen: open);
     final files = Directory.systemTemp.createTempSync('vaulty_unapproved');
     AttachmentStore.supportDirectory = () async => files;
+    DraftStore.forgetTurns();
     AccountNotifier.auth = auth = _Auth()..next = account;
     VaultSetup.server = server = _Server();
     Reachability.check = () async => true;
@@ -314,6 +319,29 @@ void main() {
       expect(server.requests, isEmpty, reason: 'taken back');
       await _finish(tester);
     });
+
+    testWidgets('still ends at sign-in when the approval comes while signing out', (tester) async {
+      final container = await relaunch(tester);
+      await tester.ensureVisible(find.text('Sign out or delete account'));
+      await tester.tap(find.text('Sign out or delete account'));
+      await _settle(tester);
+      await tester.ensureVisible(find.text('Sign out'));
+      await tester.tap(find.text('Sign out'));
+      await _settle(tester);
+      final signingOut = auth.signingOut = Completer<void>();
+      await tester.tap(find.text('Sign out').last);
+      await _settle(tester);
+      await tester.runAsync(() => server.approve('u1', vaultKey));
+      await _settle(tester);
+      expect(find.byType(AccountScreen), findsNothing, reason: 'the approval closes it');
+
+      signingOut.complete();
+      await _settle(tester);
+      await _settle(tester);
+      expect(container.read(accountProvider).value, isNull);
+      expect(find.byType(OnboardingFlow), findsOneWidget);
+      await _finish(tester);
+    });
   });
 
   group('a phone with items of its own', () {
@@ -365,6 +393,34 @@ void main() {
       await _finish(tester);
     });
 
+    testWidgets('can change them once approved, even if they were opened as the approval came in', (tester) async {
+      final inbox = ShareInbox.instance = _Inbox('Gym locker 42');
+      addTearDown(() => ShareInbox.instance = const ShareInbox());
+      await addMine(tester);
+      final container = await relaunch(tester);
+      // Approved, but this phone is still finishing up when they tap.
+      final finishing = server.finishing = Completer<void>();
+      await tester.runAsync(() => server.approve('u1', vaultKey));
+      await _settle(tester);
+      expectStillAsking(tester);
+      await tester.ensureVisible(find.text('Open this phone’s items read-only'));
+      await tester.tap(find.text('Open this phone’s items read-only'));
+      await _settle(tester);
+      expect(find.text('Read-only until this phone is approved.'), findsOneWidget);
+
+      finishing.complete();
+      await _settle(tester);
+      await _settle(tester);
+      expect(container.read(readOnlyProvider), isFalse);
+      expect(find.text('Read-only until this phone is approved.'), findsNothing);
+      expect(server.asked, 1, reason: 'not asked for again on the way');
+      await tester.runAsync(() => container.read(vaultProvider.notifier).save(mine.copyWith(title: 'Changed')));
+      // What was shared meanwhile opens now, once, and the next one is noticed.
+      expect(find.byType(QuickCaptureScreen, skipOffstage: false), findsOneWidget);
+      expect(inbox.arrived, isNotNull);
+      await _finish(tester);
+    });
+
     testWidgets('isn’t offered that when there’s nothing here to look at', (tester) async {
       await relaunch(tester);
       expect(find.text('Open this phone’s items read-only'), findsNothing);
@@ -406,6 +462,41 @@ void main() {
     });
   }
 
+  group('something shared from another app waits', () {
+    late _Inbox inbox;
+    setUp(() => ShareInbox.instance = inbox = _Inbox('Gym locker 42'));
+    tearDown(() => ShareInbox.instance = const ShareInbox());
+
+    testWidgets('for the approval, however often they go back to the code', (tester) async {
+      final container = await relaunch(tester);
+      for (var i = 0; i < 3; i++) {
+        container.read(readOnlyProvider.notifier).set(true);
+        await _settle(tester);
+        await tester.tap(find.text('Approve'));
+        await _settle(tester);
+        expect(find.byType(QuickCaptureScreen, skipOffstage: false), findsNothing);
+        expectStillAsking(tester);
+      }
+      await tester.runAsync(() => server.approve('u1', vaultKey));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.byType(QuickCaptureScreen, skipOffstage: false), findsOneWidget);
+      expect(inbox.text, isNotNull, reason: 'there until it’s saved or turned down');
+      await _finish(tester);
+    });
+
+    testWidgets('for the sign-in, on the way back to it', (tester) async {
+      final container = await open(tester, const AppSettings(onboarded: true));
+      container.read(readOnlyProvider.notifier).set(true);
+      await _settle(tester);
+      await tester.tap(find.text('Sign in'));
+      await _settle(tester);
+      expect(find.byType(SignInGateScreen), findsOneWidget);
+      expect(find.byType(QuickCaptureScreen, skipOffstage: false), findsNothing);
+      await _finish(tester);
+    });
+  });
+
   testWidgets('the page asks once, however it was reached', (tester) async {
     await signIn(tester);
     expect(find.byType(ApproveThisPhoneScreen, skipOffstage: false), findsOneWidget);
@@ -437,8 +528,14 @@ class _Auth implements AccountAuth {
   @override
   Future<Account?> signIn(SignInMethod method) async => signedIn = next;
 
+  /// Holds signing out up until it completes.
+  Completer<void>? signingOut;
+
   @override
-  Future<void> signOut() async => signedIn = null;
+  Future<void> signOut() async {
+    await signingOut?.future;
+    signedIn = null;
+  }
 
   @override
   Future<bool> deleteAccount({
@@ -476,6 +573,9 @@ class _Server implements VaultServer {
   final boxes = <String, Uint8List>{};
   final requests = <String, ApprovalRequest>{};
   final _changes = StreamController<void>.broadcast(sync: true);
+
+  /// Holds up taking a request back, the last step after an approval.
+  Completer<void>? finishing;
 
   /// How often a phone asked to be approved.
   var asked = 0;
@@ -531,10 +631,28 @@ class _Server implements VaultServer {
 
   @override
   Future<void> removeRequest(String uid, String requestId) async {
+    await finishing?.future;
     requests.remove(requestId);
     _changes.add(null);
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// One text shared from another app.
+class _Inbox extends ShareInbox {
+  _Inbox(this.text);
+
+  String? text;
+  VoidCallback? arrived;
+
+  @override
+  void listen(VoidCallback? onArrived) => arrived = onArrived;
+
+  @override
+  Future<Share?> next() async => text == null ? null : Share(id: '1', text: text!);
+
+  @override
+  Future<void> remove(String id) async => text = null;
 }

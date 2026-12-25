@@ -35,10 +35,13 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Future<void> _run(Future<bool> Function() job, String done) async {
     final toast = toaster(context);
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     setState(() => _busy = true);
     try {
       if (await job()) {
-        nav.pop();
+        // Another phone approving this one closes this page, and may do so
+        // meanwhile. Going back once more would close the app's first page.
+        if (page?.isCurrent ?? false) nav.pop();
         toast(done, icon: G.check);
       }
     } on AccountError catch (e) {

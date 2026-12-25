@@ -79,7 +79,20 @@ class AccountNotifier extends AsyncNotifier<Account?> {
     // Through the container: [vaultUnlockedProvider] watches the account, so
     // in debug builds Riverpod takes this for a circle and throws.
     ref.container.invalidate(vaultUnlockedProvider);
+    unawaited(_writable());
     _syncNow();
+  }
+
+  /// Ends read-only for someone who opened this phone's items while its
+  /// approval was coming in. Only once the vault counts as unlocked: sooner,
+  /// the approval page would show for a moment and ask all over again.
+  Future<void> _writable() async {
+    try {
+      final unlocked = await ref.container.read(vaultUnlockedProvider.future);
+      if (unlocked && ref.mounted) ref.read(readOnlyProvider.notifier).set(false);
+    } catch (e) {
+      debugPrint('still read-only after unlocking: ${e.runtimeType}');
+    }
   }
 
   /// Null when the person backed out. Otherwise signed in, with where this

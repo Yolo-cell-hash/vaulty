@@ -31,6 +31,10 @@ class SharedItems extends ConsumerStatefulWidget {
 }
 
 class SharedItemsState extends ConsumerState<SharedItems> {
+  /// The one that opens shares. When one home page takes over from another,
+  /// the new one is here before the old one has gone.
+  static SharedItemsState? _newest;
+
   late final AppLifecycleListener _lifecycle;
   final _tries = _Tries();
   Timer? _survived;
@@ -48,6 +52,7 @@ class SharedItemsState extends ConsumerState<SharedItems> {
   @override
   void initState() {
     super.initState();
+    _newest = this;
     _lifecycle = AppLifecycleListener(onResume: _check);
     ShareInbox.instance.listen(_check);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
@@ -57,14 +62,17 @@ class SharedItemsState extends ConsumerState<SharedItems> {
   void dispose() {
     _survived?.cancel();
     _lifecycle.dispose();
-    ShareInbox.instance.listen(null);
+    if (_newest == this) {
+      _newest = null;
+      ShareInbox.instance.listen(null);
+    }
     super.dispose();
   }
 
   /// Unlocked and past the launch intro. Anything opened sooner would sit
   /// under the lock screen, where it can't be seen.
   bool get _open {
-    if (!mounted || !ref.read(splashDoneProvider)) return false;
+    if (!mounted || _newest != this || !ref.read(splashDoneProvider)) return false;
     return !ref.read(settingsProvider).lockEnabled || ref.read(unlockedProvider);
   }
 
@@ -89,7 +97,12 @@ class SharedItemsState extends ConsumerState<SharedItems> {
   Future<void> _openAll() async {
     while (_open) {
       final share = await ShareInbox.instance.next();
-      if (share == null || !_open) return;
+      if (share == null) return;
+      // Leaving the read-only vault leads here too, on the way to signing in
+      // or having this phone approved. By the next frame this is gone then,
+      // and the share waits, with nothing counted against it.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!_open) return;
       if (ref.read(readOnlyProvider)) return _sayReadOnly();
       if (!await _tries.another(share.id)) {
         await ShareInbox.instance.remove(share.id);

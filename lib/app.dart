@@ -202,11 +202,19 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
 /// gate, and can open the vault read-only while offline. Signing in doesn't
 /// open the account's vault by itself: until this phone has its key, the app
 /// stays on [ApproveThisPhoneScreen], also after it's closed and opened again.
-class RootGate extends ConsumerWidget {
+class RootGate extends ConsumerStatefulWidget {
   const RootGate({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<RootGate> {
+  /// The kind of page that's up, and the one it took over from.
+  Type? _page, _before;
+
+  @override
+  Widget build(BuildContext context) {
     final onboarded = ref.watch(settingsProvider.select((s) => s.onboarded));
     final signedOut = ref.watch(settingsProvider.select((s) => s.signedOut));
     final Widget child;
@@ -221,13 +229,22 @@ class RootGate extends ConsumerWidget {
         // A moment at launch, under the intro.
         child = const SizedBox.shrink(key: ValueKey('account'));
       } else if (account.value != null) {
-        child = _signedIn(ref);
+        child = _signedIn();
       } else if (ref.watch(readOnlyProvider)) {
         child = const ReadOnlyHome();
       } else {
         child = const SignInGateScreen();
       }
     }
+    if (child.runtimeType != _page) {
+      _before = _page;
+      _page = child.runtimeType;
+    }
+    // Only the vault crosses over from the page before it, onboarding or
+    // sign-in. The others come in alone, or a toast from a page closing just
+    // then would show in both. So does the vault after an approval, which
+    // says "Vault unlocked", and it never fades into a second copy of itself.
+    final crossesOver = child is HomeShell && _before != ApproveThisPhoneScreen && _before != ReadOnlyHome;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 500),
       switchInCurve: Curves.easeOutCubic,
@@ -235,15 +252,13 @@ class RootGate extends ConsumerWidget {
         opacity: anim,
         child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(anim), child: child),
       ),
-      // Only the vault crosses over from the page before it. The others come in
-      // alone, or a toast from a page closing just then would show in both.
       layoutBuilder: (current, leaving) =>
-          Stack(alignment: Alignment.center, children: [if (child is HomeShell) ...leaving, ?current]),
+          Stack(alignment: Alignment.center, children: [if (crossesOver) ...leaving, ?current]),
       child: child,
     );
   }
 
-  Widget _signedIn(WidgetRef ref) {
+  Widget _signedIn() {
     final unlocked = ref.watch(vaultUnlockedProvider);
     // Not known yet for this account. Checking again after an unlock keeps
     // the last answer meanwhile, so that isn't this.
