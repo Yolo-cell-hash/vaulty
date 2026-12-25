@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/analytics.dart';
-import '../services/draft_store.dart';
 import '../services/invites.dart';
 import '../services/settings.dart';
 import '../state/account_state.dart';
@@ -86,12 +85,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   /// Opens "Type it" again with what was typed. Not over a page that a tapped
   /// reminder opened, or a vault that can't be changed: it then waits for the
-  /// next start.
+  /// next "Type it", or the next start.
   Future<void> _pickUpDraft() async {
     if (ref.read(readOnlyProvider)) return;
-    final draft = await DraftStore.load();
+    final draft = await waitingDraft(ref);
     if (draft == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
-    await presentFlow<void>(context, AppScreen.quickCapture, (_) => QuickCaptureScreen.restored(draft));
+    final (screen, page) = typeIt(draft);
+    await presentFlow<void>(context, screen, page);
   }
 
   /// A friend's code typed before signing up is entered once there's an

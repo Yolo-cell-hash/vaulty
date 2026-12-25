@@ -1,9 +1,14 @@
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/data/conflict_store.dart';
 import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/models/memory.dart';
+import 'package:vaulty/services/attachment_store.dart';
 import 'package:vaulty/services/item_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/conflict_state.dart';
@@ -79,6 +84,41 @@ void main() {
 
     await vault.applySynced(changed: const [], removed: ['copy'], marks: {'copy': null});
     expect((await container.read(vaultProvider.future)).map((m) => m.id), ['a']);
+  });
+
+  group('files that were added but not saved', () {
+    late Directory root;
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('vaulty_files_test');
+      AttachmentStore.supportDirectory = () async => root;
+      AttachmentStore.useKeyForTesting(SecretKey(List.filled(32, 7)));
+    });
+    tearDown(() async {
+      AttachmentStore.useKeyForTesting(null);
+      await root.delete(recursive: true);
+    });
+
+    Future<Attachment> file() => AttachmentStore.importBytes(Uint8List(20), mimeType: Attachment.pdfType);
+
+    test('go, unless an item in the database has them', () async {
+      await container.read(vaultProvider.future);
+      final vault = container.read(vaultProvider.notifier);
+      final saved = await file(), loose = await file(), deleted = await file(), unseen = await file();
+      expect(await vault.has('a'), isFalse);
+      await vault.save(memory('a').copyWith(attachments: [saved]));
+      expect(await vault.has('a'), isTrue);
+      await vault.save(memory('b').copyWith(attachments: [deleted]));
+      await vault.delete((await vault.snapshot()).firstWhere((m) => m.id == 'b'));
+      expect(await vault.has('b'), isTrue, reason: 'the delete can still be undone');
+      // Written, but the save failed after that: the open list doesn't know.
+      await repository.save(memory('a').copyWith(attachments: [saved, unseen]));
+
+      await vault.dropFiles([saved, loose, deleted, unseen]);
+      for (final (a, there) in [(saved, true), (loose, false), (deleted, true), (unseen, true)]) {
+        expect((await AttachmentStore.fileOf(a.filePath)).existsSync(), there);
+      }
+    });
   });
 
   test('two saves of one item never share an edit time, even within a second', () async {

@@ -93,9 +93,13 @@ class _CaptureSheet extends ConsumerWidget {
                   title: 'Type it',
                   subtitle: 'Say it naturally. Dates and details get picked up.',
                   glyph: G.pen,
-                  onTap: () {
+                  onTap: () async {
                     Analytics.track(UsageEvent.captureStarted(CaptureSource.typed));
-                    open(AppScreen.quickCapture, (_) => const QuickCaptureScreen());
+                    // Anything left unsaved last time comes back first (#118).
+                    final draft = await waitingDraft(ref);
+                    if (!stillHere()) return;
+                    final (screen, page) = typeIt(draft);
+                    open(screen, page);
                   },
                 ),
                 ListRow(
