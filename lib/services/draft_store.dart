@@ -45,17 +45,30 @@ abstract final class DraftStore {
   /// come back after it was cleared.
   static Future<void> _last = Future.value();
 
+  static var _unfinished = <Object>{};
+
+  /// Whether a draft is still being written, read or cleared.
+  @visibleForTesting
+  static bool get busy => _unfinished.isNotEmpty;
+
   /// A widget test's clock stops with the test, and what waits on it with it.
   @visibleForTesting
-  static void forgetTurns() => _last = Future.value();
+  static void forgetTurns() {
+    _last = Future.value();
+    _unfinished = {};
+  }
 
   static Future<T?> _inTurn<T>(Future<T?> Function() job) {
+    final unfinished = _unfinished, me = Object();
+    unfinished.add(me);
     final turn = _last.then((_) async {
       try {
         return await job();
       } on Object catch (e) {
         debugPrint('draft skipped: $e');
         return null;
+      } finally {
+        unfinished.remove(me);
       }
     });
     _last = turn.then((_) {});

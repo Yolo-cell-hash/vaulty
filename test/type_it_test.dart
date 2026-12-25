@@ -25,6 +25,8 @@ void main() {
   List<File> files() => folder.listSync().whereType<File>().toList();
 
   setUp(() {
+    // A test that failed may have left one waiting on its clock.
+    DraftStore.forgetTurns();
     folder = Directory.systemTemp.createTempSync('vaulty_draft');
     DraftStore.supportDirectory = () async => folder;
     AttachmentStore.useKeyForTesting(SecretKey(List.filled(32, 7)));
@@ -157,9 +159,12 @@ void main() {
     expect(find.byWidget(screen), findsOneWidget);
   }
 
-  /// Files are written outside the test's own clock, one step at a time.
+  /// Files are written outside the test's own clock, one step at a time. How
+  /// long that takes is up to the computer.
   Future<void> filesWritten(WidgetTester tester) async {
-    for (var i = 0; i < 20; i++) {
+    final waited = Stopwatch()..start();
+    for (var i = 0; i < 3 || DraftStore.busy; i++) {
+      if (waited.elapsed > const Duration(seconds: 30)) fail('the draft is still being written');
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
       await tester.pump();
     }
