@@ -991,11 +991,28 @@ void main() {
       page.onFiles!([page.file('broken.png', broken: true), page.file('ok.png')]);
       await tester.pumpAndSettle();
       expect(find.text('1 file added'), findsOneWidget);
+      // Said in the window: a toast would be behind it.
+      Finder inWindow(String text) => find.descendant(of: find.byType(Dialog), matching: find.textContaining(text));
+      expect(inWindow('One file couldn’t be opened.'), findsOneWidget);
+      page.onFiles!([page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
+      await tester.pumpAndSettle();
+      expect(inWindow('One file is over 25 MB'), findsOneWidget);
 
       // A real one joins it, under its own name.
       page.onFiles!([page.file('policy.pdf', bytes: Uint8List.fromList('%PDF-1.7 x'.codeUnits))]);
       await tester.pumpAndSettle();
       expect(find.text('2 files added'), findsOneWidget);
+      expect(inWindow('over 25 MB'), findsNothing);
+
+      // So is why it couldn't be saved.
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Library card');
+      await tester.pump();
+      world.browser.offline = true;
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      expect(inWindow('Couldn’t reach Vaulty'), findsOneWidget);
+      world.browser.offline = false;
+
       await tester.tap(find.text('Edit the details instead'));
       await tester.pumpAndSettle();
       expect(find.text('policy.pdf'), findsOneWidget);
