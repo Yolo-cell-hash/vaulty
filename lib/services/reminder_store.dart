@@ -65,7 +65,8 @@ abstract final class ReminderStore {
     return found;
   }
 
-  /// False when it was already gone.
+  /// False when it was already gone or couldn't be deleted. True doesn't mean
+  /// that no other call deleted it too: see [takeTaps].
   static Future<bool> _delete(File f) async {
     try {
       await f.delete();
@@ -104,12 +105,22 @@ abstract final class ReminderStore {
     'snoozed': tap.snoozed,
   });
 
-  /// The taps since last time, which are then forgotten. Two calls at once
-  /// share them out: each tap goes to the one that deleted it.
-  static Future<List<LaterTap>> takeTaps() async {
+  static Future<void> _queue = Future.value();
+
+  /// The taps since last time, which are then forgotten. Runs one at a time,
+  /// so two calls at once can't both take the same tap: on Apple's file system
+  /// several deletes of one file at the same moment can all succeed.
+  static Future<List<LaterTap>> takeTaps() {
+    final run = _queue.then((_) => _takeTaps());
+    _queue = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  static Future<List<LaterTap>> _takeTaps() async {
     final buttons = ReminderButton.values.asNameMap();
     final out = <LaterTap>[];
     for (final (file, json) in await _all(_tap)) {
+      // One that can't be deleted is still there next time, so it waits.
       if (!await _delete(file)) continue;
       final button = buttons[json['button']], days = json['days'];
       if (button != null && days is int) out.add((button: button, daysLeft: days, snoozed: json['snoozed'] == true));
