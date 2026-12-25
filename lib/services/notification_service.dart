@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:intl/intl.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
@@ -74,6 +75,35 @@ List<PlannedReminder> planReminders(
   }
   planned.sort((a, b) => a.at.compareTo(b.at));
   return planned.take(limit).toList();
+}
+
+/// What a reminder says about a passport or visa: when to renew it by, and why
+/// that's before it expires. Null in the last weeks, when the expiry itself is
+/// the news, and for everything else. The date goes in the body: phones cut a
+/// long title short.
+(String, String)? renewalWords(String title, TravelDoc? doc, DateTime due, int days) {
+  if (doc == null || days < 30) return null;
+  final fmt = DateFormat('d MMM yyyy');
+  final by = doc.renewBy(due);
+  final late = daysBetween(by, due) > days;
+  return switch ((doc, late)) {
+    (TravelDoc.passport, false) => (
+      '$title: time to renew',
+      'Renew by ${fmt.format(by)}. It expires ${fmt.format(due)}, and many countries want 6 months left on a passport.',
+    ),
+    (TravelDoc.visa, false) => (
+      '$title: time to renew',
+      'Renew by ${fmt.format(by)}. It expires ${fmt.format(due)}, and visas can take weeks to renew.',
+    ),
+    (TravelDoc.passport, true) => (
+      '$title expires in $days days',
+      'Many countries want 6 months left on a passport. Renew it before your next trip.',
+    ),
+    (TravelDoc.visa, true) => (
+      '$title expires in $days days',
+      'Visas can take weeks to renew. Not started yet? Now’s the time.',
+    ),
+  };
 }
 
 /// Whether a put-off reminder should still come: its time is ahead, and it
@@ -164,6 +194,7 @@ class ReminderNote {
     required this.daysLeft,
     required this.minutes,
     this.years = 0,
+    this.doc,
     this.repeats = false,
     this.renewable = false,
     this.snoozed = false,
@@ -178,6 +209,7 @@ class ReminderNote {
         daysLeft: p.offsetDays,
         minutes: p.at.hour * 60 + p.at.minute,
         years: p.memory.isOccasion ? p.occurrence.year - p.memory.expiryDate!.year : 0,
+        doc: p.memory.renewBy == null ? null : p.memory.travelDoc,
         repeats: p.memory.isRecurring,
         renewable: p.memory.canRenew,
         snoozed: p.snoozed,
@@ -196,6 +228,9 @@ class ReminderNote {
 
   /// For an occasion, how many years it makes; 0 when that isn't known.
   final int years;
+
+  /// Set for a passport or visa, which should be renewed before [due].
+  final TravelDoc? doc;
 
   /// Whether another date comes after this one.
   final bool repeats;
@@ -230,6 +265,7 @@ class ReminderNote {
     'days': daysLeft,
     'min': minutes,
     if (years > 0) 'years': years,
+    'doc': ?doc?.name,
     if (repeats) 'repeats': true,
     if (renewable) 'renewable': true,
     if (snoozed) 'snoozed': true,
@@ -248,6 +284,7 @@ class ReminderNote {
         daysLeft: j['days'] as int,
         minutes: j['min'] as int,
         years: j['years'] as int? ?? 0,
+        doc: TravelDoc.values.asNameMap()[j['doc']],
         repeats: j['repeats'] == true,
         renewable: j['renewable'] == true,
         snoozed: j['snoozed'] == true,
@@ -283,6 +320,7 @@ class ReminderNote {
       daysLeft: daysBetween(day, due),
       minutes: minutes,
       years: years,
+      doc: doc,
       repeats: repeats,
       renewable: renewable,
       snoozed: true,
@@ -294,6 +332,8 @@ class ReminderNote {
   /// The reminder's title and text.
   (String, String) get words {
     final t = title, days = daysLeft;
+    final renewal = renewalWords(t, doc, due, days);
+    if (renewal != null) return renewal;
     String inDays(String verb) => switch (days) {
       0 => '$verb today',
       1 => '$verb tomorrow',

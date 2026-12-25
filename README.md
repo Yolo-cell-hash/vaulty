@@ -23,6 +23,12 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   after its time, so one that's due is shown straight away, and those on screen stay until their item is dealt with.
   They ring at the hour that was picked in any time zone: `TimeZoneReceiver.kt` moves them on Android as soon as the phone
   changes zone. iOS has nothing like it, so there Vaulty does it when it's next opened.
+- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew it
+  by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
+  earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
+  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. "Renew
+  passport by 5 Oct" keeps the day it gives. Nothing extra is stored: `TravelDoc` in `lib/models/memory.dart` works it
+  out from the title and the expiry date.
 - **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
@@ -46,6 +52,8 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **Personalised start**: onboarding goals order the capture templates and the "Try saying" examples.
 - **People & tags**: "Mom's shoe size" links to Mom automatically, and `#car` becomes a tag. Each person
   and tag has its own page, and you can rename, merge or remove them.
+- **Share to Vaulty**: photos, PDFs and text sent from another app's share sheet open as a new item to check and save,
+  once the vault is unlocked. See [Sharing from other apps](#sharing-from-other-apps).
 - **Zero-trust storage**: SQLCipher AES-256 database, AES-GCM encrypted photos and PDFs, and keys in iOS Keychain /
   Android Keystore. The app locks with Face ID / fingerprint / device PIN, and sensitive items stay blurred
   until you verify.
@@ -65,6 +73,31 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   People in Europe are asked first, and everyone has a switch under You. See [ANALYTICS.md](ANALYTICS.md).
 - A privacy cover hides the vault in the app switcher, and the app auto-locks after 20 seconds in the
   background.
+
+## Sharing from other apps
+
+"Vaulty" shows in the share sheet of apps like Mail, WhatsApp and Photos. The share sheet runs outside the app's lock, so
+it can put things in but never look inside: it leaves each share in a sealed inbox, and the app takes it out once the
+vault is open, signed in and not read-only. Everything in one share goes onto one new item, which opens to be checked.
+Closing it without saving throws the share away.
+
+| | Android | iPhone |
+|---|---|---|
+| Share sheet | `ShareActivity.kt`, on its own so a share never starts a second copy of the app over the same vault | The `ShareExtension` target |
+| Inbox | A private folder left out of backups | A folder in the App Group, left out of backups |
+| Lock | A fresh key per share, itself locked by a key in the Android Keystore | Sealed to a public key the app leaves there; the private key is in the app's own Keychain, so the extension can't open what it wrote |
+| Afterwards | Vaulty opens | iOS doesn't let an extension open its app, so a card says it's ready in Vaulty |
+
+Up to 10 files and 20 MB per share, 10 MB per PDF, and 20 shares waiting. Photos are made as small as the app makes its
+own, and lose the place and time they carry. Android only takes files the other app offers it, never a path, which could
+point at Vaulty's own. A share that closes the app twice, within seconds of opening, isn't opened again. Signing out
+clears the inbox. The layout they share with [share_inbox.dart](lib/services/share_inbox.dart) is described there.
+
+**Before a build for a real iPhone:** the App Group `group.com.apex.vaulty.vaulty` has to be registered with Apple and
+switched on for `com.apex.vaulty.vaulty` and `com.apex.vaulty.vaulty.ShareExtension`. Xcode does it once a team is picked
+for both targets under **Signing & Capabilities**.
+
+On the website, photos can be dropped on the page or pasted into it.
 
 ## Accounts and sync (in progress)
 
@@ -196,6 +229,7 @@ flutter test
 
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
+`test/renew_by_test.dart` covers passports and visas: which items count, their renew-by dates, countdowns and reminders.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap. `test/reminder_queue_test.dart` checks, on a stand-in for each platform's plugin, that updating the
 phone's reminders never loses one that's due, shows it once, and leaves those on screen alone.
@@ -247,6 +281,9 @@ against the Storage emulator: own folder only, written once, id shape, sizes, co
 providers each platform offers. `test/email_sign_in_test.dart` covers email sign-in against a fake Firebase: sign-up,
 sign-in, confirming the email, resending the link, password reset that never reveals who has an account, error
 messages, and the password prompt for deleting an account.
+
+`test/share_inbox_test.dart` covers sharing: damaged shares, limits that match in Kotlin, Swift and Dart, waiting for the
+lock, the launch intro and sign-in, several shares in a row, and one that keeps closing the app.
 
 ## Database upgrades
 

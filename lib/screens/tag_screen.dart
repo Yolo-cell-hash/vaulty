@@ -117,7 +117,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
       return const Scaffold(body: Center(child: Spinner()));
     }
     final hasPhoto = tag.isPerson && ref.watch(personPhotoProvider(tag.id)) != null;
-    final dated = items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
+    final dated = items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
     final bank = items.where((m) => !m.hasExpiry).toList();
     // Photos on their memories, newest first. Secret items keep theirs to
     // their own page, behind the unlock.

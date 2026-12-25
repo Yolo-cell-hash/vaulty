@@ -8,6 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     private var calendar: CalendarBridge? = null
     private var clipboard: ClipboardBridge? = null
+    private var share: ShareBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -17,9 +18,17 @@ class MainActivity : FlutterFragmentActivity() {
         // Only used once someone signs in, which accounts keep off by default.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BlockStoreBridge.CHANNEL)
             .setMethodCallHandler(BlockStoreBridge(this))
+        val shares = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ShareBridge.CHANNEL)
+        share = ShareBridge(this, shares).also(shares::setMethodCallHandler)
         val copies = ClipboardBridge(this)
         clipboard = copies
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ClipboardBridge.CHANNEL).setMethodCallHandler(copies)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        share?.close()
+        share = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

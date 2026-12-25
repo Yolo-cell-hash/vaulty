@@ -10,10 +10,13 @@ import '../theme/app_theme.dart';
 /// stacked card and can be swiped down to dismiss. The sheet has its own
 /// navigator, so a step can replace itself inside it (scan, then edit).
 ///
+/// Completes when the whole flow is over, not when one step moves on to the
+/// next with [nextStep].
+///
 /// Leave a flow with [closeFlow], never `Navigator.pop`, so the whole sheet
 /// closes on iOS and not just the current step.
 Future<T?> presentFlow<T>(BuildContext context, AppScreen screen, WidgetBuilder page) {
-  if (!context.isCupertino) return Navigator.of(context).push<T>(screenRoute(screen, page));
+  if (!context.isCupertino) return _pushPages<T>(Navigator.of(context), screenRoute(screen, page));
   final locked = ValueNotifier(false);
   return Navigator.of(context, rootNavigator: true).push<T>(
     _FlowSheetRoute<T>(
@@ -22,6 +25,26 @@ Future<T?> presentFlow<T>(BuildContext context, AppScreen screen, WidgetBuilder 
           _FlowNavigator(screen: screen, page: page, locked: locked, scroll: scroll),
     ),
   );
+}
+
+/// The page that took each one's place, for Android, where a flow is only
+/// pages and a replaced one counts as closed.
+final _next = Expando<Route<Object?>>();
+
+Future<T?> _pushPages<T>(NavigatorState navigator, Route<T> first) async {
+  Object? result = await navigator.push<T>(first);
+  for (var step = _next[first]; step != null; step = _next[step]) {
+    result = await step.popped;
+  }
+  return result is T ? result : null;
+}
+
+/// Moves the flow that [context] is in on to its next step, which takes the
+/// place of this one.
+void nextStep(BuildContext context, AppScreen screen, WidgetBuilder page) {
+  final next = screenRoute<void>(screen, page);
+  if (ModalRoute.of(context) case final step?) _next[step] = next;
+  Navigator.of(context).pushReplacement(next);
 }
 
 /// Ends the flow that [context] is in, from any step.

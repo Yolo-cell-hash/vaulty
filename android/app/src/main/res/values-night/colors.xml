@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="vaulty_window">#0D0D0F</color>
+    <color name="vaulty_ink">#F3F1EC</color>
+    <color name="vaulty_accent">#A99DFF</color>
 </resources>

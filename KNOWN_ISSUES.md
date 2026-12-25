@@ -21,6 +21,9 @@ medium, low.
 | [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) | Android 12: after copying a secret, the keyboard shows it in plain text on its suggestion bar until it is cleared 2 minutes later. Dots only work from Android 13 | UI | low | Open | Main 2d375de, Android 12 |
 | [#135](https://github.com/Yolo-cell-hash/vaulty/issues/135) | Usage data counts the vault page once too often when a reminder opens Vaulty from closed | functional | low | Open | PDFs and reminder buttons, iOS |
 | [#136](https://github.com/Yolo-cell-hash/vaulty/issues/136) | The eye button is read out as "dimmed" by VoiceOver, though it works | UI | low | Open | PDFs and reminder buttons, iOS |
+| [#140](https://github.com/Yolo-cell-hash/vaulty/issues/140) | After signing in on another phone, Vaulty never asks to send notifications, so its reminders stay silent. Saving Default reminders asks | functional | high | Open | Renew-by dates and sharing, Android |
+| [#141](https://github.com/Yolo-cell-hash/vaulty/issues/141) | A date read from a photo can lose its year when a zero is read as the letter O ("31 Aug 2O29" became 2027) | functional | medium | Open | Renew-by dates and sharing, Android |
+| [#142](https://github.com/Yolo-cell-hash/vaulty/issues/142) | Android: "It opens with your keychain" on the Welcome back page | UI | low | Open | Renew-by dates and sharing, Android |
 
 Fixed:
 
@@ -42,6 +45,7 @@ Fixed:
   [#110](https://github.com/Yolo-cell-hash/vaulty/issues/110) the dark theme's unreadable "Undo".
 - High, from Round 16: [#104](https://github.com/Yolo-cell-hash/vaulty/issues/104) opening the app or saving cancelled
   reminders that were due but not shown yet, and cleared the ones still showing.
+- [#92](https://github.com/Yolo-cell-hash/vaulty/issues/92) Turning on App lock asked twice, and the vault stayed open while a prompt was unanswered (medium): it's asked once, and always locks after 20 seconds away.
 - Medium, from Round 15: [#82](https://github.com/Yolo-cell-hash/vaulty/issues/82) a double tap in onboarding skipping a step and
   [#83](https://github.com/Yolo-cell-hash/vaulty/issues/83) dates and times quick capture missed, and appointments that "expire".
 - High, from Round 15: [#78](https://github.com/Yolo-cell-hash/vaulty/issues/78) the Import button covering the dates,

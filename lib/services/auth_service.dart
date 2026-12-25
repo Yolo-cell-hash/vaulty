@@ -17,11 +17,22 @@ enum Biometric {
 class AuthService {
   AuthService._();
 
-  static final _auth = LocalAuthentication();
+  static final _system = LocalAuthentication();
 
-  /// True while a system sheet (biometric prompt, camera, photo picker) is up.
-  /// The app-lock observer ignores the pause/resume those sheets cause.
+  /// Stands in for the system's prompts in tests.
+  @visibleForTesting
+  static LocalAuthentication? fake;
+
+  static LocalAuthentication get _auth => fake ?? _system;
+
+  /// True while a system sheet (camera, photo picker) is up. The app lock
+  /// ignores the pause and resume those cause.
   static bool externalFlowActive = false;
+
+  /// The unlock prompt that's up, if any: whether it ends up passed. It stays
+  /// up when someone leaves the app without answering it.
+  static Future<bool>? get prompt => _prompt;
+  static Future<bool>? _prompt;
 
   static Future<bool> isAvailable() async {
     try {
@@ -51,16 +62,28 @@ class AuthService {
     return Biometric.passcode;
   }
 
+  /// Asks for the phone's unlock. The system shows one prompt at a time, so
+  /// asking while one is up waits for the answer to that one.
   static Future<bool> authenticate(String reason) async {
+    final locks = _locks;
+    final passed = await (_prompt ??= _ask(reason).whenComplete(() {
+      _prompt = null;
+    }));
+    return passed && locks == _locks;
+  }
+
+  /// The vault locked. What was asked before then no longer goes ahead: passing
+  /// that prompt now opens the vault, and does nothing else.
+  static void locked() => _locks++;
+  static int _locks = 0;
+
+  static Future<bool> _ask(String reason) async {
     if (!await isAvailable()) return true; // No secure lock screen to defer to.
-    externalFlowActive = true;
     try {
       return await _auth.authenticate(localizedReason: reason, biometricOnly: false, persistAcrossBackgrounding: true);
     } catch (e) {
       debugPrint('auth failed: $e');
       return false;
-    } finally {
-      externalFlowActive = false;
     }
   }
 
