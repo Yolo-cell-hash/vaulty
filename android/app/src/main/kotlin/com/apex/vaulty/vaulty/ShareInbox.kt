@@ -142,6 +142,7 @@ object ShareInbox {
             .doFinal(wrapped)
         val sealedBlock = BLOCK_BYTES + TAG_BYTES
         val blocks = (left + sealedBlock - 1) / sealedBlock
+        if (left - (blocks - 1) * sealedBlock <= TAG_BYTES) throw Broken()
         val contents = ByteArray((left - blocks * TAG_BYTES).toInt())
         val block = ByteArray(sealedBlock)
         var at = 0
