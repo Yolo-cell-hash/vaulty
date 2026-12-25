@@ -531,7 +531,7 @@ Future<Attachment> _openPending(WidgetTester tester, PhotoFetcher fetcher) async
       ),
     ),
   );
-  await _settle(tester);
+  await _settle(tester, until: find.text('Try again'));
   return lease;
 }
 
