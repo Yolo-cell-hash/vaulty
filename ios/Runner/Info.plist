@@ -15,15 +15,15 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>NSFaceIDUsageDescription</key>
-		<string>Vaulty uses Face ID to unlock your private, on-device vault.</string>
+		<string>Vaulty uses Face ID to unlock your private vault.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Vaulty uses the camera to scan documents, tags, labels and the code on Vaulty’s website. Photos never leave your device.</string>
+		<string>Vaulty uses the camera to scan documents, tags, labels and the code on Vaulty’s website. Photos you save are encrypted on your phone before they sync.</string>
 		<key>NSCalendarsFullAccessUsageDescription</key>
 		<string>Vaulty can bring in birthdays and renewals from your calendars, show your upcoming events, and keep a Vaulty calendar of your dates if you turn that on. Only titles and dates go into it; the details stay in Vaulty.</string>
 		<key>NSCalendarsUsageDescription</key>
 		<string>Vaulty can bring in birthdays and renewals from your calendars, show your upcoming events, and keep a Vaulty calendar of your dates if you turn that on. Only titles and dates go into it; the details stay in Vaulty.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Vaulty lets you pick a photo to scan. Photos never leave your device.</string>
+		<string>Vaulty lets you pick a photo to scan or keep with an item. Photos you save are encrypted on your phone before they sync.</string>
 		<!-- Google Analytics starts switched off. lib/services/analytics.dart turns it
 		     on once the person's choice is known. No advertising IDs, and Vaulty
 		     names its own screens. -->

@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,6 +86,9 @@ void main() {
           ),
         ),
       );
+      final eyeFlags = tester.getSemantics(find.byType(EyeToggle)).getSemanticsData().flagsCollection;
+      expect(eyeFlags.isButton, isTrue);
+      expect(eyeFlags.isToggled, Tristate.none, reason: 'a switch is read out as “dimmed” or “on” (#136)');
       pressBySemantics(tester, find.byType(EyeToggle));
       pressBySemantics(tester, find.byType(MaskedValue));
       expect((eye, reveal), (1, 1));

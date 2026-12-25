@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/memory_detail_screen.dart';
+import 'package:vaulty/screens/recovery_key_screen.dart';
 import 'package:vaulty/services/private_clipboard.dart';
 import 'package:vaulty/services/settings.dart';
+import 'package:vaulty/services/vault_keys.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 
@@ -17,16 +19,18 @@ void main() {
   const channel = MethodChannel('vaulty/clipboard');
   late List<Object?> private, plain;
   late bool works;
+  bool? answer;
 
   setUp(() {
     private = [];
     plain = [];
     works = true;
+    answer = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (!works) throw PlatformException(code: 'CLIPBOARD');
       expect(call.method, 'copy');
       private.add(call.arguments);
-      return null;
+      return answer;
     });
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') plain.add((call.arguments as Map)['text']);
@@ -66,6 +70,38 @@ void main() {
     await PrivateClipboard.copy('A1B2', secret: true);
     expect(plain, ['A1B2']);
   });
+
+  test('says when the keyboard may show it: Android before 13 (#134)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    answer = true;
+    expect(await PrivateClipboard.copy('A1B2', secret: true), isTrue);
+    answer = false;
+    expect(await PrivateClipboard.copy('A1B2', secret: true), isFalse);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    answer = null;
+    expect(await PrivateClipboard.copy('A1B2', secret: true), isFalse);
+  });
+
+  for (final old in [true, false]) {
+    testWidgets('the recovery key’s message on ${old ? 'Android 12' : 'Android 13'}', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      answer = old;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build(Brightness.light),
+          home: RecoveryKeyScreen(recovery: RecoveryKey.generate()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+      expect(find.text(PrivateClipboard.mayShow), old ? findsOneWidget : findsNothing);
+      expect(find.textContaining('within 2 minutes'), old ? findsNothing : findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   for (final secret in [true, false]) {
     testWidgets('the notes of ${secret ? 'a secret' : 'an item'} are copied privately too', (tester) async {

@@ -239,16 +239,21 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
       final r => '  ·  ${r.label}',
     };
     final where = c.event.calendarName.isEmpty ? '' : '  ·  ${c.event.calendarName}';
-    return Semantics(
-      checked: c.inVault ? null : picked,
-      child: Opacity(
-        opacity: c.inVault ? .55 : 1,
-        child: ListRow(
-          title: c.memory.title,
-          subtitle: c.inVault ? 'Already in your vault' : '${dateFmt.format(c.event.date)}$repeats$where',
-          chevron: false,
-          trailing: c.inVault ? null : _Tick(picked: picked),
-          onTap: c.inVault ? null : () => _toggle(c.event.id),
+    // One stop for a screen reader: the date's name and whether it's picked.
+    return MergeSemantics(
+      child: Semantics(
+        checked: c.inVault ? null : picked,
+        // Without it, iOS reads a tick box out as "dimmed" (#136).
+        enabled: c.inVault ? null : true,
+        child: Opacity(
+          opacity: c.inVault ? .55 : 1,
+          child: ListRow(
+            title: c.memory.title,
+            subtitle: c.inVault ? 'Already in your vault' : '${dateFmt.format(c.event.date)}$repeats$where',
+            chevron: false,
+            trailing: c.inVault ? null : _Tick(picked: picked),
+            onTap: c.inVault ? null : () => _toggle(c.event.id),
+          ),
         ),
       ),
     );

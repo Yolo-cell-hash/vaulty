@@ -243,8 +243,10 @@ class EyeToggle extends StatelessWidget {
       child: VIcon(hidden ? G.eyeOff : G.eye, key: ValueKey(hidden), size: size * .45, color: c.ink),
     );
     return Semantics(
+      // A plain button, not a switch: the label already says what a tap does.
+      // As a switch it was read out as "Hide values, on" while they showed, and
+      // as "dimmed" on iOS (#136).
       button: true,
-      toggled: !hidden,
       label: hidden ? 'Show hidden values' : 'Hide values',
       excludeSemantics: true,
       // The gesture detector's own tap is excluded with its semantics.

@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
-import 'dart:ui' show Color, DartPluginRegistrant;
+import 'dart:ui' show Color, DartPluginRegistrant, IsolateNameServer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -422,6 +423,7 @@ Future<void> onReminderButton(NotificationResponse response) async {
   DartPluginRegistrant.ensureInitialized();
   try {
     await NotificationService.putOff(response.actionId, response.payload, shownId: response.id);
+    IsolateNameServer.lookupPortByName(NotificationService._putOffPort)?.send(null);
   } finally {
     await ReminderWake.done();
   }
@@ -437,6 +439,19 @@ class NotificationService {
   /// Reminders tapped while the app was running.
   static final _taps = StreamController<ReminderTap>.broadcast();
   static Stream<ReminderTap> get taps => _taps.stream;
+
+  /// Where [onReminderButton] tells an open app that it put a reminder off.
+  static const _putOffPort = 'vaulty/put_off';
+
+  /// An event for each reminder put off from its button while the app runs. The
+  /// button is handled in an isolate of its own, so the app wouldn't know
+  /// otherwise. Takes over from any earlier listener.
+  static Stream<void> putOffs() {
+    final port = ReceivePort();
+    IsolateNameServer.removePortNameMapping(_putOffPort);
+    IsolateNameServer.registerPortWithName(port.sendPort, _putOffPort);
+    return port;
+  }
 
   /// The reminder that launched the app, consumed once.
   static ReminderTap? _launchTap;

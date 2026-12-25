@@ -13,7 +13,8 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Copies for lib/services/private_clipboard.dart: marked as sensitive, so
  * Android 13's preview and the keyboard show dots, and for a secret, cleared
- * again after the time Dart gives.
+ * again after the time Dart gives. Older versions take no notice of the mark,
+ * so a copy answers whether the keyboard may show it.
  *
  * Android only lets the app in front see what's on the clipboard. So when the
  * time is up while another app is open, the secret goes as soon as Vaulty is
@@ -50,7 +51,7 @@ class ClipboardBridge(context: Context) : MethodChannel.MethodCallHandler {
             return result.error("CLIPBOARD", e.message, null)
         }
         clearIfDue()
-        result.success(null)
+        result.success(Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
     }
 
     /** Clears a secret of ours whose time is up, or comes back when it is. */
