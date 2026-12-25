@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'photo_sync.dart' show PhotoSync;
+
 /// Something shared to Vaulty from another app: photos, PDFs, text, or a mix.
 /// Everything in one share belongs to one item.
 class Share {
@@ -48,7 +50,7 @@ class Share {
   String? get notice => switch (refused) {
     _ when refused.isEmpty => null,
     _ when refused.contains(ShareRefusal.pdfTooBig) =>
-      'A PDF over 10 MB was left out. That’s the most Vaulty can keep in one file.',
+      'A PDF over ${PhotoSync.maxPhotoMb} MB was left out. That’s the most Vaulty can keep in one file.',
     _ when refused.contains(ShareRefusal.tooMany) => 'That was too much for one item, so some of it was left out.',
     _ => 'Something you shared couldn’t be opened, so it was left out.',
   };

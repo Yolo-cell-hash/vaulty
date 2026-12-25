@@ -212,6 +212,25 @@ void main() {
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('too big'));
   });
 
+  test('a file kept here by a lower limit is backed up once it fits', () async {
+    a.put(memory('m1'), {p1: jpeg(1, 1000)});
+    await a.photoLedger.put(
+      uid,
+      PhotoRecord(
+        id: p1,
+        itemId: 'm1',
+        key: VaultCrypto.newKey(),
+        mimeType: 'image/jpeg',
+        size: 1000 + VaultCrypto.overhead,
+        localOnly: true,
+      ),
+    );
+    expect((await a.sync(uid)).up.uploaded, 1);
+    expect(photos.stored[uid]!.keys, [p1]);
+    await b.sync(uid);
+    expect(b.photoOf('m1', p1), jpeg(1, 1000));
+  });
+
   group('a PDF', () {
     Attachment pdf(String id, {String? name = 'Lease.pdf', String path = '/f/x'}) =>
         Attachment(id: id, filePath: path, mimeType: Attachment.pdfType, name: name);

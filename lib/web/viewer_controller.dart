@@ -363,7 +363,9 @@ class ViewerController extends ChangeNotifier {
     ];
     for (final photo in add) {
       if (photo.bytes.length > PhotoSync.maxPhotoBytes) {
-        throw ViewerActionFailed('That ${photo.isPdf ? 'PDF' : 'photo'} is over 10 MB. Pick a smaller one.');
+        throw ViewerActionFailed(
+          'That ${photo.isPdf ? 'PDF' : 'photo'} is over ${PhotoSync.maxPhotoMb} MB. Pick a smaller one.',
+        );
       }
       final id = _newId();
       final key = VaultCrypto.newKey();

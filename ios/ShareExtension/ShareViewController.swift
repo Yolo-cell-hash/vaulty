@@ -33,7 +33,7 @@ final class ShareViewController: UIViewController {
       guard try ShareBox.waiting().count < ShareBox.maxWaiting else {
         return say("Vaulty has plenty to add", "Open Vaulty to finish what you’ve already shared, then try again.")
       }
-      try ShareBox.put(things.encoded())
+      try ShareBox.put(things.pieces())
       say("Ready in Vaulty", "Open Vaulty to check the details and save it.")
     } catch ShareBox.Failure.notReady {
       say("Set up Vaulty first", "Open Vaulty once, then share this again.")
@@ -43,7 +43,7 @@ final class ShareViewController: UIViewController {
   }
 
   private static func why(_ refused: [SharedThings.Refusal]) -> String {
-    if refused.contains(.pdfTooBig) { return "That PDF is over 10 MB, the most Vaulty can keep in one file." }
+    if refused.contains(.pdfTooBig) { return "That PDF is over 25 MB, the most Vaulty can keep in one file." }
     if refused.contains(.unreadable) { return "Vaulty couldn’t open it. The file may be damaged." }
     return "Vaulty takes photos, PDFs and text."
   }

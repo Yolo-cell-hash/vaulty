@@ -13,6 +13,7 @@ import 'package:vaulty/screens/capture/scan_screen.dart';
 import 'package:vaulty/screens/capture/shared_items.dart';
 import 'package:vaulty/screens/memory_editor_screen.dart';
 import 'package:vaulty/services/ocr_service.dart';
+import 'package:vaulty/services/pdf_file.dart';
 import 'package:vaulty/services/photo_sync.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/services/share_inbox.dart';
@@ -59,7 +60,7 @@ void main() {
         ].toString(),
       );
       expect(share.refused, {ShareRefusal.pdfTooBig}, reason: 'a reason from a newer build is skipped');
-      expect(share.notice, contains('10 MB'));
+      expect(share.notice, contains('25 MB'));
       expect(share.isEmpty, isFalse);
     });
 
@@ -111,6 +112,22 @@ void main() {
       for (final (k, s) in [('MAX_FILES', 'maxFiles'), ('MAX_TOTAL_BYTES', 'maxTotalBytes'), ('MAX_TEXT', 'maxText')]) {
         expect(constant(kotlin, k), constant(swift, s), reason: k);
       }
+    });
+
+    test('says and allows the same size as the app and the storage rules', () {
+      const said = 'over ${PhotoSync.maxPhotoMb} MB, the most Vaulty can keep in one file.';
+      expect(File('android/app/src/main/res/values/strings.xml').readAsStringSync(), contains(said));
+      expect(File('ios/ShareExtension/ShareViewController.swift').readAsStringSync(), contains(said));
+      expect(const PdfRefused(PdfRefusal.tooBig).message, contains(said));
+      // One PDF of the largest size has to fit in a share.
+      expect(constant(kotlin, 'MAX_TOTAL_BYTES'), greaterThan(PhotoSync.maxPhotoBytes));
+
+      final rules = RegExp(r'request\.resource\.size <= ([0-9 *]+) \+ 41')
+          .firstMatch(File('storage.rules').readAsStringSync())![1]!
+          .split('*')
+          .map((n) => int.parse(n.trim()))
+          .reduce((a, b) => a * b);
+      expect(rules + 41, PhotoSync.maxSealedBytes);
     });
 
     test('uses reasons the app knows', () {

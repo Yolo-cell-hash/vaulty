@@ -32,11 +32,11 @@ service firebase.storage {
     }
 
     // One sealed photo: 0x01 ‖ nonce (24) ‖ ciphertext ‖ tag (16), so at least
-    // 42 bytes, and at most a 10 MiB photo (PhotoSync.maxPhotoBytes) plus 41.
+    // 42 bytes, and at most a 25 MiB photo (PhotoSync.maxPhotoBytes) plus 41.
     function validPhoto(photoId) {
       return photoId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
         && request.resource.size > 41
-        && request.resource.size <= 10 * 1024 * 1024 + 41
+        && request.resource.size <= 25 * 1024 * 1024 + 41
         && request.resource.contentType == 'application/octet-stream'
         && (request.resource.metadata == null || request.resource.metadata.size() == 0);
     }

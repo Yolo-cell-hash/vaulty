@@ -18,8 +18,8 @@ enum ShareBox {
   // Android's limits are the same (ShareActivity.kt), and
   // test/share_inbox_test.dart holds all of them to the app's.
   static let maxFiles = 10
-  static let maxPdfBytes = 10 * 1024 * 1024
-  static let maxTotalBytes = 20 * 1024 * 1024
+  static let maxPdfBytes = 25 * 1024 * 1024
+  static let maxTotalBytes = 30 * 1024 * 1024
   static let maxText = 20000
   static let photoSide = 1600
   static let photoQuality = 0.8
@@ -29,7 +29,12 @@ enum ShareBox {
 
   enum Failure: Error { case noFolder, notReady, notAShare }
 
-  private static let version: UInt8 = 1
+  private static let version: UInt8 = 2
+
+  /// Encrypted this much at a time. iOS closes an extension that uses much more
+  /// than 100 MB, and a whole share sealed in one go takes four times its size.
+  private static let blockBytes = 1024 * 1024
+  private static let tagBytes = 16
   private static let publicKeyBytes = 32
   private static let fileExtension = "share"
   private static let purpose = Data("vaulty share inbox 1".utf8)
@@ -64,29 +69,84 @@ enum ShareBox {
       .sorted()
   }
 
-  static func put(_ contents: Data) throws {
+  /// [pieces] one after another make up the share.
+  static func put(_ pieces: [Data]) throws {
     // Written by the app when it first opens. Until then there's no vault either.
     guard let raw = try? Data(contentsOf: keyFile()),
       let theirs = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: raw)
     else { throw Failure.notReady }
     let mine = Curve25519.KeyAgreement.PrivateKey()
     let key = try sharedKey(mine, theirs, sender: mine.publicKey)
-    guard let box = try AES.GCM.seal(contents, using: key).combined else { throw Failure.notAShare }
     let id = String(format: "%013lld-%@", Int64(Date().timeIntervalSince1970 * 1000), UUID().uuidString.lowercased())
-    var sealed = Data([version])
-    sealed.append(mine.publicKey.rawRepresentation)
-    sealed.append(box)
-    try sealed.write(to: file(id), options: [.atomic, .completeFileProtection])
+    // Somewhere else until it's all there, so a half-written share is never
+    // picked up. iOS empties this folder if the extension is closed midway.
+    let partial = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+    defer { try? FileManager.default.removeItem(at: partial) }
+    try Data([version] + mine.publicKey.rawRepresentation).write(to: partial, options: .completeFileProtection)
+    let out = try FileHandle(forWritingTo: partial)
+    defer { try? out.close() }
+    try out.seekToEnd()
+    try seal(pieces, using: key) { try out.write(contentsOf: $0) }
+    try out.synchronize()
+    try FileManager.default.moveItem(at: partial, to: file(id))
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(arrived), nil, nil, true)
   }
 
   static func read(_ id: String, with key: Curve25519.KeyAgreement.PrivateKey) throws -> Data {
-    let sealed = try Data(contentsOf: file(id))
+    let sealed = try Data(contentsOf: file(id), options: .mappedIfSafe)
     guard sealed.count > 1 + publicKeyBytes, sealed.first == version else { throw Failure.notAShare }
     let sender = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: sealed.dropFirst().prefix(publicKeyBytes))
-    let box = try AES.GCM.SealedBox(combined: sealed.dropFirst(1 + publicKeyBytes))
-    return try AES.GCM.open(box, using: sharedKey(key, sender, sender: sender))
+    return try open(sealed.dropFirst(1 + publicKeyBytes), using: sharedKey(key, sender, sender: sender))
+  }
+
+  private static func seal(_ pieces: [Data], using key: SymmetricKey, write: (Data) throws -> Void) throws {
+    var left = pieces.reduce(0) { $0 + $1.count }
+    var block = Data(capacity: blockBytes)
+    var index: UInt64 = 0
+    for piece in pieces {
+      var rest = piece[...]
+      while !rest.isEmpty {
+        let part = rest.prefix(blockBytes - block.count)
+        block.append(part)
+        rest = rest.dropFirst(part.count)
+        left -= part.count
+        guard block.count == blockBytes || left == 0 else { continue }
+        try autoreleasepool {
+          let box = try AES.GCM.seal(block, using: key, nonce: nonce(index, last: left == 0))
+          try write(box.ciphertext + box.tag)
+        }
+        block.removeAll(keepingCapacity: true)
+        index += 1
+      }
+    }
+  }
+
+  private static func open(_ sealed: Data, using key: SymmetricKey) throws -> Data {
+    var contents = Data(capacity: sealed.count)
+    var rest = sealed
+    var index: UInt64 = 0
+    while !rest.isEmpty {
+      let block = rest.prefix(blockBytes + tagBytes)
+      guard block.count > tagBytes else { throw Failure.notAShare }
+      rest = rest.dropFirst(block.count)
+      try autoreleasepool {
+        let box = try AES.GCM.SealedBox(
+          nonce: nonce(index, last: rest.isEmpty), ciphertext: block.dropLast(tagBytes), tag: block.suffix(tagBytes))
+        contents.append(try AES.GCM.open(box, using: key))
+      }
+      index += 1
+    }
+    return contents
+  }
+
+  /// Each share has a key of its own, so counting blocks never repeats a nonce.
+  /// The count and the mark on the last one mean that blocks moved around, or a
+  /// file cut short, won't open.
+  private static func nonce(_ index: UInt64, last: Bool) throws -> AES.GCM.Nonce {
+    var bytes = Data([0, 0, 0, last ? 1 : 0])
+    withUnsafeBytes(of: index.bigEndian) { bytes.append(contentsOf: $0) }
+    return try AES.GCM.Nonce(data: bytes)
   }
 
   static func remove(_ id: String) throws {

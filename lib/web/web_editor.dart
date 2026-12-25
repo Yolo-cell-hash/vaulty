@@ -26,7 +26,7 @@ const webPhotoTypes = {
 };
 
 /// Said beside the button that picks them.
-const webFileTypes = 'PDF, JPG, PNG, WebP or GIF, up to 10 MB each.';
+const webFileTypes = 'PDF, JPG, PNG, WebP or GIF, up to ${PhotoSync.maxPhotoMb} MB each.';
 
 /// Picks photos and PDFs in the browser. Swapped out in tests.
 typedef PhotoPicker = Future<List<NewPhoto>> Function();
@@ -53,8 +53,8 @@ Future<List<NewPhoto>> pickWebPhotos() async {
     }
   }
   final said = [
-    if (tooBig == 1) 'One file is over 10 MB, so it wasn’t added.',
-    if (tooBig > 1) '$tooBig files are over 10 MB, so they weren’t added.',
+    if (tooBig == 1) 'One file is over ${PhotoSync.maxPhotoMb} MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over ${PhotoSync.maxPhotoMb} MB, so they weren’t added.',
     if (notPdf == 1) 'One file isn’t really a PDF, so it wasn’t added.',
     if (notPdf > 1) '$notPdf files aren’t really PDFs, so they weren’t added.',
   ];
@@ -81,8 +81,8 @@ Future<({List<NewPhoto> photos, String? refused})> readPageFiles(List<PageFile> 
   }
   final (:fits, :refused) = checkPicked(read);
   final said = [
-    if (tooBig == 1) 'One file is over 10 MB, so it wasn’t added.',
-    if (tooBig > 1) '$tooBig files are over 10 MB, so they weren’t added.',
+    if (tooBig == 1) 'One file is over ${PhotoSync.maxPhotoMb} MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over ${PhotoSync.maxPhotoMb} MB, so they weren’t added.',
     if (other > 0) 'Only PDFs and JPG, PNG, WebP or GIF photos can be added.',
     if (failed == 1) 'One file couldn’t be opened.',
     if (failed > 1) '$failed files couldn’t be opened.',

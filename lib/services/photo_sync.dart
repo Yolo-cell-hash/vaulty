@@ -80,9 +80,14 @@ class PhotoSync {
 
   final Future<void> Function(Duration) _wait;
 
-  /// Largest photo backed up, before sealing. The picker already shrinks
-  /// photos to 2000 px at quality 85, so this only stops the odd huge file.
-  static const maxPhotoBytes = 10 * 1024 * 1024;
+  /// The largest photo or PDF kept, before sealing. The picker shrinks photos to
+  /// a fraction of it, so on the phone it's PDFs that reach it.
+  ///
+  /// The share screens (ShareActivity.kt, ShareBox.swift), their texts and
+  /// storage.rules have their own copy; test/share_inbox_test.dart holds them to
+  /// this one. Going up, the rules go live first, or uploads are refused.
+  static const maxPhotoMb = 25;
+  static const maxPhotoBytes = maxPhotoMb * 1024 * 1024;
 
   /// Largest object storage.rules accepts: a sealed [maxPhotoBytes] photo.
   static const maxSealedBytes = maxPhotoBytes + VaultCrypto.overhead;
@@ -108,7 +113,9 @@ class PhotoSync {
       for (final a in m.attachments) {
         if (a.isPending) continue;
         final known = records[a.id];
-        if (known != null && (known.uploaded || known.localOnly)) continue;
+        // One too big for an earlier, lower limit gets another go.
+        final tooBig = known != null && known.localOnly && known.size > maxSealedBytes;
+        if (known != null && (known.uploaded || tooBig)) continue;
         if (stopped != null) {
           waiting++;
           continue;
@@ -155,9 +162,16 @@ class PhotoSync {
         }
         // The key is written down before the upload, so a retry after a crash
         // seals with the same key as anything that already got through.
-        final record =
-            known ?? PhotoRecord(id: a.id, itemId: m.id, key: VaultCrypto.newKey(), mimeType: a.mimeType, size: size);
-        if (known == null) await ledger.put(uid, record);
+        final record = known != null && !known.localOnly
+            ? known
+            : PhotoRecord(
+                id: a.id,
+                itemId: m.id,
+                key: known?.key ?? VaultCrypto.newKey(),
+                mimeType: a.mimeType,
+                size: size,
+              );
+        if (record != known) await ledger.put(uid, record);
         final sealed = await VaultCrypto.sealPhoto(bytes, record.key, uid: uid, photoId: a.id);
         try {
           await _retry(() => server.put(uid, a.id, sealed));

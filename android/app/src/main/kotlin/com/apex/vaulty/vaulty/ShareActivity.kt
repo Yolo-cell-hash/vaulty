@@ -43,8 +43,8 @@ class ShareActivity : Activity() {
         // The iPhone's limits are the same (ios/Shared/ShareBox.swift), and
         // test/share_inbox_test.dart holds all of them to the app's.
         const val MAX_FILES = 10
-        const val MAX_PDF_BYTES = 10 * 1024 * 1024
-        const val MAX_TOTAL_BYTES = 20 * 1024 * 1024
+        const val MAX_PDF_BYTES = 25 * 1024 * 1024
+        const val MAX_TOTAL_BYTES = 30 * 1024 * 1024
         const val MAX_TEXT = 20000
         const val PHOTO_SIDE = 1600
         const val PHOTO_QUALITY = 80
@@ -117,7 +117,7 @@ class ShareActivity : Activity() {
         if (streams.size > MAX_FILES) refused += "tooMany"
 
         val files = JSONArray()
-        val body = ByteArrayOutputStream()
+        val bodies = mutableListOf<ByteArray>()
         val text = StringBuilder(words(intent))
         for (uri in streams.take(MAX_FILES)) {
             val file = when (val found = open(uri)) {
@@ -132,12 +132,12 @@ class ShareActivity : Activity() {
                     continue
                 }
             }
-            if (body.size() + file.bytes.size > MAX_TOTAL_BYTES) {
+            if (bodies.sumOf { it.size } + file.bytes.size > MAX_TOTAL_BYTES) {
                 refused += "tooMany"
                 continue
             }
             files.put(JSONObject().put("type", file.type).put("name", file.name).put("size", file.bytes.size))
-            body.write(file.bytes)
+            bodies += file.bytes
         }
 
         val words = text.toString().trim().take(MAX_TEXT)
@@ -155,11 +155,8 @@ class ShareActivity : Activity() {
             .put("refused", JSONArray(refused.toList()))
             .toString()
             .toByteArray()
-        val contents = ByteBuffer.allocate(4 + header.size + body.size())
-            .putInt(header.size)
-            .put(header)
-            .put(body.toByteArray())
-        ShareInbox.put(this, contents.array())
+        val size = ByteBuffer.allocate(4).putInt(header.size).array()
+        ShareInbox.put(this, listOf(size, header) + bodies)
         return null
     }
 

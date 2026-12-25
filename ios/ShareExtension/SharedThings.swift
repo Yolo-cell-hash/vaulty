@@ -58,7 +58,9 @@ struct SharedThings {
     files.append((type, name.map { String($0.prefix(120)) }, bytes))
   }
 
-  func encoded() throws -> Data {
+  /// One after another, these make up the share. Kept apart, because joining
+  /// them would need as much memory again.
+  func pieces() throws -> [Data] {
     let header = try JSONSerialization.data(withJSONObject: [
       "version": 1,
       "text": text,
@@ -70,10 +72,7 @@ struct SharedThings {
       "refused": refused.map(\.rawValue),
     ])
     var size = UInt32(header.count).bigEndian
-    var contents = Data(bytes: &size, count: 4)
-    contents.append(header)
-    files.forEach { contents.append($0.bytes) }
-    return contents
+    return [Data(bytes: &size, count: 4), header] + files.map(\.bytes)
   }
 }
 

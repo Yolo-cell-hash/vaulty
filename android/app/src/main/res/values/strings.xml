@@ -4,7 +4,7 @@
     <string name="share_adding">Adding to Vaulty…</string>
     <string name="share_unsupported">Vaulty takes photos, PDFs and text.</string>
     <string name="share_unreadable">Vaulty couldn’t open that. The file may be damaged.</string>
-    <string name="share_too_big">That PDF is over 10 MB, the most Vaulty can keep in one file.</string>
+    <string name="share_too_big">That PDF is over 25 MB, the most Vaulty can keep in one file.</string>
     <string name="share_full">Open Vaulty to finish adding what you’ve already shared, then try again.</string>
     <string name="share_failed">Couldn’t add that to Vaulty. Try again.</string>
 </resources>

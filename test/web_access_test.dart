@@ -347,7 +347,7 @@ void main() {
       expect(picked.fits.map((f) => f.name), ['a.pdf']);
       expect(
         picked.refused,
-        'One file is over 10 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
+        'One file is over 25 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
       );
       expect(checkPicked(picked.fits).refused, isNull);
     });
@@ -361,7 +361,7 @@ void main() {
       expect(await controller.photo('a', photo.id), jpeg);
     });
 
-    test('turns away a photo over 10 MB before uploading anything', () async {
+    test('turns away a photo over 25 MB before uploading anything', () async {
       final controller = await opened();
       final big = Uint8List(PhotoSync.maxPhotoBytes + 1);
       await expectLater(
@@ -973,7 +973,7 @@ void main() {
       page.onFiles!([page.file('setup.exe'), page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('One file is over 10 MB'), findsOneWidget);
+      expect(find.textContaining('One file is over 25 MB'), findsOneWidget);
       expect(find.textContaining('Only PDFs and JPG, PNG, WebP or GIF'), findsOneWidget);
       expect(find.text('Just say it.'), findsNothing, reason: 'there’s nothing to add');
       expect(page.read, isEmpty);
@@ -1116,10 +1116,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('say')), 'Passport expires 5 Oct $year');
       await tester.pump();
       expect(find.text('Renewal'), findsOneWidget);
-      expect(
-        find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'),
-        findsOneWidget,
-      );
+      expect(find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('say')), 'Car insurance expires 5 Oct $year');
       await tester.pump();
       expect(find.text('Renewal'), findsNothing);
