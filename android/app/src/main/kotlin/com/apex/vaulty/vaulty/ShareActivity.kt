@@ -219,16 +219,22 @@ class ShareActivity : Activity() {
         return packageManager.resolveContentProvider(authority, 0)?.packageName != packageName
     }
 
-    /** Null when it's larger than anything that could be kept. */
+    /**
+     * Null when it's larger than anything that could be kept. Of a PDF over
+     * [MAX_PDF_BYTES], only enough to tell that it is one.
+     */
     private fun read(uri: Uri): ByteArray? {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
+        var pdf: Boolean? = null
         contentResolver.openInputStream(uri)?.use { input ->
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 if (out.size() + n > MAX_SOURCE_BYTES) return null
                 out.write(buffer, 0, n)
+                if (pdf == null && out.size() >= 1024) pdf = isPdf(out.toByteArray())
+                if (pdf == true && out.size() > MAX_PDF_BYTES) break
             }
         } ?: return null
         return out.toByteArray()
