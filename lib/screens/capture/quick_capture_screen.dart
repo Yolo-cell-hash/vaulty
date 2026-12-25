@@ -20,6 +20,9 @@ import '../memory_editor_screen.dart';
 import 'draft.dart';
 import 'draft_keeper.dart';
 
+/// What's waiting from last time, unless it did get saved.
+Future<TypedDraft?> waitingDraft(WidgetRef ref) => DraftStore.load(saved: ref.read(vaultProvider.notifier).has);
+
 /// "Type it", for `presentFlow`: empty, or as it was left in [draft], in the
 /// editor if that's how far it got.
 (AppScreen, WidgetBuilder) typeIt(TypedDraft? draft) => switch (draft) {
@@ -37,14 +40,16 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
     this.initialText = '',
     this.cursorAtStart = false,
     this.source = CaptureSource.typed,
-  }) : _draftId = null;
+  }) : _draftId = null,
+       _itemId = null;
 
   /// Picks up text that was being typed when the phone closed the app.
   QuickCaptureScreen.restored(TypedDraft draft, {super.key})
     : initialText = draft.text,
       source = draft.source,
       cursorAtStart = false,
-      _draftId = draft.id;
+      _draftId = draft.id,
+      _itemId = draft.itemId;
 
   final String initialText;
 
@@ -56,6 +61,9 @@ class QuickCaptureScreen extends ConsumerStatefulWidget {
   /// The draft it was opened with. [initialText] is then the person's own, not
   /// a prefill.
   final String? _draftId;
+
+  /// The id that draft was to be saved under.
+  final String? _itemId;
 
   @override
   ConsumerState<QuickCaptureScreen> createState() => _QuickCaptureScreenState();
@@ -69,9 +77,15 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
   late ParsedCapture _parsed = _parser.parseText(widget.initialText);
   bool _saving = false;
 
+  /// One for the whole page: saving can fail after the item was written, and
+  /// trying again mustn't add it twice.
+  late final _itemId = widget._itemId ?? newId();
+
   late final _draft = DraftKeeper(
     id: widget._draftId,
-    unsaved: (id) => _unsaved && !_shared ? TypedDraft(id: id, text: _controller.text, source: widget.source) : null,
+    unsaved: (id) => _unsaved && !_shared
+        ? TypedDraft(id: id, itemId: _itemId, text: _controller.text, source: widget.source)
+        : null,
   );
 
   /// Shared from another app. It waits in the share inbox until this closes, so
@@ -138,7 +152,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
     if (_parsed.isEmpty || _saving) return;
     setState(() => _saving = true);
     final toast = toaster(context);
-    final memory = memoryFromParsed(_parsed, known: _known);
+    final memory = memoryFromParsed(_parsed, id: _itemId, known: _known);
     try {
       await ref.read(vaultProvider.notifier).save(memory);
     } on Object catch (e) {
@@ -160,7 +174,7 @@ class _QuickCaptureScreenState extends ConsumerState<QuickCaptureScreen> {
       context,
       AppScreen.editor,
       (_) => MemoryEditorScreen(
-        initial: memoryFromParsed(_parsed, known: _known),
+        initial: memoryFromParsed(_parsed, id: _itemId, known: _known),
         isNew: true,
         unsaved: unsaved,
         source: widget.source,

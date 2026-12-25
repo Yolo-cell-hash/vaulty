@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -116,7 +118,13 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
       ? null
       : DraftKeeper(
           id: widget.draftId,
-          unsaved: (id) => _unsaved ? TypedDraft(id: id, source: widget.source, item: _edited) : null,
+          unsaved: (id) => _unsaved
+              ? TypedDraft(
+                  id: id,
+                  source: widget.source,
+                  item: _edited.copyWith(metadata: _typedRows),
+                )
+              : null,
         );
 
   static const _suggestedKeys = <MemoryCategory, List<String>>{
@@ -130,7 +138,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   @override
   void initState() {
     super.initState();
-    _draft?.changed(); // From text to an item.
+    unawaited(_draft?.keep()); // From text to an item.
     if (widget.pickDateFirst) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _pickDate();
@@ -160,6 +168,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
   bool get _unsaved => _dirty || (widget.isNew && _attachments.isNotEmpty);
 
   Future<bool> _confirmDiscard() async {
+    if (_saving) return false;
     if (!_unsaved) {
       _draft?.finish();
       return true;
@@ -176,11 +185,29 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     if (ok) {
       _draft?.finish();
       Analytics.track(UsageEvent.editDiscarded(isNew: widget.isNew));
-      for (final a in _created) {
-        await AttachmentStore.remove(a);
-      }
+      unawaited(_dropFiles(_created));
     }
     return ok;
+  }
+
+  /// Deletes files that aren't wanted after all, once [first] is done. The page
+  /// may be closed by then, and never waits for it.
+  Future<void> _dropFiles(List<Attachment> files, {Future<void>? first}) async {
+    if (files.isEmpty) return;
+    final vault = ref.read(vaultProvider.notifier);
+    try {
+      await first;
+      await vault.dropFiles(files);
+    } on Object catch (e) {
+      debugPrint('files not deleted: $e');
+    }
+  }
+
+  void _removeFile(Attachment a) {
+    setState(() => _attachments.remove(a));
+    _touch();
+    // The draft goes first, so it never names a file that's gone.
+    if (_created.remove(a)) unawaited(_dropFiles([a], first: _draft?.keep()));
   }
 
   Future<void> _pickDate() async {
@@ -270,6 +297,9 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
         MetaEntry(id: r.id, key: r.key.text.trim().isEmpty ? 'Detail' : r.key.text.trim(), value: r.value.text.trim()),
   ];
 
+  /// Those too, for the draft: every label and value as it was typed.
+  List<MetaEntry> get _typedRows => [for (final r in _rows) MetaEntry(id: r.id, key: r.key.text, value: r.value.text)];
+
   /// The item as it stands on this page.
   Memory get _edited => widget.initial.copyWith(
     title: _title.text.trim(),
@@ -306,9 +336,6 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
     }
     _draft?.finish();
     Analytics.track(widget.isNew ? UsageEvent.itemAdded(memory, widget.source) : UsageEvent.itemEdited(memory));
-    for (final a in _created.where((a) => !_attachments.contains(a))) {
-      await AttachmentStore.remove(a);
-    }
     if (!mounted) return;
     Haptics.success();
     if (widget.isNew) ReviewService.maybeAsk(ref);
@@ -682,10 +709,7 @@ class _MemoryEditorScreenState extends ConsumerState<MemoryEditorScreen> {
                     top: 6,
                     right: 6,
                     child: Pressable(
-                      onTap: () {
-                        setState(() => _attachments.remove(a));
-                        _touch();
-                      },
+                      onTap: _saving ? null : () => _removeFile(a),
                       semanticLabel: a.isPdf ? 'Remove PDF' : 'Remove photo',
                       child: Container(
                         padding: const EdgeInsets.all(5),

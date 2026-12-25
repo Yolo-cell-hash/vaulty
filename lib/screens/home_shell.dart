@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/analytics.dart';
-import '../services/draft_store.dart';
 import '../services/invites.dart';
 import '../services/settings.dart';
 import '../state/account_state.dart';
@@ -89,7 +88,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   /// next "Type it", or the next start.
   Future<void> _pickUpDraft() async {
     if (ref.read(readOnlyProvider)) return;
-    final draft = await DraftStore.load();
+    final draft = await waitingDraft(ref);
     if (draft == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     final (screen, page) = typeIt(draft);
     await presentFlow<void>(context, screen, page);

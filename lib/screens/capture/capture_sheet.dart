@@ -4,7 +4,6 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../models/memory.dart';
 import '../../services/analytics.dart';
-import '../../services/draft_store.dart';
 import '../../services/ocr_service.dart';
 import '../../services/pdf_file.dart';
 import '../../services/pdf_service.dart';
@@ -97,7 +96,7 @@ class _CaptureSheet extends ConsumerWidget {
                   onTap: () async {
                     Analytics.track(UsageEvent.captureStarted(CaptureSource.typed));
                     // Anything left unsaved last time comes back first (#118).
-                    final draft = await DraftStore.load();
+                    final draft = await waitingDraft(ref);
                     if (!stillHere()) return;
                     final (screen, page) = typeIt(draft);
                     open(screen, page);

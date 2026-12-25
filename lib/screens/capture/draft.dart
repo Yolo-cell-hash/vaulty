@@ -29,10 +29,15 @@ Tag resolveTag(String name, TagKind kind, List<Tag> known) {
   return known.where((t) => t.sameAs(draft)).firstOrNull ?? draft;
 }
 
-Memory memoryFromParsed(ParsedCapture p, {List<Attachment> attachments = const [], List<Tag> known = const []}) {
+Memory memoryFromParsed(
+  ParsedCapture p, {
+  String? id,
+  List<Attachment> attachments = const [],
+  List<Tag> known = const [],
+}) {
   final now = DateTime.now();
   return Memory(
-    id: newId(),
+    id: id ?? newId(),
     title: p.title.isEmpty ? 'Untitled memory' : p.title,
     rawContent: p.rawText,
     category: p.category,

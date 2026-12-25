@@ -10,7 +10,7 @@ class DraftKeeper {
   /// [id] is that of a draft this screen was opened with. [unsaved] gives what
   /// would be lost by closing now, or null when nothing would.
   DraftKeeper({String? id, required this.unsaved}) : _id = id ?? DraftStore.newId() {
-    _lifecycle = AppLifecycleListener(onHide: _keep);
+    _lifecycle = AppLifecycleListener(onHide: keep);
   }
 
   final String _id;
@@ -27,14 +27,15 @@ class DraftKeeper {
   void changed() {
     if (_done) return;
     _soon?.cancel();
-    _soon = Timer(const Duration(milliseconds: 500), _keep);
+    _soon = Timer(const Duration(milliseconds: 500), keep);
   }
 
-  void _keep() {
+  /// Now, without waiting for a pause.
+  Future<void> keep() async {
     _soon?.cancel();
     if (_done) return;
     final draft = unsaved(_id);
-    unawaited(draft == null ? DraftStore.clear(_id) : DraftStore.save(draft));
+    await (draft == null ? DraftStore.clear(_id) : DraftStore.save(draft));
   }
 
   /// Saved or thrown away. At once, not when the screen is gone: "Type it" can
@@ -55,6 +56,6 @@ class DraftKeeper {
   /// Call it while the text can still be read.
   void dispose() {
     _lifecycle.dispose();
-    _keep();
+    unawaited(keep());
   }
 }

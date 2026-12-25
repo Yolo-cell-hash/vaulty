@@ -14,10 +14,13 @@ import 'memory_json.dart';
 /// Something typed into "Type it" that isn't saved yet.
 @immutable
 class TypedDraft {
-  const TypedDraft({required this.id, this.text = '', this.source = CaptureSource.typed, this.item});
+  const TypedDraft({required this.id, this.itemId, this.text = '', this.source = CaptureSource.typed, this.item});
 
   /// Names its file, so each screen only ever touches its own.
   final String id;
+
+  /// The id [text] is to be saved under, to tell whether it already was.
+  final String? itemId;
 
   final String text;
   final CaptureSource source;
@@ -81,6 +84,7 @@ abstract final class DraftStore {
       jsonEncode({
         'text': draft.text,
         'source': draft.source.name,
+        'itemId': ?draft.itemId,
         if (item != null) ...{
           'item': MemoryJson.toJson(item, {for (final a in item.attachments) a.id}),
           // Where the photos and PDFs added in the editor are on this phone.
@@ -94,26 +98,26 @@ abstract final class DraftStore {
     await part.rename(file.path);
   });
 
-  /// The one kept last, if any is waiting.
-  static Future<TypedDraft?> load() => _inTurn(() async {
+  /// The one kept last, if any is waiting. One whose item is in the vault, as
+  /// [saved] tells, is dropped: the app was closed between saving and clearing.
+  static Future<TypedDraft?> load({Future<bool> Function(String itemId)? saved}) => _inTurn(() async {
     final waiting = [
       for (final f in await _all())
         if (f.path.endsWith(_end)) (f, f.lastModifiedSync()),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     for (final (file, _) in waiting) {
+      TypedDraft? draft;
       try {
-        final draft = _read(
-          p.basenameWithoutExtension(file.path),
-          await AttachmentStore.unseal(await file.readAsBytes()),
-        );
-        if (draft != null) return draft;
+        draft = _read(p.basenameWithoutExtension(file.path), await AttachmentStore.unseal(await file.readAsBytes()));
       } on PlatformException {
         // The key store didn't answer. It may next time.
         rethrow;
       } on Object catch (e) {
         debugPrint('draft unreadable: ${e.runtimeType}');
       }
-      // Never to be read again: its key is gone, or it's damaged.
+      final itemId = draft?.item?.id ?? draft?.itemId;
+      if (draft != null && !(itemId != null && saved != null && await saved(itemId))) return draft;
+      // Saved, or never to be read again: its key is gone, or it's damaged.
       await file.delete();
     }
     return null;
@@ -125,6 +129,7 @@ abstract final class DraftStore {
     if (text.trim().isEmpty && item == null) return null;
     return TypedDraft(
       id: id,
+      itemId: json['itemId'] as String?,
       text: text,
       source: CaptureSource.values.asNameMap()[json['source']] ?? CaptureSource.typed,
       item: item == null ? null : _itemFrom(item, json['files'] as Map<String, dynamic>),
@@ -163,7 +168,11 @@ abstract final class DraftStore {
   /// Everything, when the vault is erased from this phone.
   static Future<void> wipe() => _inTurn<void>(() async {
     for (final f in await _all()) {
-      await f.delete();
+      try {
+        await f.delete();
+      } on Object catch (e) {
+        debugPrint('draft not erased: $e'); // The others still have to go.
+      }
     }
   });
 }

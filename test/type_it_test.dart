@@ -57,6 +57,31 @@ void main() {
       expect(folder.listSync(), isEmpty);
     });
 
+    test('one whose item was saved is dropped, and the next one opens', () async {
+      final now = DateTime(2026, 12, 25);
+      await DraftStore.save(draft);
+      await DraftStore.save(const TypedDraft(id: 'typed-2', itemId: 'm2', text: 'Saved as text'));
+      await DraftStore.save(
+        TypedDraft(
+          id: 'typed-3',
+          item: Memory(id: 'm3', title: 'Saved', createdAt: now, updatedAt: now),
+        ),
+      );
+      final asked = <String>[];
+      Future<bool> saved(String id) async {
+        asked.add(id);
+        return true;
+      }
+
+      expect((await DraftStore.load(saved: saved))?.text, draft.text);
+      expect(asked, unorderedEquals(['m2', 'm3']));
+      expect(files(), hasLength(1));
+      // The vault can't be asked: it waits for the next time.
+      await DraftStore.save(const TypedDraft(id: 'typed-4', itemId: 'm4', text: 'Locked'));
+      expect(await DraftStore.load(saved: (_) async => throw StateError('locked')), isNull);
+      expect(files(), hasLength(2));
+    });
+
     test('one that cannot be read is dropped, and the next one opens', () async {
       await DraftStore.save(draft);
       File(p.join(folder.path, 'typed-2.draft')).writeAsBytesSync([1, 2, 3]);
@@ -99,6 +124,15 @@ void main() {
       final other = File(p.join(folder.path, 'vaulty.db'))..writeAsStringSync('x');
       await DraftStore.wipe();
       expect(files().map((f) => f.path), [other.path]);
+    });
+
+    test('erasing goes on after one that cannot be deleted', () async {
+      for (var i = 1; i < 4; i++) {
+        await DraftStore.save(TypedDraft(id: 'typed-$i', text: 'x'));
+      }
+      DraftStore.supportDirectory = () async => _WithGhost(folder);
+      await DraftStore.wipe();
+      expect(files(), isEmpty);
     });
 
     test('an item from the editor comes back whole (#119)', () async {
@@ -184,12 +218,26 @@ void main() {
     await filesWritten(tester);
   }
 
+  /// A draft from before. The page of a test that failed is only closed now, and
+  /// its last write would never end.
+  Future<void> left(WidgetTester tester, TypedDraft draft) async {
+    DraftStore.forgetTurns();
+    await tester.runAsync(() => DraftStore.save(draft));
+    DraftStore.forgetTurns();
+  }
+
   /// What the phone still has.
   Future<TypedDraft?> waiting(WidgetTester tester) async {
     DraftStore.forgetTurns();
     final draft = await tester.runAsync(DraftStore.load);
     DraftStore.forgetTurns();
     return draft;
+  }
+
+  /// So that everything in the editor is on screen.
+  void tallPhone(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1200, 6000);
+    addTearDown(tester.view.reset);
   }
 
   Future<void> end(WidgetTester tester) async {
@@ -326,8 +374,7 @@ void main() {
     const kept = TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031');
 
     testWidgets('is left alone by another “Type it”', (tester) async {
-      await tester.runAsync(() => DraftStore.save(kept));
-      DraftStore.forgetTurns();
+      await left(tester, kept);
       await open(tester, screen: const QuickCaptureScreen(initialText: "Mom's "));
       await leave(tester);
       expect((await waiting(tester))?.text, kept.text, reason: 'away with nothing typed');
@@ -348,8 +395,7 @@ void main() {
     });
 
     testWidgets('opens with “Type it” on the + sheet', variant: phones, (tester) async {
-      await tester.runAsync(() => DraftStore.save(kept));
-      DraftStore.forgetTurns();
+      await left(tester, kept);
       await open(
         tester,
         screen: Builder(
@@ -378,8 +424,7 @@ void main() {
     });
 
     testWidgets('does not come back once it was deleted by hand', (tester) async {
-      await tester.runAsync(() => DraftStore.save(kept));
-      DraftStore.forgetTurns();
+      await left(tester, kept);
       await open(tester, screen: QuickCaptureScreen.restored(kept));
       await tester.enterText(find.byType(TextField), '');
       await tester.pump();
@@ -436,15 +481,45 @@ void main() {
       await end(tester);
     });
 
+    testWidgets('what was typed last is kept at once', (tester) async {
+      await open(tester);
+      await toEditor(tester);
+      await filesWritten(tester);
+      expect((await waiting(tester))?.item?.expiryDate, DateTime(2031, 5, 4));
+      await end(tester);
+    });
+
+    testWidgets('a label without its value yet is kept, but not saved', (tester) async {
+      tallPhone(tester);
+      await open(tester);
+      await toEditor(tester);
+      await tester.tap(find.widgetWithText(VChip, 'Detail'));
+      await tester.pumpAndSettle();
+      final label = find.widgetWithText(TextField, 'Label');
+      await tester.enterText(label.last, 'Membership no');
+      await tester.pump(const Duration(milliseconds: 600));
+      await filesWritten(tester);
+      final draft = (await waiting(tester))!;
+      expect(draft.item!.metadata.map((m) => (m.key, m.value)), contains(('Membership no', '')));
+
+      await end(tester);
+      DraftStore.forgetTurns();
+      await open(tester, screen: typeIt(draft).$2(tester.element(find.byType(SizedBox).first)));
+      expect(find.text('Membership no'), findsOneWidget);
+      await tester.tap(find.text('Save to vault'));
+      await tester.pumpAndSettle();
+      expect(vault.saved.single.metadata.map((m) => m.key), isNot(contains('Membership no')));
+      await end(tester);
+    });
+
     testWidgets('text that had come back is kept during the handover', (tester) async {
       const kept = TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031');
-      await tester.runAsync(() => DraftStore.save(kept));
-      DraftStore.forgetTurns();
+      await left(tester, kept);
       await open(tester, screen: QuickCaptureScreen.restored(kept));
       await tester.tap(find.text('Edit details'));
       await tester.pumpAndSettle();
       await filesWritten(tester);
-      expect((await waiting(tester))?.text, kept.text);
+      expect((await waiting(tester))?.item?.rawContent, kept.text);
       await tester.tap(close);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Discard'));
@@ -489,6 +564,36 @@ void main() {
       await end(tester);
     });
 
+    testWidgets('it stays one item, even if it was written before the failure', (tester) async {
+      await open(tester);
+      vault.failure = Exception('disk full');
+      await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await leave(tester);
+      final draft = (await waiting(tester))!;
+      await comeBack(tester);
+      await tester.enterText(find.byType(TextField), 'US visa expires 4 May 2031');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save to vault'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(vault.tried, hasLength(2));
+      expect({...vault.tried, draft.itemId}, hasLength(1));
+      await tester.pump(const Duration(seconds: 6));
+      await end(tester);
+
+      DraftStore.forgetTurns();
+      await open(tester, screen: QuickCaptureScreen.restored(draft));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(vault.tried, [draft.itemId], reason: 'after a restart');
+      await end(tester);
+    });
+
     testWidgets('so does the editor', (tester) async {
       await open(tester);
       await tester.enterText(find.byType(TextField), 'Visa expires 4 May 2031');
@@ -521,12 +626,68 @@ void main() {
     });
   });
 
+  group('a photo or PDF in the editor', () {
+    const file = Attachment(id: 'a1', filePath: 'a1.enc', mimeType: Attachment.pdfType, name: 'policy.pdf');
+    final now = DateTime(2026, 12, 25);
+    final draft = TypedDraft(
+      id: 'typed-1',
+      item: Memory(id: 'm1', title: 'Car insurance', createdAt: now, updatedAt: now, attachments: const [file]),
+    );
+    final remove = find.byWidgetPredicate((w) => w is Pressable && w.semanticLabel == 'Remove PDF');
+
+    Future<void> openIt(WidgetTester tester) async {
+      tallPhone(tester);
+      await open(tester, screen: typeIt(draft).$2(tester.element(find.byType(View))));
+      expect(remove, findsOneWidget);
+    }
+
+    testWidgets('that is removed is deleted, after the draft stopped naming it', (tester) async {
+      await openIt(tester);
+      vault.onDrop = () => expect(files(), hasLength(1), reason: 'the draft is written first');
+      await tester.tap(remove);
+      await filesWritten(tester);
+      expect(vault.dropped, ['a1']);
+      expect((await waiting(tester))?.item?.attachments, isEmpty);
+      await tester.tap(find.text('Save to vault'));
+      await tester.pumpAndSettle();
+      expect(vault.saved.single.attachments, isEmpty);
+      await end(tester);
+    });
+
+    testWidgets('is the vault’s to delete when everything is discarded', (tester) async {
+      await openIt(tester);
+      vault.dropFailure = Exception('disk full');
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(vault.dropped, ['a1']);
+      expect(find.byType(MemoryEditorScreen), findsNothing, reason: 'closed all the same');
+      await end(tester);
+    });
+
+    testWidgets('can’t be removed or discarded while it is being saved', (tester) async {
+      await openIt(tester);
+      await tester.tap(find.text('Save to vault'));
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.tap(remove);
+      await tester.tap(close);
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(question, findsNothing);
+      await tester.pumpAndSettle();
+      await filesWritten(tester);
+      expect(vault.saved.single.attachments.single.id, 'a1');
+      expect(vault.dropped, isEmpty);
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+      await end(tester);
+    });
+  });
+
   // It waits in the share inbox until this closes, and is gone after that.
   testWidgets('something shared from another app asks too, and leaves the draft alone', variant: phones, (
     tester,
   ) async {
-    await tester.runAsync(() => DraftStore.save(const TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031')));
-    DraftStore.forgetTurns();
+    await left(tester, const TypedDraft(id: 'typed-1', text: 'Visa expires 4 May 2031'));
     final kept = files().single.readAsBytesSync();
     const shared = QuickCaptureScreen(initialText: 'Gym locker 42', source: CaptureSource.shared);
     for (final inEditor in [false, true]) {
@@ -567,11 +728,42 @@ class _Settings extends SettingsNotifier {
   AppSettings build() => _initial;
 }
 
+/// Lists a file first that can't be deleted, as it isn't there.
+class _WithGhost extends Fake implements Directory {
+  _WithGhost(this._real);
+
+  final Directory _real;
+
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Stream<FileSystemEntity> list({bool recursive = false, bool followLinks = true}) =>
+      Stream.fromIterable([File(p.join(_real.path, 'typed-9.draft')), ..._real.listSync()]);
+}
+
 class _Vault extends VaultNotifier {
   final saved = <Memory>[];
 
+  /// The id of every save, also those that failed.
+  final tried = <String>[];
+
   /// What every save ends in, if anything.
   Object? failure;
+
+  final dropped = <String>[];
+  void Function()? onDrop;
+  Object? dropFailure;
+
+  @override
+  Future<bool> has(String id) async => saved.any((m) => m.id == id);
+
+  @override
+  Future<void> dropFiles(List<Attachment> files) async {
+    onDrop?.call();
+    dropped.addAll(files.map((a) => a.id));
+    if (dropFailure case final f?) throw f;
+  }
 
   @override
   Future<List<Memory>> build() async => const [];
@@ -579,6 +771,7 @@ class _Vault extends VaultNotifier {
   @override
   Future<void> save(Memory memory, {bool clearConflict = false}) async {
     await Future<void>.delayed(const Duration(milliseconds: 100));
+    tried.add(memory.id);
     if (failure case final f?) throw f;
     saved.add(memory);
   }

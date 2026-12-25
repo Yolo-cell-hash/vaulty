@@ -78,6 +78,23 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       _pendingMemories[id] ??
       (await snapshot()).where((m) => m.id == id).firstOrNull;
 
+  /// Whether the item was saved, even if it was deleted a moment ago.
+  Future<bool> has(String id) async => await _stored(id) != null;
+
+  /// Deletes files that were added to an item but not saved with it. What's in
+  /// the database decides, as a save can fail after the item was written.
+  Future<void> dropFiles(List<Attachment> files) => _serial(() async {
+    final items = [...await snapshot(), ..._pendingMemories.values];
+    final used = {for (final m in items) ...m.attachments.map((a) => a.id)};
+    for (final a in files.where((a) => !used.contains(a.id))) {
+      try {
+        await AttachmentStore.remove(a);
+      } on Object catch (e) {
+        debugPrint('file not deleted: $e');
+      }
+    }
+  });
+
   /// Completes once the OS reminder queue matches the latest vault state.
   Future<void> pendingReschedule = Future.value();
 
