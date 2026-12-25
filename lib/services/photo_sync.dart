@@ -245,7 +245,10 @@ class PhotoSync {
           continue;
         }
         if (record.size > maxSealedBytes) {
-          unreadable++; // From a newer version with a higher limit.
+          // From a newer version with a higher limit. It stays in the account,
+          // and opens from there once this version is updated.
+          await cache?.markCloud(a.id, bytes: record.size);
+          unreadable++;
           continue;
         }
         if (cache != null && !m.isProfile && used + record.size > cacheBytes) {

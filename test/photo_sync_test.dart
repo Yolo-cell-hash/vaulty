@@ -539,6 +539,24 @@ void main() {
       expect(b.waits, isEmpty, reason: 'an open tries once; tapping tries again');
     });
 
+    test('one too big for this version waits in the account, not "on its way"', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.photoSync.upload(uid, a.mine.values.toList());
+      final record = (await a.photoLedger.entries(uid))[p1]!;
+      await a.photoLedger.put(uid, record.copyWith(size: PhotoSync.maxSealedBytes + 1));
+      await a.sync(uid);
+
+      await b.sync(uid);
+      expect(cache.rows[p1]!.place, PhotoPlace.cloud);
+      final pending = b.mine['m1']!.attachments.single;
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.unreadable);
+
+      // This version is updated to one with a higher limit.
+      await b.photoLedger.put(uid, (await b.photoLedger.entries(uid))[p1]!.copyWith(size: record.size));
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.done);
+      expect(b.photoOf('m1', p1), jpeg(1));
+    });
+
     test('at most three photos download at once when opened', () async {
       final ids = [for (var i = 0; i < 6; i++) '0000000$i-1111-4111-8111-111111111111'];
       a.put(memory('m1'), {for (final (i, id) in ids.indexed) id: jpeg(i)});

@@ -171,6 +171,10 @@ class _SayItState extends State<_SayIt> {
     }
   }
 
+  void _typed() {
+    if (_problem == _nothingTyped) _problem = null;
+  }
+
   bool get _dirty => _text.text.trim().isNotEmpty || _photos.isNotEmpty;
 
   /// A click outside, Escape and the ✕ all end here when something was typed.
@@ -206,9 +210,7 @@ class _SayItState extends State<_SayIt> {
             autofocus: true,
             minLines: 3,
             maxLines: 6,
-            onChanged: (_) => setState(() {
-              if (_problem == _nothingTyped) _problem = null;
-            }),
+            onChanged: (_) => setState(_typed),
             style: webText(context, narrow ? 20 : 24, weight: FontWeight.w600, height: 1.3),
             decoration:
                 webField(
@@ -241,6 +243,7 @@ class _SayItState extends State<_SayIt> {
                 onPressed: () => setState(() {
                   _text.text = e;
                   _text.selection = TextSelection.collapsed(offset: e.length);
+                  _typed();
                 }),
               ),
           ],

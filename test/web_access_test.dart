@@ -1139,6 +1139,21 @@ void main() {
       expect(find.text('Renewal'), findsNothing);
     });
 
+    testWidgets('an example answers "type something first"', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsOneWidget);
+      await tester.tap(find.text('Car insurance renews 4 Feb #car'));
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsNothing);
+    });
+
     testWidgets('fits a phone-sized window', (tester) async {
       await tester.runAsync(() async {
         await world.addItem('a', 'Passport', details: 'Number P123');
