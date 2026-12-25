@@ -16,6 +16,13 @@ medium, low.
 | [#111](https://github.com/Yolo-cell-hash/vaulty/issues/111) | The app's own example loses its passport number | functional | low | Open | Round 16, Android |
 | [#112](https://github.com/Yolo-cell-hash/vaulty/issues/112) | Debug builds: unlocking with the recovery key does nothing | functional | low | Open | Round 16, Android |
 | [#113](https://github.com/Yolo-cell-hash/vaulty/issues/113) | Small Android fixes from Round 16 (list in the issue) | UI | low | Open | Round 16, Android |
+| [#121](https://github.com/Yolo-cell-hash/vaulty/issues/121) | Website vault: the page goes blank if a save finishes while the Add window is closing | functional | low | Open | Review of #115, web |
+| [#122](https://github.com/Yolo-cell-hash/vaulty/issues/122) | After a time zone change, a reminder update that failed isn't tried again that day | functional | low | Open | Review of #115, app |
+| [#123](https://github.com/Yolo-cell-hash/vaulty/issues/123) | If the phone's protected copy fails, a secret is copied without protection | functional | low | Open | Review of #115, app |
+| [#124](https://github.com/Yolo-cell-hash/vaulty/issues/124) | Website vault: signing out during a save can leave that item's key in memory | functional | low | Open | Review of #115, web |
+| [#125](https://github.com/Yolo-cell-hash/vaulty/issues/125) | Website vault: "Saved" doesn't say when the rest of the page may be out of date | functional | low | Open | Review of #115, web |
+| [#126](https://github.com/Yolo-cell-hash/vaulty/issues/126) | The photo clean-up at launch could delete a photo that was just picked | functional | low | Open | Review of #115, app |
+| [#127](https://github.com/Yolo-cell-hash/vaulty/issues/127) | Android: a message's icon keeps its old colour when the theme changes while it's showing | UI | low | Open | Review of #115, Android |
 | [#132](https://github.com/Yolo-cell-hash/vaulty/issues/132) | The iPhone camera and photo permission texts say "Photos never leave your device", untrue since photos sync | config | medium | Open | PDFs and reminder buttons, iOS |
 | [#133](https://github.com/Yolo-cell-hash/vaulty/issues/133) | An item's page that was already open still says "No upcoming reminders" after "Remind me tomorrow". The reminder itself comes | UI | low | Open | Main fc85ae0, iOS |
 | [#134](https://github.com/Yolo-cell-hash/vaulty/issues/134) | Android 12: after copying a secret, the keyboard shows it in plain text on its suggestion bar until it is cleared 2 minutes later. Dots only work from Android 13 | UI | low | Open | Main 2d375de, Android 12 |
