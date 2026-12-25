@@ -110,7 +110,8 @@ class SharedItemsState extends ConsumerState<SharedItems> {
   void _sayReadOnly() {
     if (_saidReadOnly) return;
     _saidReadOnly = true;
-    showToast(context, 'Sign in to add what you shared. It’s waiting for you.', icon: G.lock);
+    final first = ref.read(accountProvider).value == null ? 'Sign in' : 'Approve this phone';
+    showToast(context, '$first to add what you shared. It’s waiting for you.', icon: G.lock);
   }
 
   Future<void> _add(Share share) {

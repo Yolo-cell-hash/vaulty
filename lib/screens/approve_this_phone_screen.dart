@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/vault_owner.dart';
 import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/vault_keys.dart';
@@ -14,10 +15,16 @@ import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
+import 'account_screen.dart';
 import 'enter_recovery_key_screen.dart';
 
-/// On a new phone: asks a phone that already has the vault to approve this
-/// one, showing the code to compare. The recovery key is the fallback.
+/// Signed in, on a phone that can't open the account's vault yet: asks a phone
+/// that has it to approve this one, showing the code to compare. The recovery
+/// key is the fallback.
+///
+/// The app stays here until one of them works (RootGate), so there's no way to
+/// close it. The ways out are signing out, and looking at items this phone
+/// already held, which can't be changed meanwhile.
 class ApproveThisPhoneScreen extends ConsumerStatefulWidget {
   const ApproveThisPhoneScreen({super.key});
 
@@ -29,10 +36,13 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
   PendingApproval? _pending;
   String? _problem;
   bool _done = false;
+  bool _holdsItems = false;
 
   @override
   void initState() {
     super.initState();
+    Analytics.show(AppScreen.approveThisPhone);
+    unawaited(_lookForItems());
     // _start reads the theme (for its toast), which isn't allowed until
     // initState has finished, so ask once the first frame is in.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -44,6 +54,16 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
   void dispose() {
     if (!_done) unawaited(_pending?.cancel().catchError((Object _) {}));
     super.dispose();
+  }
+
+  /// Items from before accounts, say. The account's own can't be here yet.
+  Future<void> _lookForItems() async {
+    try {
+      final any = await VaultOwner.holdsItems();
+      if (mounted) setState(() => _holdsItems = any);
+    } catch (e) {
+      debugPrint('looking for items on this phone failed: ${e.runtimeType}');
+    }
   }
 
   Future<void> _start() async {
@@ -62,7 +82,8 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
       await pending.approved;
       _done = true;
       Haptics.success();
-      nav.pop(true);
+      // Whatever was opened from here goes too: the vault is under it now.
+      nav.popUntil((route) => route.isFirst);
       toast('Vault unlocked', icon: G.unlock);
     } on ApprovalDeclined {
       _fail('That request was declined.');
@@ -76,38 +97,32 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
   }
 
   void _fail(String why) {
-    if (mounted) setState(() => _problem = why);
+    if (mounted && !_done) setState(() => _problem = why);
   }
 
   Future<void> _useRecoveryKey() async {
-    final nav = Navigator.of(context);
-    final done = await nav.push<bool>(
+    final done = await Navigator.of(context).push<bool>(
       screenRoute(AppScreen.enterRecoveryKey, (_) => const EnterRecoveryKeyScreen(), fullscreenDialog: true),
     );
-    if (done == true) {
-      _done = true;
-      await _pending?.cancel().catchError((Object _) {});
-      nav.pop(true);
-    }
+    if (done != true) return;
+    _done = true;
+    await _pending?.cancel().catchError((Object _) {});
   }
 
   @override
   Widget build(BuildContext context) {
     final code = _pending?.code;
+    final email = ref.watch(accountProvider).value?.email ?? '';
     return Scaffold(
-      appBar: vAppBar(
-        context,
-        leading: VIconButton(G.close, label: 'Not now', onTap: () => Navigator.pop(context, false)),
-        largeTitle: 'New phone',
-      ),
+      appBar: vAppBar(context, largeTitle: 'New phone', closable: false),
       body: ListView(
         padding: context.pageInsets + const EdgeInsets.fromLTRB(Space.page, 4, Space.page, 40),
         children: [
           Text('Approve this phone', style: context.type.display),
           const SizedBox(height: 8),
           Text(
-            'This account already has a vault. On a phone that has it, open Vaulty and go to You, then Account, '
-            'then Approve a new phone.',
+            '${email.isEmpty ? 'Your account' : email} already has a vault. To open it here, open Vaulty on a phone '
+            'that has it and go to You, then Account, then Approve a new phone.',
             style: context.type.bodySoft,
           ),
           const SizedBox(height: 24),
@@ -140,6 +155,21 @@ class _ApproveThisPhoneScreenState extends ConsumerState<ApproveThisPhoneScreen>
           const SizedBox(height: 24),
           if (_problem != null) ...[VButton(label: 'Try again', onPressed: _start), const SizedBox(height: 10)],
           VButton(label: 'Use my recovery key instead', kind: ButtonStyleKind.outline, onPressed: _useRecoveryKey),
+          const SizedBox(height: 4),
+          if (_holdsItems)
+            VButton(
+              label: 'Open this phone’s items read-only',
+              kind: ButtonStyleKind.ghost,
+              height: 44,
+              onPressed: () => ref.read(readOnlyProvider.notifier).set(true),
+            ),
+          VButton(
+            label: 'Sign out or delete account',
+            kind: ButtonStyleKind.ghost,
+            height: 44,
+            onPressed: () =>
+                Navigator.of(context).push(screenRoute<void>(AppScreen.account, (_) => const AccountScreen())),
+          ),
         ],
       ),
     );

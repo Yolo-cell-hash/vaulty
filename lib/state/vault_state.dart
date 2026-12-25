@@ -327,9 +327,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   }
 
   /// Refuses a change while the vault is open read-only (signed out and
-  /// offline). The screens say so before it gets here.
+  /// offline, or on a phone not approved yet). The screens say so before it
+  /// gets here.
   void _writable() {
-    if (ref.read(readOnlyProvider)) throw const ReadOnlyVault();
+    if (ref.read(readOnlyProvider)) throw ReadOnlyVault(signedIn: ref.read(accountProvider).value != null);
   }
 
   final _pendingDeletes = <String, Timer>{};
@@ -683,10 +684,18 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
 /// A change asked for while the vault is open read-only.
 class ReadOnlyVault implements Exception {
-  const ReadOnlyVault();
+  const ReadOnlyVault({this.signedIn = false});
+
+  /// Signed in, on a phone that hasn't been approved yet.
+  final bool signedIn;
+
+  /// What it takes to change things again.
+  String get message => signedIn
+      ? 'Your vault is read-only until this phone is approved.'
+      : 'Your vault is read-only until you sign in. Connect to the internet to sign in.';
 
   @override
-  String toString() => 'The vault is open read-only until you sign in';
+  String toString() => message;
 }
 
 final remindersProvider = FutureProvider.family<List<Reminder>, String>((ref, memoryId) async {

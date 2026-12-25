@@ -289,14 +289,14 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       HapticFeedback.mediumImpact();
       if (mounted) nav.pop(Tag(id: id, name: name, kind: TagKind.person));
       if (id != original.id) toast('Merged into ${other?.name ?? name}', icon: G.people);
-    } on ReadOnlyVault {
+    } on ReadOnlyVault catch (e) {
       _saving = false;
       if (mounted) {
         setState(() {});
       } else {
         _dropUnused();
       }
-      toast('The vault is read-only until you sign in', icon: G.lock);
+      toast(e.message, icon: G.lock);
     } on MergeTargetChanged {
       // Sync renamed someone while the question was up: nothing was saved.
       _saving = false;

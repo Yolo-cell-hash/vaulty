@@ -451,8 +451,8 @@ class MeScreen extends ConsumerWidget {
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
       return;
-    } on ReadOnlyVault {
-      toast('Your vault is read-only until you sign in. Connect to the internet to sign in.', icon: G.lock);
+    } on ReadOnlyVault catch (e) {
+      toast(e.message, icon: G.lock);
       return;
     }
     toast(

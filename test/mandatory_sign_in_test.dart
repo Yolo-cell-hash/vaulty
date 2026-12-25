@@ -18,6 +18,7 @@ import 'package:vaulty/screens/email_sign_in_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
 import 'package:vaulty/screens/onboarding/personalizing_step.dart';
+import 'package:vaulty/screens/recovery_key_screen.dart';
 import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/attachment_store.dart';
@@ -434,6 +435,7 @@ void main() {
     });
 
     testWidgets('isn’t there for someone signed in', (tester) async {
+      await tester.runAsync(() => existingVault('u1'));
       auth.signedIn = const Account(uid: 'u1', method: SignInMethod.google);
       await pumpApp(tester);
       expect(find.byType(SignInGateScreen), findsNothing);
@@ -686,7 +688,6 @@ void main() {
           await _settle(tester);
           await signInWithGoogle(tester);
           await _settle(tester);
-          await tester.runAsync(tester.widget<PersonalizingStep>(find.byType(PersonalizingStep)).onDone);
           expect(container.read(settingsProvider).onboarded, isTrue);
           expect(container.read(settingsProvider).lockEnabled, !maybeLater);
           await _finish(tester);
@@ -694,8 +695,41 @@ void main() {
       );
     }
 
-    testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
+    testWidgets('signing up with an account they already have opens its vault, and makes nothing new', (tester) async {
       await tester.runAsync(() => existingVault('u1'));
+      final box = vaults.boxes['u1'];
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      final container = await pumpOnboarding(
+        tester,
+        app: MaterialApp(theme: AppTheme.build(Brightness.light), home: const RootGate()),
+      );
+      for (final text in [
+        'Get started',
+        'Sounds good',
+        'Remember sizes & specs',
+        'Continue',
+        'Evening, around 7',
+        'About a week before',
+        'Skip',
+        'Maybe later',
+        'Not now',
+      ]) {
+        await tester.tap(find.text(text));
+        await _settle(tester);
+      }
+      await signInWithGoogle(tester);
+      await _settle(tester);
+      expect(find.byType(PersonalizingStep), findsNothing, reason: 'it says a vault is being made');
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.text('You already have an account. Welcome back.'), findsOneWidget);
+      expect(vaults.boxes, {'u1': box}, reason: 'the same vault');
+      // What they answered on the way still counts on this phone.
+      expect(container.read(settingsProvider).reminderMinutes, 19 * 60);
+      expect(container.read(settingsProvider).goals, hasLength(1));
+      await _finish(tester);
+    });
+
+    testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
       auth.next = const Account(uid: 'u1', method: SignInMethod.google);
       final container = await pumpOnboarding(tester);
       Future<void> tap(String text) async {
@@ -725,7 +759,13 @@ void main() {
       await _settle(tester);
 
       await signInWithGoogle(tester);
+      // Making the vault's keys takes a while. The recovery key to save comes first.
+      for (var i = 0; i < 100 && find.byType(RecoveryKeyScreen).evaluate().isEmpty; i++) {
+        await _settle(tester);
+      }
       expect(container.read(accountProvider).value?.uid, 'u1');
+      expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(RecoveryKeyScreen))).pop(true);
       // On to the personalizing step, which finishes onboarding (it needs the
       // notification plugin, which tests don't have).
       await _settle(tester);

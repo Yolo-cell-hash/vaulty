@@ -128,15 +128,23 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow> {
   void _back() => _go(_step == _signInStep ? 0 : _step - 1);
 
   Future<void> _signIn(SignInMethod method, {required bool returning}) async {
+    final toast = toaster(context);
     setState(() => _busy = method);
     final outcome = await signInWith(context, ref, method, newAccount: !returning);
     if (!mounted) return;
     setState(() => _busy = null);
-    if (outcome != SignInOutcome.signedIn) return;
-    if (returning) {
-      await _finishReturning();
-    } else {
-      _go(_personalizingStep);
+    switch (outcome) {
+      case SignInOutcome.cancelled || SignInOutcome.failed || SignInOutcome.offline:
+        return;
+      case _ when returning:
+        await _finishReturning();
+      case SignInOutcome.newVault:
+        _go(_personalizingStep);
+      case SignInOutcome.opened || SignInOutcome.needsApproval:
+        // Signing up to an account they already have: nothing is made, so
+        // there's no step that says so.
+        await _finish();
+        toast('You already have an account. Welcome back.', icon: G.check);
     }
   }
 
