@@ -24,6 +24,7 @@ class ChangePasswordSheet extends ConsumerStatefulWidget {
 class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
   final _current = TextEditingController();
   final _next = TextEditingController();
+  final _nextFocus = FocusNode();
   String? _currentProblem;
   String? _nextProblem;
   String? _problem;
@@ -33,6 +34,7 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
   void dispose() {
     _current.dispose();
     _next.dispose();
+    _nextFocus.dispose();
     super.dispose();
   }
 
@@ -129,12 +131,15 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
                   readOnly: _busy,
                   autofocus: true,
                   action: TextInputAction.next,
+                  // On its own, Next would stop at the eye button.
+                  onEditingComplete: _nextFocus.requestFocus,
                   onChanged: () => _currentProblem != null ? setState(() => _currentProblem = null) : null,
                 ),
                 const SizedBox(height: 12),
                 _PasswordField(
                   key: const Key('new-password-field'),
                   controller: _next,
+                  focusNode: _nextFocus,
                   label: 'New password',
                   hint: AutofillHints.newPassword,
                   helper: 'At least $minPasswordLength characters',
@@ -168,6 +173,8 @@ class _PasswordField extends StatefulWidget {
     required this.onChanged,
     this.helper,
     this.autofocus = false,
+    this.focusNode,
+    this.onEditingComplete,
     this.onSubmitted,
   });
 
@@ -180,6 +187,8 @@ class _PasswordField extends StatefulWidget {
   final bool autofocus;
   final TextInputAction action;
   final VoidCallback onChanged;
+  final FocusNode? focusNode;
+  final VoidCallback? onEditingComplete;
   final VoidCallback? onSubmitted;
 
   @override
@@ -192,6 +201,7 @@ class _PasswordFieldState extends State<_PasswordField> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: widget.controller,
+    focusNode: widget.focusNode,
     autofocus: widget.autofocus,
     readOnly: widget.readOnly,
     obscureText: !_show,
@@ -211,6 +221,7 @@ class _PasswordFieldState extends State<_PasswordField> {
       ),
     ),
     onChanged: (_) => widget.onChanged(),
+    onEditingComplete: widget.onEditingComplete,
     onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
   );
 }

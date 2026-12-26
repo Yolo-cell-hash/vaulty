@@ -182,6 +182,8 @@ void main() {
       await _settle(tester);
       expect(find.byType(SignInGateScreen), findsOneWidget);
       expect(find.byType(HomeShell, skipOffstage: false), findsNothing);
+      expect(find.textContaining('to finish opening your vault on this phone'), findsOneWidget);
+      expect(find.textContaining('Your vault is still on this phone'), findsNothing, reason: 'it never was');
 
       auth.next = account;
       await tester.runAsync(() => container.read(accountProvider.notifier).signIn(SignInMethod.google));

@@ -6,6 +6,7 @@ import '../services/account_service.dart';
 import '../services/analytics.dart';
 import '../services/reachability.dart';
 import '../services/settings.dart';
+import '../services/vault_keys.dart';
 import '../state/account_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -40,12 +41,16 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
   /// gate opens: signing in here records an owner of its own.
   late bool _returning;
 
+  /// Their sign-in ended before this phone was approved, so it doesn't hold
+  /// their vault yet.
+  bool _unapproved = false;
+
   @override
   void initState() {
     super.initState();
     Analytics.show(AppScreen.signInGate);
     _returning = ref.read(settingsProvider).owner.isNotEmpty;
-    if (!_returning) _checkOwner();
+    _checkOwner();
     _lifecycle = AppLifecycleListener(onResume: _checkConnection);
     _checkConnection();
   }
@@ -60,8 +65,15 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
   /// know of one they don't.
   Future<void> _checkOwner() async {
     try {
-      final owner = await VaultOwner.read();
-      if (owner != null && mounted && _busy == null) setState(() => _returning = true);
+      final known = ref.read(settingsProvider).owner;
+      final owner = known.isNotEmpty ? known : await VaultOwner.read();
+      if (owner == null) return;
+      final approved = await VaultKeyStore.deviceKey(owner) != null;
+      if (!mounted || _busy != null) return;
+      setState(() {
+        _returning = true;
+        _unapproved = !approved;
+      });
     } catch (e) {
       debugPrint('reading whose vault this is failed: $e');
     }
@@ -123,7 +135,10 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      _returning
+                      _unapproved
+                          ? 'This can happen after your password is changed or reset. Sign in to the same account to '
+                                'finish opening your vault on this phone.'
+                          : _returning
                           ? 'This can happen after your password is changed or reset. Your vault is still on this '
                                 'phone. Sign in to the same account to open it again.'
                           : 'Vaulty now keeps an encrypted copy of your vault in your account, so losing this phone '
@@ -131,9 +146,10 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
                       style: context.type.bodySoft,
                     ),
                     const SizedBox(height: 22),
-                    if (_returning) ...const [
-                      FeatureLine(glyph: G.phone, text: 'Nothing was erased from this phone'),
-                      FeatureLine(glyph: G.upload, text: 'Changes that haven’t synced go up once you sign in'),
+                    if (_returning) ...[
+                      const FeatureLine(glyph: G.phone, text: 'Nothing was erased from this phone'),
+                      if (!_unapproved)
+                        const FeatureLine(glyph: G.upload, text: 'Changes that haven’t synced go up once you sign in'),
                     ] else ...const [
                       FeatureLine(glyph: G.lock, text: 'Encrypted on this phone first, so we can’t read it'),
                       FeatureLine(glyph: G.phone, text: 'Use it on more than one phone'),

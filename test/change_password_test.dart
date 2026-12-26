@@ -249,6 +249,17 @@ void main() {
       expect(offered().first, isTrue);
     });
 
+    testWidgets('the keyboard’s Next key goes on to the new password', (tester) async {
+      await open(tester);
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pump();
+      final field = find.descendant(
+        of: find.byKey(const Key('new-password-field')),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+    });
+
     testWidgets('each password shows only when its own eye is tapped', (tester) async {
       await open(tester);
       bool hidden(String key) => tester
