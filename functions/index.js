@@ -1,9 +1,12 @@
-// Vaulty's server side: counts each account's photo storage, and clears what a
-// deleted account leaves behind. It never sees inside anything: photos and
-// items are sealed on the phone (KEYS.md), so all it reads are object names
-// and sizes.
+// Vaulty's server side: counts each account's photo storage, clears what a
+// deleted account leaves behind, and emails people about their account
+// (email.js, off for now). It never sees inside anything: photos and items are
+// sealed on the phone (KEYS.md), so all it reads are object names and sizes,
+// and that something changed.
 //
-// usage/{uid}                  { bytes, updated }  storage.rules reads it to refuse uploads past the quota
+// usage/{uid}                  { bytes, updated, quota?, plan?, bonus?, invite? }  storage.rules reads it to refuse
+//                              uploads past the quota. `quota` and `plan` are a paid plan's (billing.js), `bonus`
+//                              and `invite` an invitation's (invites.js).
 // usage/{uid}/photos/{photoId} { generation, size, deleted, deletedAt? }
 //
 // Storage events can arrive twice or out of order, so each photo keeps an
@@ -18,9 +21,16 @@ import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { defineString } from 'firebase-functions/params';
 import { setGlobalOptions } from 'firebase-functions/v2';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
+import { onMessagePublished } from 'firebase-functions/v2/pubsub';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onObjectDeleted, onObjectFinalized } from 'firebase-functions/v2/storage';
 import * as v1 from 'firebase-functions/v1';
+
+import { PurchaseError, appleNotified, claimPurchase, googleNotified, releasePurchases, sweepPlans } from './billing.js';
+import { emailTriggers, emailsRun } from './email.js';
+import { InviteError, clearInvites, myInvite, settleInvite, sweepInvites, useInvite } from './invites.js';
 
 /// Must match the Cloud Storage bucket's location, and is Firestore's too.
 export const REGION = 'asia-south1';
@@ -99,11 +109,22 @@ export async function photoDeleted(uid, photoId, generation) {
   });
 }
 
-/** Everything an account left: sealed photos, the vault record and its items, the count. */
+/**
+ * Everything an account left: sealed photos, the vault record and its items,
+ * the counts, its invitations, and its hold on a store subscription. The
+ * subscription itself is the store's: only its owner can cancel it there.
+ */
 export async function clearAccount(uid) {
   await bucket().deleteFiles({ prefix: `vaults/${uid}/` });
   await db().recursiveDelete(db().doc(`vaults/${uid}`));
+  await releasePurchases(uid);
+  await clearInvites(uid);
   await db().recursiveDelete(db().doc(`usage/${uid}`));
+  // Again, for a purchase or a code that was still being saved the first time.
+  // One saved later than this comes with a new usage record, which [sweep] finds.
+  await releasePurchases(uid);
+  await clearInvites(uid);
+  await db().doc(`emailsSent/${uid}`).delete();
 }
 
 /** Accounts among [uids] that Firebase Authentication no longer has. */
@@ -180,6 +201,10 @@ export const sweepSessions = (now) =>
     db().collectionGroup('webSessions').where('expires', '<', Timestamp.fromMillis(now.getTime() - SESSION_DAYS * DAY)),
   );
 
+/** Each account's count of the emails it got (email.js), once its day (UTC) is over. */
+export const sweepEmailCounts = (now) =>
+  deleteAll(db().collection('emailsSent').where('day', '<', now.toISOString().slice(0, 10)));
+
 /**
  * Anonymous sign-ins (the website's browsers) not seen for [ANONYMOUS_DAYS].
  * One pass over every account a day is fine at today's size. Around 100k
@@ -228,10 +253,11 @@ async function bucketAccounts() {
 
 /**
  * The daily sweep: clears accounts deleted while a cleanup was cut off, old
- * tombstones, and what the website leaves behind (old link and session
- * records, unused anonymous sign-ins). Photos a live account no longer uses are the phone's to
- * clear (PhotoSync.collect): which item names which photo is sealed, so the
- * server can't tell.
+ * tombstones, plans that ended without a word from the store, invitations
+ * whose moment was missed, past days' email counts, and what the website leaves
+ * behind (old link and session records, unused anonymous sign-ins). Photos a
+ * live account no longer uses are the phone's to clear (PhotoSync.collect):
+ * which item names which photo is sealed, so the server can't tell.
  */
 export async function sweep(now = new Date()) {
   const counted = (await db().collection('usage').listDocuments()).map((d) => d.id);
@@ -261,10 +287,13 @@ export async function sweep(now = new Date()) {
   }
   // Each logs and carries on if it fails: the session query, for one, fails
   // until its index has finished building after a deploy.
+  const plans = await step('plans', () => sweepPlans(now));
+  const invites = await step('invites', () => sweepInvites());
   const links = await step('links', () => sweepLinks(now));
   const sessions = await step('sessions', () => sweepSessions(now));
   const anonymous = await step('anonymous', () => sweepAnonymous(now));
-  return { orphans: orphans.length, tombstones, links, sessions, anonymous };
+  const emailCounts = await step('email counts', () => sweepEmailCounts(now));
+  return { orphans: orphans.length, tombstones, plans, invites, links, sessions, anonymous, emailCounts };
 }
 
 export const countPhotoUpload = onObjectFinalized(photoEvents, async (event) => {
@@ -295,3 +324,93 @@ export const dailySweep = onSchedule({ schedule: 'every day 03:00', timeZone: 'A
   const result = await sweep();
   console.log('sweep', result);
 });
+
+/** The account calling, or a refusal. The website's browsers sign in anonymously and have none. */
+function signedIn(request) {
+  const provider = request.auth?.token?.firebase?.sign_in_provider;
+  if (!request.auth || provider === 'anonymous') throw new HttpsError('unauthenticated', 'sign in first');
+  return request.auth.uid;
+}
+
+// ── Inviting a friend (invites.js, INVITES.md) ───────────────────────────
+
+/// { code? }: with a friend's code, enters it → { status: 'waiting' | 'done' };
+/// without, this account's own → { code }.
+export const invite = onCall(async (request) => {
+  const uid = signedIn(request);
+  const code = request.data?.code;
+  const created = Date.parse((await getAuth().getUser(uid)).metadata.creationTime);
+  try {
+    return code == null ? await myInvite(uid, created) : await useInvite(uid, code, created);
+  } catch (e) {
+    if (e instanceof InviteError) throw new HttpsError('failed-precondition', e.reason);
+    throw e;
+  }
+});
+
+/// A code counts once the friend has saved a few memories. For everyone else
+/// this reads one record and stops.
+export const itemSaved = onDocumentCreated('vaults/{uid}/items/{itemId}', async (event) => {
+  const status = await settleInvite(event.params.uid);
+  if (status !== 'none') console.log('invite', status);
+});
+
+// ── The paid plan (billing.js, BILLING.md) ───────────────────────────────
+
+/// The phone sends each purchase here, and again when the app opens.
+/// { store: 'google' | 'apple', purchase, restore } → { status: 'active' | 'pending' | 'ended' }
+export const checkPurchase = onCall(async (request) => {
+  const uid = signedIn(request);
+  try {
+    return await claimPurchase(uid, request.data ?? {});
+  } catch (e) {
+    if (e instanceof PurchaseError) {
+      console.warn('purchase refused', e.reason, e.message);
+      throw new HttpsError(e.reason === 'other_account' ? 'permission-denied' : 'invalid-argument', e.reason);
+    }
+    // The store couldn't be asked. The phone keeps the purchase and tries again.
+    console.error('purchase not checked', e);
+    throw new HttpsError('unavailable', 'try again');
+  }
+});
+
+/// Play Console → Monetization setup → Real-time developer notifications.
+export const PLAY_TOPIC = 'play-billing';
+export const playNotification = onMessagePublished({ topic: PLAY_TOPIC, retry: true }, async (event) => {
+  let message;
+  try {
+    message = event.data.message.json;
+  } catch {
+    console.warn('Play notification is not JSON');
+    return;
+  }
+  console.log('Play notification', message?.subscriptionNotification?.notificationType, await googleNotified(message));
+});
+
+/// App Store Connect → App Information → App Store Server Notifications (V2).
+/// Open to anyone, so nothing in it counts until Apple's signature is checked.
+export const appStoreNotification = onRequest(async (request, response) => {
+  const payload = request.body?.signedPayload;
+  if (request.method !== 'POST' || typeof payload !== 'string') {
+    response.status(400).end();
+    return;
+  }
+  try {
+    console.log('App Store notification', await appleNotified(payload));
+    response.status(200).end();
+  } catch (e) {
+    if (e instanceof PurchaseError) {
+      console.warn('App Store notification refused', e.message);
+      response.status(400).end();
+      return;
+    }
+    // Apple sends it again later.
+    console.error('App Store notification failed', e);
+    response.status(500).end();
+  }
+});
+
+// email-welcome, email-newPhone, email-openedOnComputer,
+// email-recoveryKeyReplaced and email-accountDeleted, or none while emails
+// are off.
+export const email = emailsRun() ? emailTriggers(REGION) : {};

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,10 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/analytics.dart';
+import '../services/invites.dart';
 import '../services/settings.dart';
+import '../state/account_state.dart';
+import '../state/invite_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/flow_sheet.dart';
 import '../widgets/glass.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/nav_bar.dart';
@@ -16,6 +21,9 @@ import '../widgets/splash_intro.dart';
 import '../widgets/update_prompt.dart';
 import '../widgets/usage_sheet.dart';
 import 'capture/capture_sheet.dart';
+import 'capture/quick_capture_screen.dart';
+import 'capture/shared_items.dart';
+import 'invite_screen.dart';
 import 'me_screen.dart';
 import 'radar_screen.dart';
 import 'search_screen.dart';
@@ -38,6 +46,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final _scrolls = List.generate(4, (_) => ScrollController());
 
   bool _settledIn = false;
+  final _shared = GlobalKey<SharedItemsState>();
+
+  bool _toldAboutCode = false;
 
   /// True while the close question is up, so a second back doesn't stack another.
   bool _askingToClose = false;
@@ -45,24 +56,69 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void initState() {
     super.initState();
-    Analytics.show(_screens[_tab]);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      ScreenObserver.firstPage(ModalRoute.of(context), _screens[_tab]);
       ref.read(settingsProvider.notifier).change((s) => s.withStreakTick(DateTime.now()));
       _onceSettledIn();
     });
   }
 
   /// Once per launch, after the intro and any unlock, so nothing sits on top
-  /// of the lock screen. First the question about usage data, where it has to
-  /// be asked, then the update check, which itself runs about once a day.
+  /// of the lock screen. First anything shared from another app, which is what
+  /// the person just did, then any text that was being typed when the phone
+  /// closed the app. Then the question about usage data, where it has to be
+  /// asked, and the update check, which itself runs about once a day.
   void _onceSettledIn() {
     if (_settledIn || !mounted || !(Platform.isAndroid || Platform.isIOS)) return;
     final locked = ref.read(settingsProvider).lockEnabled && !ref.read(unlockedProvider);
     if (!ref.read(splashDoneProvider) || locked) return;
     _settledIn = true;
-    Future<void>.delayed(const Duration(seconds: 2), () async {
+    unawaited(() async {
+      final quiet = Future<void>.delayed(const Duration(seconds: 2));
+      await _shared.currentState?.settled;
+      await _pickUpDraft();
+      await quiet;
       if (mounted) await askAboutUsage(context, ref);
       if (mounted) await checkForUpdate(context, ref);
+    }());
+  }
+
+  /// Opens "Type it" again with what was typed. Not over a page that a tapped
+  /// reminder opened, or a vault that can't be changed: it then waits for the
+  /// next "Type it", or the next start.
+  Future<void> _pickUpDraft() async {
+    if (ref.read(readOnlyProvider)) return;
+    final draft = await waitingDraft(ref);
+    if (draft == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final (screen, page) = typeIt(draft);
+    await presentFlow<void>(context, screen, page);
+  }
+
+  /// A friend's code typed before signing up is entered once there's an
+  /// account, so this is the place to say it didn't work: when nothing covers
+  /// the page any more, the recovery key included.
+  void _tellAboutCode() {
+    final reason = ref.watch(inviteProvider);
+    final locked = ref.watch(settingsProvider.select((s) => s.lockEnabled)) && !ref.watch(unlockedProvider);
+    final onTop = ref.watch(splashDoneProvider) && !locked && (ModalRoute.isCurrentOf(context) ?? true);
+    if (reason == null || !onTop || _toldAboutCode) return;
+    _toldAboutCode = true;
+    final again = reason == InviteRefusal.unknown || reason == InviteRefusal.own;
+    final nav = Navigator.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showToast(
+        context,
+        'Your invite code didn’t work. ${refusalLine(reason)}',
+        icon: G.warning,
+        action: again
+            ? ToastAction(
+                'Enter again',
+                () => nav.push(screenRoute<void>(AppScreen.invite, (_) => const InviteScreen())),
+                stays: true,
+              )
+            : null,
+      );
     });
   }
 
@@ -113,6 +169,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget build(BuildContext context) {
     ref.listen(splashDoneProvider, (_, _) => _onceSettledIn());
     ref.listen(unlockedProvider, (_, _) => _onceSettledIn());
+    _tellAboutCode();
     final name = ref.watch(settingsProvider.select((s) => s.name.trim()));
     final tabs = [
       (
@@ -128,21 +185,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmClose();
       },
-      child: PrimaryScrollController(
-        controller: _scrolls[_tab],
-        child: Scaffold(
-          extendBody: true,
-          body: IndexedStack(
-            index: _tab,
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                PrimaryScrollController(
-                  controller: _scrolls[i],
-                  child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
-                ),
-            ],
+      child: SharedItems(
+        key: _shared,
+        child: PrimaryScrollController(
+          controller: _scrolls[_tab],
+          child: Scaffold(
+            extendBody: true,
+            body: IndexedStack(
+              index: _tab,
+              children: [
+                for (var i = 0; i < tabs.length; i++)
+                  PrimaryScrollController(
+                    controller: _scrolls[i],
+                    child: ScrollEdgeBar(title: tabs[i].$1, threshold: i == 0 ? 96 : 56, child: tabs[i].$2),
+                  ),
+              ],
+            ),
+            bottomNavigationBar: _FloatingNav(
+              index: _tab,
+              onSelect: _select,
+              onCapture: () => showCaptureSheet(context),
+            ),
           ),
-          bottomNavigationBar: _FloatingNav(index: _tab, onSelect: _select, onCapture: () => showCaptureSheet(context)),
         ),
       ),
     );

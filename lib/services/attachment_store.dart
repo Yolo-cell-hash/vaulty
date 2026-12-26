@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/photo_cache.dart';
 import '../models/memory.dart';
+import 'picked_files.dart';
 import 'secure_keys.dart';
 
 /// Photos and PDFs are stored AES-256-GCM encrypted inside the app sandbox
@@ -36,7 +37,7 @@ class AttachmentStore {
   static int _cachedBytes = 0;
 
   /// Most decrypted bytes kept at once. Photos are a few hundred KB, but a
-  /// PDF can be 10 MB, so a count alone would let a handful fill the memory.
+  /// PDF can be 25 MB, so a count alone would let a handful fill the memory.
   @visibleForTesting
   static int maxCachedBytes = 32 * 1024 * 1024;
   static const _maxCached = 24;
@@ -75,7 +76,7 @@ class AttachmentStore {
   static Future<SecretKey> _secret() async => _key ??= SecretKey(await SecureKeys.mediaKey());
 
   /// Files from this size are encrypted and decrypted off the main isolate: a
-  /// 10 MB PDF takes a couple of seconds, which would freeze the screen.
+  /// 25 MB PDF takes a few seconds, which would freeze the screen.
   static const _inBackground = 1024 * 1024;
 
   static Future<Uint8List> _seal(Uint8List bytes) async {
@@ -89,6 +90,11 @@ class AttachmentStore {
     if (sealed.length < _inBackground) return _openWith((sealed, key));
     return compute(_openWith, (sealed, SecretKeyData(await key.extractBytes())));
   }
+
+  /// Encrypts and decrypts something small with the photos' key, for a file
+  /// kept elsewhere (draft_store.dart).
+  static Future<Uint8List> seal(Uint8List bytes) => _seal(bytes);
+  static Future<Uint8List> unseal(Uint8List sealed) => _open(sealed);
 
   static Future<Uint8List> _sealWith((Uint8List, SecretKey) job) async =>
       (await _algo.encrypt(job.$1, secretKey: job.$2)).concatenation();
@@ -147,21 +153,21 @@ class AttachmentStore {
     return Attachment(id: a.id, filePath: stored, mimeType: a.mimeType, name: a.name);
   }
 
-  /// Encrypts [source] into the vault and deletes the plaintext original.
+  /// Encrypts [source] into the vault and deletes the plaintext original, even
+  /// when that fails.
   static Future<Attachment> importFile(File source, {String mimeType = 'image/jpeg', String? name}) async {
-    final bytes = await source.readAsBytes();
-    final sealed = await _seal(bytes);
-    final id = const Uuid().v4();
-    final out = await fileOf(storedName(id));
-    await out.writeAsBytes(sealed, flush: true);
-    _remember(storedName(id), bytes);
-    await _note(() => cache.put(id, sealed.length));
     try {
-      await source.delete();
-    } catch (_) {
-      // Picker temp files may already be gone; nothing sensitive is left behind.
+      final bytes = await source.readAsBytes();
+      final sealed = await _seal(bytes);
+      final id = const Uuid().v4();
+      final out = await fileOf(storedName(id));
+      await out.writeAsBytes(sealed, flush: true);
+      _remember(storedName(id), bytes);
+      await _note(() => cache.put(id, sealed.length));
+      return Attachment(id: id, filePath: storedName(id), mimeType: mimeType, name: name);
+    } finally {
+      await PickedFiles.discard(source);
     }
-    return Attachment(id: id, filePath: storedName(id), mimeType: mimeType, name: name);
   }
 
   /// Encrypts in-memory bytes. A photo synced from another phone keeps its
@@ -331,5 +337,6 @@ class AttachmentStore {
     _key = null;
     final dir = await _dir();
     if (await dir.exists()) await dir.delete(recursive: true);
+    await PickedFiles.clear(all: true);
   }
 }

@@ -11,6 +11,7 @@ import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glyphs.dart';
 import '../widgets/pdf_tile.dart';
 import 'vault_view.dart' show webDate;
+import 'page_files.dart';
 import 'viewer_controller.dart';
 import 'web_look.dart';
 
@@ -25,7 +26,7 @@ const webPhotoTypes = {
 };
 
 /// Said beside the button that picks them.
-const webFileTypes = 'PDF, JPG, PNG, WebP or GIF, up to 10 MB each.';
+const webFileTypes = 'PDF, JPG, PNG, WebP or GIF, up to ${PhotoSync.maxPhotoMb} MB each.';
 
 /// Picks photos and PDFs in the browser. Swapped out in tests.
 typedef PhotoPicker = Future<List<NewPhoto>> Function();
@@ -34,13 +35,7 @@ Future<List<NewPhoto>> pickWebPhotos() async {
   final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: webPhotoTypes.keys.toList());
   return [
     for (final f in files)
-      if (webPhotoTypes[f.extension?.toLowerCase()] case final mime?)
-        NewPhoto(
-          bytes: await f.readAsBytes(),
-          mimeType: mime,
-          // Only a PDF shows its name.
-          name: mime == Attachment.pdfType ? Attachment.cleanName(f.name) : null,
-        ),
+      if (webPhotoTypes.containsKey(_extension(f.name))) _newPhoto(f.name, await f.readAsBytes()),
   ];
 }
 
@@ -58,13 +53,68 @@ Future<List<NewPhoto>> pickWebPhotos() async {
     }
   }
   final said = [
-    if (tooBig == 1) 'One file is over 10 MB, so it wasn’t added.',
-    if (tooBig > 1) '$tooBig files are over 10 MB, so they weren’t added.',
+    if (tooBig == 1) 'One file is over ${PhotoSync.maxPhotoMb} MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over ${PhotoSync.maxPhotoMb} MB, so they weren’t added.',
     if (notPdf == 1) 'One file isn’t really a PDF, so it wasn’t added.',
     if (notPdf > 1) '$notPdf files aren’t really PDFs, so they weren’t added.',
   ];
   return (fits: fits, refused: said.isEmpty ? null : said.join(' '));
 }
+
+/// Reads files dropped or pasted into the page. Ones that can't be kept aren't
+/// read at all; [refused] says why.
+Future<({List<NewPhoto> photos, String? refused})> readPageFiles(List<PageFile> files) async {
+  final read = <NewPhoto>[];
+  var tooBig = 0, other = 0, failed = 0;
+  for (final f in files) {
+    if (!webPhotoTypes.containsKey(_extension(f.name))) {
+      other++;
+    } else if (f.size > PhotoSync.maxPhotoBytes) {
+      tooBig++;
+    } else {
+      try {
+        read.add(_newPhoto(f.name, await f.read()));
+      } on Object {
+        failed++;
+      }
+    }
+  }
+  final (:fits, :refused) = checkPicked(read);
+  final said = [
+    if (tooBig == 1) 'One file is over ${PhotoSync.maxPhotoMb} MB, so it wasn’t added.',
+    if (tooBig > 1) '$tooBig files are over ${PhotoSync.maxPhotoMb} MB, so they weren’t added.',
+    if (other > 0) 'Only PDFs and JPG, PNG, WebP or GIF photos can be added.',
+    if (failed == 1) 'One file couldn’t be opened.',
+    if (failed > 1) '$failed files couldn’t be opened.',
+    ?refused,
+  ];
+  return (photos: fits, refused: said.isEmpty ? null : said.join(' '));
+}
+
+String _extension(String name) => name.split('.').last.toLowerCase();
+
+NewPhoto _newPhoto(String name, Uint8List bytes) {
+  final mime = webPhotoTypes[_extension(name)]!;
+  // Only a PDF shows its name.
+  return NewPhoto(bytes: bytes, mimeType: mime, name: mime == Attachment.pdfType ? Attachment.cleanName(name) : null);
+}
+
+/// Asks before throwing away something typed. True when it may go.
+Future<bool> confirmDiscard(BuildContext context, {bool saving = false}) => saving
+    ? confirmDialog(
+        context,
+        title: 'Leave before it’s saved?',
+        message: 'Vaulty is still saving this. If you leave now, it may not be saved.',
+        confirm: 'Leave',
+        destructive: true,
+      )
+    : confirmDialog(
+        context,
+        title: 'Discard your changes?',
+        message: 'What you changed here won’t be saved.',
+        confirm: 'Discard',
+        destructive: true,
+      );
 
 /// Adds or changes one item, in the page, the way the phone's editor does.
 /// Calls [onDone] with true once saved, false when closed without saving.
@@ -91,7 +141,7 @@ class WebEditor extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<WebEditor> createState() => _WebEditorState();
+  State<WebEditor> createState() => WebEditorState();
 }
 
 class _Detail {
@@ -103,7 +153,7 @@ class _Detail {
   final TextEditingController value;
 }
 
-class _WebEditorState extends State<WebEditor> {
+class WebEditorState extends State<WebEditor> {
   static const _uuid = Uuid();
 
   late final _title = TextEditingController(text: widget.memory.title);
@@ -155,6 +205,24 @@ class _WebEditorState extends State<WebEditor> {
     super.dispose();
   }
 
+  /// When a passport or visa needs renewing, as typed so far.
+  String? get _renewal => widget.memory
+      .copyWith(
+        title: _title.text,
+        rawContent: _notes.text,
+        expiryDate: _date,
+        clearExpiry: _date == null,
+        recurrence: _recurrence,
+        metadata: _metadata,
+      )
+      .renewalText(webDate);
+
+  /// The details as typed so far.
+  List<MetaEntry> get _metadata => [
+    for (final d in _details)
+      if (d.value.text.trim().isNotEmpty) MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
+  ];
+
   void _change(VoidCallback fn) => setState(() {
     fn();
     _dirty = true;
@@ -198,18 +266,23 @@ class _WebEditorState extends State<WebEditor> {
     if (refused != null) toaster(context)(refused, icon: G.close);
   }
 
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (_saving) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    if (photos.isNotEmpty) _change(() => _add.addAll(photos));
+    if (refused != null) toaster(context)(refused, icon: G.close);
+  }
+
+  /// Whether the editor may close: asks first when something here isn't saved.
+  /// Everything that leads away from the editor goes through this.
+  Future<bool> confirmLeave() async {
+    if (!_dirty && !_saving) return true;
+    return confirmDiscard(context, saving: _saving);
+  }
+
   Future<void> _cancel() async {
-    if (_dirty) {
-      final ok = await confirmDialog(
-        context,
-        title: 'Discard your changes?',
-        message: 'What you changed here won’t be saved.',
-        confirm: 'Discard',
-        destructive: true,
-      );
-      if (!ok || !mounted) return;
-    }
-    widget.onDone(false);
+    if (await confirmLeave() && mounted) widget.onDone(false);
   }
 
   Future<void> _save() async {
@@ -227,17 +300,17 @@ class _WebEditorState extends State<WebEditor> {
       expiryDate: _date,
       clearExpiry: _date == null,
       recurrence: _date == null ? Recurrence.none : _recurrence,
-      metadata: [
-        for (final d in _details)
-          if (d.key.text.trim().isNotEmpty || d.value.text.trim().isNotEmpty)
-            MetaEntry(id: d.id, key: d.key.text.trim(), value: d.value.text.trim()),
-      ],
+      metadata: _metadata,
       tags: [..._tagsFrom(_people.text, TagKind.person), ..._tagsFrom(_tags.text, TagKind.tag)],
     );
     setState(() => _saving = true);
+    final page = ModalRoute.of(context);
     try {
       await widget.controller.save(memory, add: _add, remove: _remove, baseVersion: _baseVersion);
-      if (mounted) widget.onDone(true);
+      if (!mounted) return;
+      // Saved while being asked whether to leave: the question is moot.
+      if (page != null && !page.isCurrent) Navigator.of(context).popUntil((r) => r == page);
+      widget.onDone(true);
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -448,6 +521,10 @@ class _WebEditorState extends State<WebEditor> {
             );
           },
         ),
+        if (_renewal case final text?) ...[
+          const SizedBox(height: 10),
+          Text(text, style: webText(context, 13.5, color: c.inkSoft, height: 1.4)),
+        ],
         const SizedBox(height: 22),
         const FieldLabel('Details'),
         for (final d in _details)
@@ -627,36 +704,41 @@ class _WebEditorState extends State<WebEditor> {
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true): _save,
         const SingleActivator(LogicalKeyboardKey.escape): _cancel,
       },
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final narrow = box.maxWidth < 760;
-          final body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(context, narrow),
-              const SizedBox(height: 22),
-              Container(
-                decoration: webGlass(context, radius: 28),
-                padding: EdgeInsets.all(narrow ? 18 : 26),
-                child: narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_left(context), const SizedBox(height: 26), _right(context)],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 3, child: _left(context)),
-                          const SizedBox(width: 28),
-                          Expanded(flex: 2, child: _right(context)),
-                        ],
-                      ),
-              ),
-            ],
-          );
-          if (!box.hasBoundedHeight) return body;
-          return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
-        },
+      child: TakesFiles(
+        onFiles: _takeFiles,
+        label: 'Drop to add to this item',
+        radius: 28,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final narrow = box.maxWidth < 760;
+            final body = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, narrow),
+                const SizedBox(height: 22),
+                Container(
+                  decoration: webGlass(context, radius: 28),
+                  padding: EdgeInsets.all(narrow ? 18 : 26),
+                  child: narrow
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_left(context), const SizedBox(height: 26), _right(context)],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: _left(context)),
+                            const SizedBox(width: 28),
+                            Expanded(flex: 2, child: _right(context)),
+                          ],
+                        ),
+                ),
+              ],
+            );
+            if (!box.hasBoundedHeight) return body;
+            return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 6, 8, 32), child: body);
+          },
+        ),
       ),
     );
   }

@@ -7,9 +7,9 @@ import 'package:uuid/uuid.dart';
 import '../models/memory.dart';
 import '../services/smart_parser.dart';
 import '../theme/app_theme.dart';
-import '../widgets/common.dart' hide Wordmark;
 import '../widgets/glass.dart' show kMask;
 import '../widgets/glyphs.dart';
+import 'page_files.dart';
 import 'vault_view.dart' show dueText, webDate;
 import 'viewer_controller.dart';
 import 'web_editor.dart';
@@ -60,18 +60,26 @@ Future<SayItResult?> showSayIt(
   required ViewerController controller,
   PhotoPicker? pick,
   List<Tag> known = const [],
+  List<NewPhoto> photos = const [],
+  String? refused,
 }) => showDialog<SayItResult>(
   context: context,
   barrierColor: context.web.scrim,
-  builder: (_) => _SayIt(controller: controller, pick: pick, known: known),
+  builder: (_) => _SayIt(controller: controller, pick: pick, known: known, photos: photos, refused: refused),
 );
 
 class _SayIt extends StatefulWidget {
-  const _SayIt({required this.controller, required this.known, this.pick});
+  const _SayIt({required this.controller, required this.known, required this.photos, this.pick, this.refused});
 
   final ViewerController controller;
   final PhotoPicker? pick;
   final List<Tag> known;
+
+  /// Dropped or pasted on the vault before this opened.
+  final List<NewPhoto> photos;
+
+  /// Why others dropped with them were left out.
+  final String? refused;
 
   @override
   State<_SayIt> createState() => _SayItState();
@@ -79,7 +87,7 @@ class _SayIt extends StatefulWidget {
 
 class _SayItState extends State<_SayIt> {
   final _text = TextEditingController();
-  final _photos = <NewPhoto>[];
+  late final _photos = <NewPhoto>[...widget.photos];
   late final SmartParser _parser = SmartParser(
     dayFirst: webDayFirst(),
     knownPeople: [
@@ -88,6 +96,11 @@ class _SayItState extends State<_SayIt> {
     ],
   );
   bool _saving = false;
+
+  /// What went wrong last. Said in here: a toast would sit behind this window.
+  late String? _problem = widget.refused;
+
+  static const _nothingTyped = 'Type what you want to keep first.';
 
   static const _examples = [
     'Home wifi password is sunshine22',
@@ -110,31 +123,63 @@ class _SayItState extends State<_SayIt> {
     try {
       picked = await (widget.pick ?? pickWebPhotos)();
     } on Object {
-      if (mounted) toaster(context)('Couldn’t open that file.', icon: G.close);
+      if (mounted) setState(() => _problem = 'Couldn’t open that file.');
       return;
     }
     if (!mounted) return;
     final (:fits, :refused) = checkPicked(picked);
-    setState(() => _photos.addAll(fits));
-    if (refused != null) toaster(context)(refused, icon: G.close);
+    setState(() {
+      _photos.addAll(fits);
+      _problem = refused;
+    });
+  }
+
+  Future<void> _takeFiles(List<PageFile> files) async {
+    if (_saving) return;
+    final (:photos, :refused) = await readPageFiles(files);
+    if (!mounted) return;
+    setState(() {
+      _photos.addAll(photos);
+      _problem = refused;
+    });
   }
 
   Future<void> _save() async {
     if (_saving) return;
     if (_text.text.trim().isEmpty) {
-      toaster(context)('Type what you want to keep first.', icon: G.close);
+      setState(() => _problem = _nothingTyped);
       return;
     }
     final memory = _draft();
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
+    final dialog = ModalRoute.of(context);
     try {
       await widget.controller.save(memory, add: _photos);
-      if (mounted) Navigator.of(context).pop(SayItResult.saved(memory.id));
+      if (!mounted) return;
+      // Saved while being asked whether to leave: the question is moot.
+      if (dialog != null && !dialog.isCurrent) Navigator.of(context).popUntil((r) => r == dialog);
+      Navigator.of(context).pop(SayItResult.saved(memory.id));
     } on ViewerActionFailed catch (e) {
       if (!mounted) return;
-      setState(() => _saving = false);
-      toaster(context)(e.message, icon: G.close);
+      setState(() {
+        _saving = false;
+        _problem = e.message;
+      });
     }
+  }
+
+  void _typed() {
+    if (_problem == _nothingTyped) _problem = null;
+  }
+
+  bool get _dirty => _text.text.trim().isNotEmpty || _photos.isNotEmpty;
+
+  /// A click outside, Escape and the ✕ all end here when something was typed.
+  Future<void> _askToClose() async {
+    if (await confirmDiscard(context, saving: _saving) && mounted) Navigator.of(context).pop();
   }
 
   void _editInstead() {
@@ -165,7 +210,7 @@ class _SayItState extends State<_SayIt> {
             autofocus: true,
             minLines: 3,
             maxLines: 6,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(_typed),
             style: webText(context, narrow ? 20 : 24, weight: FontWeight.w600, height: 1.3),
             decoration:
                 webField(
@@ -198,6 +243,7 @@ class _SayItState extends State<_SayIt> {
                 onPressed: () => setState(() {
                   _text.text = e;
                   _text.selection = TextSelection.collapsed(offset: e.length);
+                  _typed();
                 }),
               ),
           ],
@@ -220,7 +266,7 @@ class _SayItState extends State<_SayIt> {
                             : '${_photos.length} ${_photos.length == 1 ? 'file' : 'files'} added',
                         style: webText(context, 15, weight: FontWeight.w600),
                       ),
-                      Text(webFileTypes, style: webText(context, 13, color: c.inkSoft)),
+                      Text('Drop or paste them here. $webFileTypes', style: webText(context, 13, color: c.inkSoft)),
                     ],
                   ),
                 ),
@@ -272,44 +318,79 @@ class _SayItState extends State<_SayIt> {
       ],
     );
 
-    return Dialog(
+    final sheet = Dialog(
       backgroundColor: w.sheet,
       insetPadding: EdgeInsets.all(narrow ? 12 : 32),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(36)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1000),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(pad),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: accentTitle(context, 'Just say it.', webHeading(context, narrow ? 30 : 40))),
-                  WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).pop()),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (narrow) ...[
-                input,
-                const SizedBox(height: 18),
-                _Understood(parsed: _parsed),
-              ] else
+      clipBehavior: Clip.antiAlias,
+      child: TakesFiles(
+        onFiles: _takeFiles,
+        label: 'Drop to add to this item',
+        radius: 36,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 11, child: input),
-                    const SizedBox(width: 24),
-                    Expanded(flex: 8, child: _Understood(parsed: _parsed)),
+                    Expanded(child: accentTitle(context, 'Just say it.', webHeading(context, narrow ? 30 : 40))),
+                    WebIconButton(G.close, label: 'Close', onTap: () => Navigator.of(context).maybePop()),
                   ],
                 ),
-              const SizedBox(height: 22),
-              footer,
-            ],
+                const SizedBox(height: 18),
+                if (narrow) ...[
+                  input,
+                  const SizedBox(height: 18),
+                  _Understood(parsed: _parsed),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 11, child: input),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 8, child: _Understood(parsed: _parsed)),
+                    ],
+                  ),
+                const SizedBox(height: 22),
+                if (_problem case final problem?) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: VIcon(G.close, size: 18, color: c.danger),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            problem,
+                            style: webText(context, 15, weight: FontWeight.w600, color: c.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                footer,
+              ],
+            ),
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _askToClose();
+      },
+      child: sheet,
     );
   }
 }
@@ -324,15 +405,27 @@ class _Understood extends StatelessWidget {
     final c = context.vc;
     final p = parsed;
     final empty = p.rawText.isEmpty;
-    String? next;
+    String? next, renewal;
     if (p.expiry case final d?) {
-      final days = daysBetween(DateTime.now(), d);
+      final now = DateTime.now();
+      final days = daysBetween(now, d);
+      final m = Memory(
+        id: '',
+        title: p.title,
+        rawContent: p.rawText,
+        expiryDate: d,
+        recurrence: p.recurrence,
+        createdAt: now,
+        updatedAt: now,
+      );
+      renewal = m.renewalText(webDate);
       final due = dueText(days);
       next = '${webDate(d)}, ${due[0].toLowerCase()}${due.substring(1)}';
     }
     final rows = <(String, String, bool)>[
       ('Kind', p.kindLabel, false),
       if (next != null) ('Next date', next, false),
+      if (renewal != null) ('Renewal', renewal, false),
       if (p.recurrence != Recurrence.none) ('Repeats', p.recurrence.label, false),
       for (final (k, v) in p.fields) (k, p.isSensitive ? kMask : v, true),
       if (p.people.isNotEmpty) ('People', p.people.join(', '), false),

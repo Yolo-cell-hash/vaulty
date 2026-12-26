@@ -5,6 +5,7 @@ import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/personalization.dart';
 import '../services/settings.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -188,8 +189,9 @@ String homeSummary({required bool empty, required int week, required int month, 
   if (empty) return 'Your vault is ready when you are.';
   final forGroup = group == null ? '' : ' for $group';
   if (week > 0) return '$week ${week == 1 ? 'thing needs' : 'things need'} you this week$forGroup.';
-  if (month > 0) return 'Quiet week. $month coming up$forGroup this month.';
-  return group == null ? 'All clear. Nothing due this month.' : 'Nothing due for $group this month.';
+  // [month] is the next 30 days, which can reach into next month (#89).
+  if (month > 0) return 'Quiet week. $month coming up$forGroup in the next 30 days.';
+  return group == null ? 'All clear. Nothing due in the next 30 days.' : 'Nothing due for $group in the next 30 days.';
 }
 
 class _Header extends ConsumerWidget {
@@ -208,16 +210,10 @@ class _Header extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final name = settings.name.trim();
-    final week = radar.where((m) => m.daysLeft! <= 7).length;
-    final month = radar.where((m) => m.daysLeft! <= 30).length;
-    final hour = DateTime.now().hour;
-    final greeting = hour < 5
-        ? 'Up late'
-        : hour < 12
-        ? 'Good morning'
-        : hour < 18
-        ? 'Good afternoon'
-        : 'Good evening';
+    // A renewal that's late needs you now, however far off the expiry is.
+    final week = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 7).length;
+    final month = radar.where((m) => m.needsRenewalNow || m.dueIn! <= 30).length;
+    final greeting = ref.watch(todayProvider).part.greeting;
     final summary = homeSummary(empty: items.isEmpty, week: week, month: month, group: groupName);
 
     return SafeArea(

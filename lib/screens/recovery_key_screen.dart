@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../services/private_clipboard.dart';
 import '../services/vault_keys.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -42,8 +42,11 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
 
   Future<void> _copy() async {
     final toast = toaster(context);
-    await Clipboard.setData(ClipboardData(text: widget.recovery.formatted));
-    toast('Copied. Paste it into your password manager, then copy something else over it.', icon: G.copy);
+    final mayShow = await PrivateClipboard.copy(widget.recovery.formatted, secret: true);
+    toast(
+      mayShow ? PrivateClipboard.mayShow : 'Copied. Paste it into your password manager within 2 minutes.',
+      icon: G.copy,
+    );
   }
 
   Future<void> _check() async {
@@ -67,12 +70,19 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
     return PopScope(
       // No way out until it's been saved: there's no second chance to see it.
       canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_checking) return setState(() => _checking = false);
+        showToast(context, 'Save your recovery key first. You won’t see it again.', icon: G.key);
+      },
       child: Scaffold(
         appBar: vAppBar(
           context,
           leading: _checking
               ? VIconButton(G.chevronLeft, label: 'Back', onTap: () => setState(() => _checking = false))
               : null,
+          // A Close button here would do nothing (#85).
+          closable: false,
           largeTitle: 'Recovery key',
         ),
         body: ListView(

@@ -14,6 +14,7 @@ import '../services/update_service.dart';
 import '../state/account_state.dart';
 import '../state/calendar_state.dart';
 import '../state/usage_state.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -37,7 +38,7 @@ class MeScreen extends ConsumerWidget {
     final c = context.vc;
     final settings = ref.watch(settingsProvider);
     final items = ref.watch(vaultProvider).value ?? const [];
-    final soon = ref.watch(radarProvider).where((m) => m.daysLeft! >= 0 && m.daysLeft! <= 30).length;
+    final soon = ref.watch(radarProvider).where((m) => m.dueIn! >= 0 && m.dueIn! <= 30).length;
     final people = ref.watch(peopleProvider).length;
     final notifier = ref.read(settingsProvider.notifier);
     final name = settings.name.trim();
@@ -69,6 +70,8 @@ class MeScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 22),
         Row(
+          // The numbers stay level when a label takes two lines.
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Stat(value: items.length, label: 'Memories'),
             _Stat(value: soon, label: 'Due in 30 days'),
@@ -96,28 +99,26 @@ class MeScreen extends ConsumerWidget {
         ListGroup(
           header: 'Security',
           children: [
-            ListRow(
+            SwitchRow(
               title: 'App lock',
               subtitle: !ios
                   ? 'Fingerprint or PIN to open'
                   : (biometric == Biometric.passcode ? 'Passcode to open' : '${biometric.label} or passcode to open'),
               glyph: ios ? biometric.glyph : G.fingerprint,
-              chevron: false,
-              trailing: Switch.adaptive(
-                value: settings.lockEnabled,
-                onChanged: (v) async {
-                  final toast = toaster(context);
-                  if (!await AuthService.isAvailable()) {
-                    toast('Set up a screen lock on your phone first', icon: G.lock);
-                    return;
-                  }
-                  final ok = await AuthService.authenticate(v ? 'Turn on app lock' : 'Turn off app lock');
-                  if (!ok) return;
-                  Haptics.success();
-                  await notifier.change((s) => s.copyWith(lockEnabled: v));
-                  if (v) ref.read(unlockedProvider.notifier).set(true);
-                },
-              ),
+              value: settings.lockEnabled,
+              onChanged: (v) async {
+                final toast = toaster(context);
+                if (!await AuthService.isAvailable()) {
+                  toast('Set up a screen lock on your phone first', icon: G.lock);
+                  return;
+                }
+                final ok = await AuthService.authenticate(v ? 'Turn on app lock' : 'Turn off app lock');
+                if (!ok) return;
+                Haptics.success();
+                // First, or the lock screen comes up and asks again.
+                if (v) ref.read(unlockedProvider.notifier).set(true);
+                await notifier.change((s) => s.copyWith(lockEnabled: v));
+              },
             ),
           ],
         ),
@@ -163,29 +164,23 @@ class MeScreen extends ConsumerWidget {
         ListGroup(
           header: 'Calendar',
           children: [
-            ListRow(
+            SwitchRow(
               title: 'Show dates in my calendar',
               subtitle: settings.calendarSync
                   ? 'In a calendar called Vaulty, kept up to date'
                   : 'Titles and dates only, never the details',
               glyph: G.calendar,
-              chevron: false,
-              trailing: Switch.adaptive(
-                value: settings.calendarSync,
-                onChanged: (on) => _setCalendarSync(context, ref, on),
-              ),
+              value: settings.calendarSync,
+              onChanged: (on) => _setCalendarSync(context, ref, on),
             ),
-            ListRow(
+            SwitchRow(
               title: 'Show events on the Radar',
               subtitle: settings.showCalendarEvents && !calendarAccess
                   ? 'Needs calendar access. Turn it on in Settings'
                   : 'The next ${CalendarService.lookAhead} days, read on this phone',
               glyph: G.radar,
-              chevron: false,
-              trailing: Switch.adaptive(
-                value: settings.showCalendarEvents,
-                onChanged: (on) => _setCalendarEvents(context, ref, on),
-              ),
+              value: settings.showCalendarEvents,
+              onChanged: (on) => _setCalendarEvents(context, ref, on),
             ),
             ListRow(
               title: 'Import from calendar',
@@ -241,15 +236,12 @@ class MeScreen extends ConsumerWidget {
                 checkForUpdate(context, ref, manual: true);
               },
             ),
-            ListRow(
+            SwitchRow(
               title: 'Share usage data',
               subtitle: 'Screens, taps and rough counts. Never what you save',
               glyph: G.sparkle,
-              chevron: false,
-              trailing: Switch.adaptive(
-                value: ref.watch(usageAllowedProvider) ?? false,
-                onChanged: (on) => notifier.change((s) => s.copyWith(analytics: on)),
-              ),
+              value: ref.watch(usageAllowedProvider) ?? false,
+              onChanged: (on) => notifier.change((s) => s.copyWith(analytics: on)),
             ),
           ],
         ),
@@ -459,8 +451,8 @@ class MeScreen extends ConsumerWidget {
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
       return;
-    } on ReadOnlyVault {
-      toast('Your vault is read-only until you sign in. Connect to the internet to sign in.', icon: G.lock);
+    } on ReadOnlyVault catch (e) {
+      toast(e.message, icon: G.lock);
       return;
     }
     toast(
@@ -477,14 +469,19 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Text(label, style: context.type.caption.copyWith(fontSize: 11.5));
     return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$value', style: context.type.numeral(34)),
-          const SizedBox(height: 4),
-          Text(label, style: context.type.caption.copyWith(fontSize: 11.5)),
-        ],
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$value', style: context.type.numeral(34)),
+            const SizedBox(height: 4),
+            // Several words go onto a second line; one would be cut in two.
+            label.contains(' ') ? text : FitLabel(child: text),
+          ],
+        ),
       ),
     );
   }
@@ -554,6 +551,8 @@ class _ArchivedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // For the countdowns.
+    ref.watch(todayProvider);
     final archived = ref.watch(archivedProvider);
     final items = archived.value ?? const [];
     return Scaffold(

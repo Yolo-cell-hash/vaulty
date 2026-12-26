@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/auth_service.dart';
+import '../services/private_clipboard.dart';
 import '../services/review_service.dart';
 import '../services/settings.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -96,11 +97,35 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     _peek = false;
   });
 
-  void _copy(String value) {
-    Clipboard.setData(ClipboardData(text: value));
+  Future<void> _copy(Memory m, String value) async {
+    final toast = toaster(context);
+    final mayShow = await PrivateClipboard.copy(value, secret: m.isSensitive);
     Analytics.track(UsageEvent.detailCopied());
-    showToast(context, 'Copied', icon: G.copy);
+    toast(switch (m.isSensitive) {
+      true when mayShow => PrivateClipboard.mayShow,
+      true => 'Copied. Paste it within 2 minutes.',
+      false => 'Copied',
+    }, icon: G.copy);
   }
+
+  /// The notes' own "Copy", for the part that's selected. The usual one would
+  /// put it on show.
+  Widget _notesMenu(Memory m, BuildContext context, EditableTextState notes) =>
+      AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: notes.contextMenuAnchors,
+        buttonItems: [
+          for (final b in notes.contextMenuButtonItems)
+            b.type != ContextMenuButtonType.copy
+                ? b
+                : b.copyWith(
+                    onPressed: () {
+                      final TextEditingValue(:text, :selection) = notes.textEditingValue;
+                      notes.hideToolbar();
+                      if (selection.isValid && !selection.isCollapsed) _copy(m, selection.textInside(text));
+                    },
+                  ),
+        ],
+      );
 
   Future<void> _archive(Memory m) async {
     if (!mounted || blockedWhileReadOnly(context)) return;
@@ -143,6 +168,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
       minutes: m.reminderMinutes,
       remind: m.remind,
       recurrence: m.recurrence,
+      early: m.earlyOffsets,
     );
     if (choice == null || !mounted) return;
     await ref
@@ -161,6 +187,8 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    // For the countdown.
+    ref.watch(todayProvider);
     final m = _find();
     if (m == null) {
       return Scaffold(
@@ -181,7 +209,8 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     // Secrets, and everything while the home eye is closed, can be hidden.
     final hideable = m.isSensitive || hideAll;
     // One eye is enough: put it on the first section that can hide.
-    final firstSecret = m.metadata.isNotEmpty ? 0 : (m.attachments.isNotEmpty ? 1 : 2);
+    final details = m.details;
+    final firstSecret = details.isNotEmpty ? 0 : (m.attachments.isNotEmpty ? 1 : 2);
     Widget header(String title, int section) => Row(
       children: [
         Expanded(child: Eyebrow(title)),
@@ -255,7 +284,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
             const SizedBox(height: 24),
             _Countdown(memory: m, onRenew: m.canRenew && !m.isArchived ? () => _renew(m) : null),
           ],
-          if (m.metadata.isNotEmpty) ...[
+          if (details.isNotEmpty) ...[
             const SizedBox(height: 28),
             header('Details', 0),
             const SizedBox(height: 10),
@@ -263,13 +292,13 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  for (var i = 0; i < m.metadata.length; i++) ...[
+                  for (var i = 0; i < details.length; i++) ...[
                     if (i > 0) const Hairline(indent: 18),
                     _DetailRow(
-                      entry: m.metadata[i],
+                      entry: details[i],
                       hidden: hidden,
                       onReveal: () => _show(m),
-                      onCopy: hidden ? null : () => _copy(m.metadata[i].value),
+                      onCopy: hidden ? null : () => _copy(m, details[i].value),
                     ),
                   ],
                 ],
@@ -304,13 +333,7 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
                     );
                   }
                   if (a.isPdf) return PdfTile(name: a.name, onTap: () => openPdf(context, a));
-                  return GestureDetector(
-                    onTap: () => openImageViewer(context, a),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.m),
-                      child: SizedBox(width: 140, child: EncryptedImage(attachment: a)),
-                    ),
-                  );
+                  return PhotoTile(attachment: a, width: 140, place: (i + 1, m.attachments.length));
                 },
               ),
             ),
@@ -324,7 +347,11 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
               semanticLabel: hidden ? 'Hidden notes. Show' : null,
               child: hidden
                   ? MaskedValue(value: m.rawContent, hidden: true, style: context.type.body)
-                  : SelectableText(m.rawContent, style: context.type.body),
+                  : SelectableText(
+                      m.rawContent,
+                      style: context.type.body,
+                      contextMenuBuilder: (context, notes) => _notesMenu(m, context, notes),
+                    ),
             ),
           ],
           if (m.hasExpiry && !m.isArchived) ...[
@@ -377,8 +404,11 @@ class _Countdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    final days = memory.daysLeft!;
+    final days = memory.dueIn!;
     final u = memory.urgency!;
+    final renewing = memory.isRenewalAhead;
+    // Close enough that renewing is the thing to do here.
+    final actNow = days <= 60 || memory.needsRenewalNow;
     final color = u == Urgency.chill ? c.acid : u.color(c);
     final progress = days < 0 ? 1.0 : (1 - days / memory.recurrence.days).clamp(0.02, 1.0);
     const fg = Colors.white;
@@ -455,6 +485,13 @@ class _Countdown extends StatelessWidget {
               memory.dateCaption(DateFormat('EEEE, d MMMM yyyy').format),
               style: context.type.body.copyWith(color: fg),
             ),
+            if (memory.renewalNote case final note?) ...[
+              const SizedBox(height: 4),
+              Text(
+                [if (renewing) '${memory.renewalExpiry(DateFormat('d MMMM yyyy').format)}.', note].join(' '),
+                style: context.type.caption.copyWith(color: fgSoft),
+              ),
+            ],
             if (memory.isRecurring) ...[
               const SizedBox(height: 2),
               Text(
@@ -472,7 +509,7 @@ class _Countdown extends StatelessWidget {
                   height: 50,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: days <= 60 ? Colors.white : Colors.white.withValues(alpha: .16),
+                    color: actNow ? Colors.white : Colors.white.withValues(alpha: .16),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: Colors.white.withValues(alpha: .4)),
                   ),
@@ -480,11 +517,11 @@ class _Countdown extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      VIcon(G.repeat, size: 19, color: days <= 60 ? const Color(0xFF1F8A5B) : fg),
+                      VIcon(G.repeat, size: 19, color: actNow ? const Color(0xFF1F8A5B) : fg),
                       const SizedBox(width: 9),
                       Text(
                         'Renewed it',
-                        style: context.type.button.copyWith(color: days <= 60 ? const Color(0xFF151419) : fg),
+                        style: context.type.button.copyWith(color: actNow ? const Color(0xFF151419) : fg),
                       ),
                     ],
                   ),
@@ -567,14 +604,23 @@ class _Reminders extends ConsumerWidget {
                 children: [
                   VIcon(G.bell, size: 18, color: c.inkSoft),
                   const SizedBox(width: 16),
+                  // One line where it fits; the lead time drops below when
+                  // large text needs the width.
                   Expanded(
-                    child: Text(DateFormat('EEE d MMM yyyy').format(items[i].scheduledFor), style: context.type.body),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Text(DateFormat('EEE d MMM yyyy').format(items[i].scheduledFor), style: context.type.body),
+                        Text(switch (items[i].offsetDays) {
+                          -1 => '1 day after',
+                          final d when d < 0 => '${-d} days after',
+                          final d => offsetLabel(d).toLowerCase(),
+                        }, style: context.type.mono(12.5, c.inkSoft)),
+                      ],
+                    ),
                   ),
-                  Text(switch (items[i].offsetDays) {
-                    0 => 'on the day',
-                    final d when d < 0 => '${-d}d after',
-                    final d => '${d}d before',
-                  }, style: context.type.mono(12.5, c.inkSoft)),
                 ],
               ),
             ),

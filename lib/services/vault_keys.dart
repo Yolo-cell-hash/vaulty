@@ -214,7 +214,7 @@ abstract final class VaultCrypto {
   static Future<Uint8List> _sealJob(_Job job) => seal(job.$1, key: job.$2, aad: job.$3);
   static Future<Uint8List> _openJob(_Job job) => open(job.$1, key: job.$2, aad: job.$3);
 
-  /// A large file (a PDF can be 10 MB) is worked on in another isolate, so
+  /// A large file (a PDF can be 25 MB) is worked on in another isolate, so
   /// the screen never freezes while it's sealed or opened. Browsers have none
   /// and do it in place.
   static Future<Uint8List> _offMain(Future<Uint8List> Function(_Job) work, _Job job) =>

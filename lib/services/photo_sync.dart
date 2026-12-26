@@ -42,6 +42,7 @@ class PhotoSync {
     required this.ledger,
     required this.local,
     this.quotaBytes = defaultQuota,
+    this.lastRoomBytes,
     this.cache,
     this.cacheBytes = PhotoCachePolicy.defaultCacheBytes,
     Future<void> Function(Duration)? wait,
@@ -69,22 +70,32 @@ class PhotoSync {
   /// At most this many photos download at once when opened.
   static const maxFetches = 3;
 
-  /// Room for photos on the server for this account, counted on the phone.
+  /// Room for photos on the server for an account with no paid plan and no
+  /// invitation.
   final int quotaBytes;
+
+  /// The room the account was last known to have, for when the server can't be
+  /// asked. Its answer always comes first.
+  final int? lastRoomBytes;
 
   final Future<void> Function(Duration) _wait;
 
-  /// Largest photo backed up, before sealing. The picker already shrinks
-  /// photos to 2000 px at quality 85, so this only stops the odd huge file.
-  static const maxPhotoBytes = 10 * 1024 * 1024;
+  /// The largest photo or PDF kept, before sealing. The picker shrinks photos to
+  /// a fraction of it, so on the phone it's PDFs that reach it.
+  ///
+  /// The share screens (ShareActivity.kt, ShareBox.swift), their texts and
+  /// storage.rules have their own copy; test/share_inbox_test.dart holds them to
+  /// this one. Going up, the rules go live first, or uploads are refused.
+  static const maxPhotoMb = 25;
+  static const maxPhotoBytes = maxPhotoMb * 1024 * 1024;
 
   /// Largest object storage.rules accepts: a sealed [maxPhotoBytes] photo.
   static const maxSealedBytes = maxPhotoBytes + VaultCrypto.overhead;
 
-  /// Each account's photo storage: 500 MiB of sealed photos, as stored after
+  /// Each account's free photo storage: 250 MiB of sealed photos, as stored after
   /// the picker shrinks them (OcrService.maxSide). storage.rules refuses an
   /// upload past it; people see only how full it is, as a percentage.
-  static const defaultQuota = 500 * 1024 * 1024;
+  static const defaultQuota = 250 * 1024 * 1024;
 
   /// Waits between tries of one transfer; one try more than there are waits.
   static const retryWaits = [Duration(seconds: 1), Duration(seconds: 4)];
@@ -93,6 +104,7 @@ class PhotoSync {
   Future<PhotoResult> upload(String uid, List<Memory> items) async {
     final records = await ledger.entries(uid);
     var used = _used(records, items);
+    var quota = lastRoomBytes ?? quotaBytes;
     var askedServer = false;
     var uploaded = 0, tooLarge = 0, overQuota = 0, waiting = 0;
     PhotoFailure? stopped;
@@ -101,7 +113,9 @@ class PhotoSync {
       for (final a in m.attachments) {
         if (a.isPending) continue;
         final known = records[a.id];
-        if (known != null && (known.uploaded || known.localOnly)) continue;
+        // One too big for an earlier, lower limit gets another go.
+        final tooBig = known != null && known.localOnly && known.size > maxSealedBytes;
+        if (known != null && (known.uploaded || tooBig)) continue;
         if (stopped != null) {
           waiting++;
           continue;
@@ -136,18 +150,28 @@ class PhotoSync {
         // and only when there's a photo to send.
         if (!askedServer) {
           askedServer = true;
-          final counted = await _serverCount(uid);
-          if (counted != null) used = max(used, counted - _leaving(records, items));
+          final counted = await _serverUsage(uid);
+          if (counted != null) {
+            used = max(used, counted.bytes - _leaving(records, items));
+            quota = counted.room(quotaBytes);
+          }
         }
-        if (used + size > quotaBytes) {
+        if (used + size > quota) {
           overQuota++;
           continue;
         }
         // The key is written down before the upload, so a retry after a crash
         // seals with the same key as anything that already got through.
-        final record =
-            known ?? PhotoRecord(id: a.id, itemId: m.id, key: VaultCrypto.newKey(), mimeType: a.mimeType, size: size);
-        if (known == null) await ledger.put(uid, record);
+        final record = known != null && !known.localOnly
+            ? known
+            : PhotoRecord(
+                id: a.id,
+                itemId: m.id,
+                key: known?.key ?? VaultCrypto.newKey(),
+                mimeType: a.mimeType,
+                size: size,
+              );
+        if (record != known) await ledger.put(uid, record);
         final sealed = await VaultCrypto.sealPhoto(bytes, record.key, uid: uid, photoId: a.id);
         try {
           await _retry(() => server.put(uid, a.id, sealed));
@@ -155,9 +179,10 @@ class PhotoSync {
           // The rules refuse an upload past the quota the same way as an
           // expired sign-in; the server's count tells them apart.
           if (e.failure == PhotoFailure.denied) {
-            final counted = await _serverCount(uid);
-            if (counted != null && counted + sealed.length > quotaBytes) {
-              used = counted;
+            final counted = await _serverUsage(uid);
+            if (counted != null) quota = counted.room(quotaBytes);
+            if (counted != null && counted.bytes + sealed.length > quota) {
+              used = counted.bytes;
               overQuota++;
               continue;
             }
@@ -217,6 +242,13 @@ class PhotoSync {
         final record = records[a.id];
         if (record == null) {
           missing++;
+          continue;
+        }
+        if (record.size > maxSealedBytes) {
+          // From a newer version with a higher limit. It stays in the account,
+          // and opens from there once this version is updated.
+          await cache?.markCloud(a.id, bytes: record.size);
+          unreadable++;
           continue;
         }
         if (cache != null && !m.isProfile && used + record.size > cacheBytes) {
@@ -294,6 +326,7 @@ class PhotoSync {
   Future<({Uint8List? bytes, PhotoFetch result})> fetchBytes(String uid, Attachment a) async {
     final record = (await ledger.entries(uid))[a.id];
     if (record == null) return (bytes: null, result: PhotoFetch.missing);
+    if (record.size > maxSealedBytes) return (bytes: null, result: PhotoFetch.unreadable);
     final Uint8List? sealed;
     try {
       sealed = await server.get(uid, a.id, maxBytes: maxSealedBytes);
@@ -366,11 +399,11 @@ class PhotoSync {
     return records.values.where((r) => r.uploaded && here.contains(r.id)).fold(0, (n, r) => n + r.size);
   }
 
-  /// The server's count of this account's photo bytes; null when it can't be
-  /// reached, and the phone's own count stands.
-  Future<int?> _serverCount(String uid) async {
+  /// The server's count of this account's photo bytes, and its room; null when
+  /// it can't be reached, and what the phone knows stands.
+  Future<StorageUse?> _serverUsage(String uid) async {
     try {
-      return await server.usedBytes(uid);
+      return await server.usage(uid);
     } on PhotoServerException catch (e) {
       debugPrint('photo storage count unavailable: ${e.failure.name}');
       return null;
@@ -430,7 +463,10 @@ class PhotoRef {
     'name': ?name,
   };
 
-  /// Null for anything that isn't a well-formed entry.
+  /// Null for anything that isn't a well-formed entry. One over
+  /// [PhotoSync.maxSealedBytes] is kept: a newer version with a higher limit
+  /// made it, and leaving it out would delete the file from every phone the
+  /// next time this one saves the item.
   static PhotoRef? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final id = raw['id'], mime = raw['mimeType'], key = raw['key'], size = raw['size'];
@@ -441,9 +477,7 @@ class PhotoRef {
     } on FormatException {
       return null;
     }
-    if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead || size > PhotoSync.maxSealedBytes) {
-      return null;
-    }
+    if (bytes.length != VaultCrypto.keyLength || size <= VaultCrypto.overhead) return null;
     final name = raw['name'];
     return PhotoRef(
       id: id,

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
 import '../services/attachment_store.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adaptive.dart';
@@ -59,7 +60,9 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     if (!mounted) return;
     if (survivor != tag.id) {
       setState(() => _tagId = survivor);
-      toast('Merged into $name', icon: G.people);
+      // The name it already had, not how it was typed just now (#89).
+      final kept = (await ref.read(tagsProvider.future)).where((t) => t.id == survivor).firstOrNull;
+      toast('Merged into ${kept?.name ?? name}', icon: G.people);
     }
   }
 
@@ -104,6 +107,8 @@ class _TagScreenState extends ConsumerState<TagScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
+    // For the countdowns.
+    ref.watch(todayProvider);
     final tag = (ref.watch(tagsProvider).value ?? const <Tag>[]).where((t) => t.id == _tagId).firstOrNull;
     final items = (ref.watch(vaultProvider).value ?? const <Memory>[])
         .where((m) => m.tags.any((t) => t.id == _tagId))
@@ -112,7 +117,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
       return const Scaffold(body: Center(child: Spinner()));
     }
     final hasPhoto = tag.isPerson && ref.watch(personPhotoProvider(tag.id)) != null;
-    final dated = items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
+    final dated = items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
     final bank = items.where((m) => !m.hasExpiry).toList();
     // Photos on their memories, newest first. Secret items keep theirs to
     // their own page, behind the unlock.

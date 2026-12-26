@@ -11,7 +11,9 @@ them off with `AccountService.enabledForTesting`.
 
 - **Onboarding** asks for an account after the questions and before the vault is made: Apple and Google, in their own
   button styles, and "Continue with email", with no way to skip. The welcome page also has **I already have an
-  account**, which signs in, restores the vault from the account and skips the questions.
+  account**, which signs in, restores the vault from the account and skips the questions. Signing up with an account
+  that already has a vault opens that vault and says so: an account only ever has one. A phone without its key asks to
+  be approved first.
 - **The sign-in gate** ([sign_in_gate_screen.dart](lib/screens/sign_in_gate_screen.dart)) meets anyone onboarded
   without an account: people from before accounts, on their next open, and anyone whose sign-in ended. Their items
   stay; signing in uploads them, encrypted. Offline, or after a failed sign-in, **Open my vault read-only** shows the
@@ -88,7 +90,11 @@ them off with `AccountService.enabledForTesting`.
   lost one. Signing out forgets the phone's copy; deleting the account forgets every copy.
 - **Device approval**: a phone without the key asks to be approved and shows a six-digit code; You → Account →
   Approve a new phone on a phone with the vault shows the request and the same code, and Approve hands the key over.
-  The recovery key is the fallback.
+  The recovery key is the fallback. Until one of them works, the app stays on that page
+  ([approve_this_phone_screen.dart](lib/screens/approve_this_phone_screen.dart), shown by `RootGate`): going back or
+  opening the app again doesn't pass it, and a tapped reminder or a share doesn't open over it. The ways out are
+  signing out or deleting the account. A phone that already held items (from before accounts, say) can open them
+  read-only from there; they go up to the account once it's approved.
 - **Encrypted backup of items** ([item_sync.dart](lib/services/item_sync.dart)): each item is sealed on the phone
   under its own item key and uploaded to `vaults/{uid}/items`; a new phone restores them. It runs a few seconds after
   a change (after the undo window), on sign-in and from You → Account → Sync now, only in the foreground. A local
@@ -178,8 +184,8 @@ steps only you can do.
    reset) opening and working, and deleting an Apple account on Android (Apple's token revocation may not be
    available there; the account is still deleted).
 7. **Photos:** encrypted photo sync is built (KEYS.md, [photo_sync.dart](lib/services/photo_sync.dart)), and so is
-   the server side ([functions](functions/README.md)): a count of each account's stored photo bytes, a 500 MiB limit
-   in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
+   the server side ([functions](functions/README.md)): a count of each account's stored photo bytes, a 250 MiB limit
+   (more with an invitation or the paid plan) in [storage.rules](storage.rules), and cleanup after account deletion. To turn it on: **set up Cloud Storage** in
    the Firebase console with the bucket in `asia-south1` (Blaze plan, with a budget alert), then deploy:
    `firebase deploy --only functions,firestore:rules,storage --project vaulty-e33af`. The first deploy asks to let
    Cloud Storage read Firestore, for the quota check: say yes. The photo cache (about 150 MB a phone, the rest left in
@@ -191,3 +197,5 @@ steps only you can do.
    [WEB.md](WEB.md).
 10. **Erase everything:** done. It's now **Delete all memories**, which deletes from every phone and the account,
     and deleting the account erases the phone too.
+11. **Account emails:** built and off: a welcome, and one when a phone asks to join, a browser opens the vault, the
+    recovery key changes or the account is deleted. [EMAILS.md](EMAILS.md) has the steps to turn them on.

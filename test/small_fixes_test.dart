@@ -75,7 +75,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.build(Brightness.light),
-        home: const Scaffold(body: Center(child: NotificationPreview())),
+        home: const Scaffold(
+          body: Center(child: NotificationPreview(minutes: 19 * 60)),
+        ),
       ),
     );
     expect(find.byType(AppIconTile), findsOneWidget);
@@ -105,18 +107,18 @@ void main() {
 
   group('the greeting counts what a picked group shows (#67)', () {
     test('without a group', () {
-      expect(homeSummary(empty: false, week: 0, month: 2), 'Quiet week. 2 coming up this month.');
+      expect(homeSummary(empty: false, week: 0, month: 2), 'Quiet week. 2 coming up in the next 30 days.');
       expect(homeSummary(empty: false, week: 1, month: 1), '1 thing needs you this week.');
-      expect(homeSummary(empty: false, week: 0, month: 0), 'All clear. Nothing due this month.');
+      expect(homeSummary(empty: false, week: 0, month: 0), 'All clear. Nothing due in the next 30 days.');
     });
 
     test('with one, it says which', () {
       expect(
         homeSummary(empty: false, week: 0, month: 1, group: 'Work'),
-        'Quiet week. 1 coming up for Work this month.',
+        'Quiet week. 1 coming up for Work in the next 30 days.',
       );
       expect(homeSummary(empty: false, week: 2, month: 2, group: 'Work'), '2 things need you this week for Work.');
-      expect(homeSummary(empty: false, week: 0, month: 0, group: 'Work'), 'Nothing due for Work this month.');
+      expect(homeSummary(empty: false, week: 0, month: 0, group: 'Work'), 'Nothing due for Work in the next 30 days.');
     });
   });
 

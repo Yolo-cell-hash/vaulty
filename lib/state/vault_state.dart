@@ -13,13 +13,16 @@ import '../services/analytics.dart';
 import '../services/attachment_store.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
+import '../services/draft_store.dart';
 import '../services/item_sync.dart' show ConflictMark;
 import '../services/notification_service.dart';
 import '../services/settings.dart';
+import '../services/share_inbox.dart';
 import '../services/vault_keys.dart';
 import '../services/vault_setup.dart';
 import 'account_state.dart';
 import 'sync_state.dart';
+import 'today_state.dart';
 
 const repository = MemoryRepository();
 
@@ -74,6 +77,23 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       _items.where((m) => m.id == id).firstOrNull ??
       _pendingMemories[id] ??
       (await snapshot()).where((m) => m.id == id).firstOrNull;
+
+  /// Whether the item was saved, even if it was deleted a moment ago.
+  Future<bool> has(String id) async => await _stored(id) != null;
+
+  /// Deletes files that were added to an item but not saved with it. What's in
+  /// the database decides, as a save can fail after the item was written.
+  Future<void> dropFiles(List<Attachment> files) => _serial(() async {
+    final items = [...await snapshot(), ..._pendingMemories.values];
+    final used = {for (final m in items) ...m.attachments.map((a) => a.id)};
+    for (final a in files.where((a) => !used.contains(a.id))) {
+      try {
+        await AttachmentStore.remove(a);
+      } on Object catch (e) {
+        debugPrint('file not deleted: $e');
+      }
+    }
+  });
 
   /// Completes once the OS reminder queue matches the latest vault state.
   Future<void> pendingReschedule = Future.value();
@@ -136,8 +156,13 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
     return !await CalendarService.leftBehind();
   }
 
-  /// Re-plans every reminder (e.g. after the default time changes).
-  void reschedule() => _schedule(_items);
+  /// Re-plans every reminder (e.g. after the default time changes, or one was
+  /// put off from its button). The vault itself stays as it is, so an item's
+  /// page has to be told to read its reminders again (#133).
+  void reschedule() {
+    _schedule(_items);
+    ref.invalidate(remindersProvider);
+  }
 
   /// What the vault lists: everything but people's profiles and groups, which
   /// only [profilesProvider] and [groupsProvider] show. Sync sees them
@@ -307,9 +332,10 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
   }
 
   /// Refuses a change while the vault is open read-only (signed out and
-  /// offline). The screens say so before it gets here.
+  /// offline, or on a phone not approved yet). The screens say so before it
+  /// gets here.
   void _writable() {
-    if (ref.read(readOnlyProvider)) throw const ReadOnlyVault();
+    if (ref.read(readOnlyProvider)) throw ReadOnlyVault(signedIn: ref.read(accountProvider).value != null);
   }
 
   final _pendingDeletes = <String, Timer>{};
@@ -652,6 +678,9 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
       debugPrint('calendar removal failed: $e');
     }
     await AttachmentStore.wipe();
+    await DraftStore.wipe();
+    // Things shared to this phone but not added yet belong to whoever's leaving.
+    await ShareInbox.instance.clear();
     await VaultDatabase.destroy();
     _profiles = const [];
     state = const AsyncData([]);
@@ -660,10 +689,18 @@ class VaultNotifier extends AsyncNotifier<List<Memory>> {
 
 /// A change asked for while the vault is open read-only.
 class ReadOnlyVault implements Exception {
-  const ReadOnlyVault();
+  const ReadOnlyVault({this.signedIn = false});
+
+  /// Signed in, on a phone that hasn't been approved yet.
+  final bool signedIn;
+
+  /// What it takes to change things again.
+  String get message => signedIn
+      ? 'Your vault is read-only until this phone is approved.'
+      : 'Your vault is read-only until you sign in. Connect to the internet to sign in.';
 
   @override
-  String toString() => 'The vault is open read-only until you sign in';
+  String toString() => message;
 }
 
 final remindersProvider = FutureProvider.family<List<Reminder>, String>((ref, memoryId) async {
@@ -819,10 +856,22 @@ final archivedProvider = FutureProvider<List<Memory>>((ref) async {
   return repository.loadAll(archived: true);
 });
 
-/// Items with an expiry date, most urgent first.
+/// How many items the account holds once this phone has synced, which is what
+/// the server counts for an invitation: archived ones and people's profiles are
+/// items like any other there.
+final syncedCountProvider = FutureProvider<int>((ref) async {
+  ref.watch(vaultProvider);
+  return (await ref.read(vaultProvider.notifier).snapshot()).length;
+});
+
+/// Items with an expiry date, most urgent first. A passport or visa takes its
+/// place by when to renew it. Once that day has gone by it's the expiry again,
+/// or it would sit above what's due today for months.
 final radarProvider = Provider<List<Memory>>((ref) {
+  // Repeating dates move on, and every countdown changes, with the day.
+  ref.watch(todayProvider.select((t) => t.day));
   final items = ref.watch(vaultProvider).value ?? const <Memory>[];
-  return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.nextDate!.compareTo(b.nextDate!));
+  return items.where((m) => m.hasExpiry).toList()..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
 });
 
 /// How many days ahead the home screen shows a document (passport, licence,
@@ -834,11 +883,13 @@ const homeDocumentDays = 150;
 const homeOtherDays = 60;
 
 /// Whether [m] is close enough to show on the home screen. Overdue items
-/// always are.
+/// always are, and so is a passport or visa that should be renewed by now.
 bool showsOnHome(Memory m) {
-  final days = m.daysLeft;
+  final days = m.dueIn;
   if (days == null) return false;
-  return days <= (m.category == MemoryCategory.expiryDoc ? homeDocumentDays : homeOtherDays);
+  if (m.isRenewalLate) return true;
+  final document = m.category == MemoryCategory.expiryDoc || m.renewBy != null;
+  return days <= (document ? homeDocumentDays : homeOtherDays);
 }
 
 /// The Radar's items that are close enough for the home screen, most urgent

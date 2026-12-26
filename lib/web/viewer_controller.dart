@@ -94,6 +94,8 @@ class ViewerActionFailed implements Exception {
 const _changedElsewhere =
     'This item changed on another device, so your change wasn’t saved. Open it again to see the latest, then make your change.';
 
+const _unreachable = 'Couldn’t reach Vaulty, so this may be out of date. Check your connection and try again.';
+
 /// What the browser holds for one live item: what it needs to write the next
 /// version the way a phone would.
 class _Held {
@@ -223,7 +225,9 @@ class ViewerController extends ChangeNotifier {
     }
   }
 
-  /// Reads the items again, with every change made on a phone since.
+  /// Reads the items again, with every change made on a phone since. Throws
+  /// [ViewerActionFailed] when the server can't be reached, and leaves the
+  /// vault as it was: only the server saying so ends the session early.
   Future<void> refresh() async {
     final bundle = _bundle;
     if (bundle == null) return;
@@ -248,23 +252,61 @@ class ViewerController extends ChangeNotifier {
         // A person's profile (their photo) is the phone's, not a memory to list.
         if (opened.memory.isArchived || opened.memory.isProfile) continue;
         items.add(opened.memory);
-        if (opened.photos.isNotEmpty) {
-          photos[r.id] = [for (final p in opened.photos) WebPhoto(id: p.id, mimeType: p.mimeType, name: p.name)];
-        }
+        if (opened.photos.isNotEmpty) photos[r.id] = _named(opened.photos);
       }
     } on Object catch (e) {
-      // Most likely the phone removed this session or it ran out.
       debugPrint('reading the vault failed: $e');
       if (_bundle == null) return;
-      return _end(_clock().isBefore(bundle.expires) ? EndReason.removed : EndReason.expired);
+      if (!_clock().isBefore(bundle.expires)) return _end(EndReason.expired);
+      if (e is ViewerSessionGone) return _end(EndReason.removed);
+      throw const ViewerActionFailed(_unreachable);
     }
     if (_bundle == null) return;
     _held
       ..clear()
       ..addAll(held);
-    items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    items.sort(_byTitle);
     _set(ViewerOpen(items: items, expires: bundle.expires, unreadable: unreadable, photos: photos));
   }
+
+  static int _byTitle(Memory a, Memory b) => a.title.toLowerCase().compareTo(b.title.toLowerCase());
+
+  /// Shows a change the server took, then reads the rest again. The change is
+  /// on the page even if that read fails, so the next edit starts from it.
+  Future<void> _landed(String itemId, {Memory? memory, _Held? held}) async {
+    if (held == null) {
+      _held.remove(itemId);
+    } else {
+      _held[itemId] = held;
+    }
+    final open = _state;
+    if (open is ViewerOpen) {
+      final listed = memory != null && !memory.isArchived && !memory.isProfile;
+      final photos = {...open.photos}..remove(itemId);
+      if (listed && held != null && held.photos.isNotEmpty) photos[itemId] = _named(held.photos);
+      _set(
+        ViewerOpen(
+          items: [
+            for (final m in open.items)
+              if (m.id != itemId) m,
+            if (listed) memory,
+          ]..sort(_byTitle),
+          expires: open.expires,
+          unreadable: open.unreadable,
+          photos: photos,
+        ),
+      );
+    }
+    try {
+      await refresh();
+    } on ViewerActionFailed {
+      // Saved, but the page couldn't be read again. Refresh does that later.
+    }
+  }
+
+  static List<WebPhoto> _named(List<PhotoRef> photos) => [
+    for (final p in photos) WebPhoto(id: p.id, mimeType: p.mimeType, name: p.name),
+  ];
 
   static Future<({Memory memory, Uint8List itemKey, List<PhotoRef> photos, ConflictMark? conflict})?> _openItem(
     String uid,
@@ -321,7 +363,9 @@ class ViewerController extends ChangeNotifier {
     ];
     for (final photo in add) {
       if (photo.bytes.length > PhotoSync.maxPhotoBytes) {
-        throw ViewerActionFailed('That ${photo.isPdf ? 'PDF' : 'photo'} is over 10 MB. Pick a smaller one.');
+        throw ViewerActionFailed(
+          'That ${photo.isPdf ? 'PDF' : 'photo'} is over ${PhotoSync.maxPhotoMb} MB. Pick a smaller one.',
+        );
       }
       final id = _newId();
       final key = VaultCrypto.newKey();
@@ -350,7 +394,11 @@ class ViewerController extends ChangeNotifier {
       box: box,
     );
     await _write(() => server.put(uid, item, previousVersion: held?.version));
-    await refresh();
+    await _landed(
+      memory.id,
+      memory: content,
+      held: _Held(version: version, itemKey: itemKey, photos: refs, conflict: held?.conflict),
+    );
   }
 
   /// Deletes an item the way a phone does: a tombstone with the next
@@ -362,7 +410,7 @@ class ViewerController extends ChangeNotifier {
     if (held == null) throw const ViewerActionFailed('That item is already gone.');
     final tombstone = RemoteItem.deleted(id: itemId, version: held.version + 1);
     await _write(() => server.put(bundle.uid, tombstone, previousVersion: held.version));
-    await refresh();
+    await _landed(itemId);
   }
 
   /// The photo's or PDF's bytes, opened in the browser. Null when it can't be
@@ -395,7 +443,14 @@ class ViewerController extends ChangeNotifier {
     try {
       await job();
     } on ItemConflict {
-      await refresh();
+      try {
+        await refresh();
+      } on ViewerActionFailed {
+        // The page still holds the old version, so keep what was typed.
+        throw const ViewerActionFailed(
+          'This item changed on another device, so your change wasn’t saved. Check your connection and try again.',
+        );
+      }
       throw const ViewerActionFailed(_changedElsewhere, changedElsewhere: true);
     } on ViewerSessionGone {
       if (bundle != null && upload != null && _clock().isBefore(bundle.expires)) {

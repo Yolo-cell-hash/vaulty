@@ -21,7 +21,9 @@ import 'package:vaulty/services/web_access.dart';
 import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
 import 'package:vaulty/web/main_web.dart';
+import 'package:vaulty/web/page_files.dart';
 import 'package:vaulty/web/viewer_app.dart';
+import 'package:vaulty/web/vault_view.dart' show webDate;
 import 'package:vaulty/web/viewer_controller.dart';
 import 'package:vaulty/web/viewer_server.dart';
 import 'package:vaulty/web/web_editor.dart';
@@ -345,7 +347,7 @@ void main() {
       expect(picked.fits.map((f) => f.name), ['a.pdf']);
       expect(
         picked.refused,
-        'One file is over 10 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
+        'One file is over 25 MB, so it wasn’t added. One file isn’t really a PDF, so it wasn’t added.',
       );
       expect(checkPicked(picked.fits).refused, isNull);
     });
@@ -359,7 +361,7 @@ void main() {
       expect(await controller.photo('a', photo.id), jpeg);
     });
 
-    test('turns away a photo over 10 MB before uploading anything', () async {
+    test('turns away a photo over 25 MB before uploading anything', () async {
       final controller = await opened();
       final big = Uint8List(PhotoSync.maxPhotoBytes + 1);
       await expectLater(
@@ -371,6 +373,86 @@ void main() {
       );
       expect(world.photos, isEmpty);
       expect(world.stored, isEmpty);
+    });
+
+    test('a reload that can’t reach the server keeps the vault open (#100)', () async {
+      await world.addItem('a', 'Passport');
+      final controller = await opened();
+      world.browser.offline = true;
+      await expectLater(
+        controller.refresh(),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.message, 'message', contains('Couldn’t reach Vaulty'))),
+      );
+      expect((controller.state as ViewerOpen).items.single.title, 'Passport');
+      expect(world.records['u1'], hasLength(1), reason: 'the session is still there');
+
+      world.browser.offline = false;
+      await world.addItem('n', 'New thing');
+      await controller.refresh();
+      expect((controller.state as ViewerOpen).items, hasLength(2));
+    });
+
+    test('a reload after the phone signed it out ends the session', () async {
+      final controller = await opened();
+      world.records['u1']!.clear();
+      await controller.refresh();
+      expect((controller.state as ViewerEnded).reason, EndReason.removed);
+    });
+
+    test('says it didn’t work when the connection drops while opening', () async {
+      final controller = await started();
+      world.browser.offline = true;
+      await WebApproval.approve('u1', (controller.state as ViewerShowingCode).code);
+      await settle();
+      expect((controller.state as ViewerEnded).reason, EndReason.failed);
+    });
+
+    test('a change that went through shows, even if the reload after it fails (#100)', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      List<Memory> items() => (controller.state as ViewerOpen).items;
+
+      world.browser.offlineAfterPut = true;
+      await controller.save(items().single.copyWith(rawContent: 'New'));
+      expect(items().single.rawContent, 'New');
+      expect(controller.versionOf('a'), 2);
+
+      // The next change starts from the one just saved, not from the old one.
+      world.browser.offline = false;
+      await controller.save(items().single.copyWith(rawContent: 'Newer'), baseVersion: 2);
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'Newer');
+
+      world.browser.offline = false;
+      final added = controller.blank().copyWith(title: 'Library card');
+      await controller.save(
+        added,
+        add: [NewPhoto(bytes: Uint8List(900), mimeType: 'image/jpeg')],
+      );
+      expect(items().map((m) => m.title), ['Library card', 'Passport']);
+      expect((controller.state as ViewerOpen).photos[added.id], hasLength(1));
+
+      world.browser.offline = false;
+      await controller.save(items().last.copyWith(isArchived: true));
+      expect(items().map((m) => m.title), ['Library card']);
+
+      world.browser.offline = false;
+      await controller.delete(added.id);
+      expect(items(), isEmpty);
+      expect((controller.state as ViewerOpen).photos, isEmpty);
+    });
+
+    test('a conflict it can’t read keeps what was typed, and doesn’t end the session', () async {
+      await world.addItem('a', 'Passport', details: 'Old');
+      final controller = await opened();
+      final m = (controller.state as ViewerOpen).items.single;
+      await world.addItem('a', 'Passport', details: 'From the phone', version: 2);
+      world.browser.offlineAfterPut = true;
+      await expectLater(
+        controller.save(m.copyWith(rawContent: 'From the browser')),
+        throwsA(isA<ViewerActionFailed>().having((e) => e.changedElsewhere, 'changedElsewhere', isFalse)),
+      );
+      expect(controller.state, isA<ViewerOpen>());
+      expect((await world.open(world.stored['a']!)).memory.rawContent, 'From the phone');
     });
 
     test('once the phone signs it out, a save fails and the session ends', () async {
@@ -398,7 +480,11 @@ void main() {
       expect((controller.state as ViewerEnded).reason, EndReason.removed);
       expect(world.links, isEmpty);
       expect(world.browser.me, isNull);
-      await expectLater(world.browser.items('u1'), throwsA(isA<StateError>()), reason: 'the rules refuse it now');
+      await expectLater(
+        world.browser.items('u1'),
+        throwsA(isA<ViewerSessionGone>()),
+        reason: 'the rules refuse it now',
+      );
     });
 
     test('ends on its own when the session runs out', () async {
@@ -649,6 +735,142 @@ void main() {
       expect(find.text('Gym locker'), findsNothing);
     });
 
+    testWidgets('says so when a reload can’t reach the server, and keeps the vault (#100)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      world.browser.offline = true;
+      await tester.tap(find.text('Refresh'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Couldn’t reach Vaulty'), findsOneWidget);
+      expect(find.text('Gym locker'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10)); // The message goes again.
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('asks before leaving the editor with something unsaved (#101)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      Future<void> edit() async {
+        await tester.tap(find.text('Gym locker').first);
+        await tester.pump();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Gym locker'), findsOneWidget);
+      }
+
+      const question = 'Discard your changes?';
+      await edit();
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsNothing, reason: 'nothing was changed');
+      expect(find.text('Edit Gym locker'), findsNothing);
+      await tester.tap(find.text('Vault'));
+      await tester.pumpAndSettle();
+
+      for (final way in ['Vault', 'Radar', 'Documents', 'Sign out']) {
+        await edit();
+        await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+        await tester.pump();
+        await tester.tap(find.text(way));
+        await tester.pumpAndSettle();
+        expect(find.text(question), findsOneWidget, reason: way);
+        await tester.tap(find.text('Cancel').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Locker 18'), findsOneWidget, reason: '$way: what was typed is still there');
+
+        await tester.tap(find.text(way));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await settle(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Gym locker'), findsNothing, reason: way);
+        if (way == 'Sign out') break;
+        await tester.tap(find.text('All').first);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('You’re signed out'), findsOneWidget);
+      expect(world.stored['a']!.version, 1);
+    });
+
+    testWidgets('keeps what was typed when the window gets narrower or wider (#101)', (tester) async {
+      await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Gym locker'));
+      await tester.pump();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('notes')), 'Locker 18');
+      for (final width in [800.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 1600);
+        await tester.pumpAndSettle();
+        expect(find.text('Locker 18'), findsOneWidget, reason: '$width wide');
+        expect(find.text('Changes not saved yet'), findsOneWidget, reason: '$width wide');
+      }
+    });
+
+    testWidgets('asks before closing “Just say it” with something typed (#101)', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      Future<void> add([String text = '']) async {
+        await tester.tap(find.text('Add'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const ValueKey('say')), text);
+        await tester.pump();
+      }
+
+      final ways = <String, Future<void> Function()>{
+        'a click outside': () => tester.tapAt(const Offset(4, 4)),
+        'Escape': () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        'the ✕': () => tester.tap(find.byTooltip('Close')),
+      };
+      for (final MapEntry(key: way, value: close) in ways.entries) {
+        await add();
+        await close();
+        await tester.pumpAndSettle();
+        expect(find.text('Just say it.'), findsNothing, reason: '$way: nothing typed, so it just closes');
+
+        await add('Gym locker is 17');
+        await close();
+        await tester.pumpAndSettle();
+        expect(find.text('Discard your changes?'), findsOneWidget, reason: way);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(find.text('Gym locker is 17'), findsOneWidget, reason: '$way: still there');
+        await close();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        expect(find.text('Just say it.'), findsNothing, reason: way);
+      }
+      expect(world.stored, isEmpty);
+    });
+
+    testWidgets('a save that lands while it asks whether to leave closes both', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Gym locker is 17');
+      await tester.pump();
+      world.browser.putGate = Completer<void>();
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Leave before it’s saved?'), findsOneWidget);
+      world.browser.putGate!.complete();
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Leave before it’s saved?'), findsNothing);
+      expect(find.text('Just say it.'), findsNothing);
+      expect(world.stored, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('closes the editor when a phone changed the item first, so it can’t be saved over', (tester) async {
       await tester.runAsync(() => world.addItem('a', 'Gym locker', details: 'Locker 17'));
       final controller = await pump(tester);
@@ -690,6 +912,133 @@ void main() {
       expect(read.memory.title, isNotEmpty);
       expect(find.text('Just say it.'), findsNothing, reason: 'the dialog closed');
       expect(find.text(read.memory.title), findsWidgets, reason: 'the new item is picked');
+    });
+
+    testWidgets('files dropped on the vault start a new item, and more can join it', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      final controller = await pump(tester);
+      expect(page.onFiles, isNull, reason: 'nothing is taken before the vault is open');
+      await approve(tester, controller);
+
+      page.onHover!(true);
+      await tester.pump();
+      expect(find.text('Drop to add to your vault'), findsOneWidget);
+      page.onHover!(false);
+      await tester.pump();
+      expect(find.text('Drop to add to your vault'), findsNothing);
+
+      page.onHover!(true);
+      page.onFiles!([page.file('front.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Drop to add to your vault'), findsNothing);
+      expect(find.text('Just say it.'), findsOneWidget);
+      expect(find.text('1 file added'), findsOneWidget);
+
+      // Now the dialog is on top, so it gets the next ones.
+      page.onHover!(true);
+      await tester.pump();
+      expect(find.text('Drop to add to this item'), findsOneWidget);
+      expect(find.text('Drop to add to your vault'), findsNothing);
+      page.onFiles!([page.file('back.JPG')]);
+      await tester.pumpAndSettle();
+      expect(find.text('2 files added'), findsOneWidget);
+      expect(find.text('Just say it.'), findsOneWidget, reason: 'no second dialog');
+
+      // And then the editor, with the photos carried over.
+      await tester.tap(find.text('Edit the details instead'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove this photo'), findsNWidgets(2));
+      page.onFiles!([page.file('receipt.webp')]);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove this photo'), findsNWidgets(3));
+      expect(find.text('Just say it.'), findsNothing);
+
+      await tester.enterText(find.byKey(const ValueKey('title')), 'Library card');
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      final read = await tester.runAsync(() => world.open(world.stored.values.single));
+      expect(read!.memory.title, 'Library card');
+      expect(read.photos.map((p) => p.mimeType), ['image/png', 'image/jpeg', 'image/webp']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('files that can’t be kept are turned away without being read', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      final controller = await pump(tester);
+      await approve(tester, controller);
+
+      page.onFiles!([page.file('setup.exe'), page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('One file is over 25 MB'), findsOneWidget);
+      expect(find.textContaining('Only PDFs and JPG, PNG, WebP or GIF'), findsOneWidget);
+      expect(find.text('Just say it.'), findsNothing, reason: 'there’s nothing to add');
+      expect(page.read, isEmpty);
+
+      await tester.pump(const Duration(seconds: 10));
+
+      // Its name says PDF, but it's a picture.
+      page.onFiles!([page.file('policy.pdf')]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('isn’t really a PDF'), findsOneWidget);
+      expect(find.text('Just say it.'), findsNothing);
+
+      // One that can't be opened, like a folder, doesn't stop the others.
+      page.onFiles!([page.file('broken.png', broken: true), page.file('ok.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('1 file added'), findsOneWidget);
+      // Said in the window: a toast would be behind it.
+      Finder inWindow(String text) => find.descendant(of: find.byType(Dialog), matching: find.textContaining(text));
+      expect(inWindow('One file couldn’t be opened.'), findsOneWidget);
+      page.onFiles!([page.file('huge.pdf', size: PhotoSync.maxPhotoBytes + 1)]);
+      await tester.pumpAndSettle();
+      expect(inWindow('One file is over 25 MB'), findsOneWidget);
+
+      // A real one joins it, under its own name.
+      page.onFiles!([page.file('policy.pdf', bytes: Uint8List.fromList('%PDF-1.7 x'.codeUnits))]);
+      await tester.pumpAndSettle();
+      expect(find.text('2 files added'), findsOneWidget);
+      expect(inWindow('over 25 MB'), findsNothing);
+
+      // So is why it couldn't be saved.
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Library card');
+      await tester.pump();
+      world.browser.offline = true;
+      await tester.tap(find.text('Save to vault'));
+      await settle(tester);
+      expect(inWindow('Couldn’t reach Vaulty'), findsOneWidget);
+      world.browser.offline = false;
+
+      await tester.tap(find.text('Edit the details instead'));
+      await tester.pumpAndSettle();
+      expect(find.text('policy.pdf'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('dropped files are left alone while a question is open, and after signing out', (tester) async {
+      final page = _DroppedFiles();
+      PageFiles.instance = page;
+      await tester.runAsync(() => world.addItem('w', 'Home wifi'));
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Home wifi').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete this item'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete “Home wifi”?'), findsOneWidget);
+      page.onFiles!([page.file('front.png')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Just say it.'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(controller.signOut);
+      await tester.pumpAndSettle();
+      expect(page.onFiles, isNull, reason: 'the page stopped listening');
     });
 
     testWidgets('radar groups dated items, and renews and archives them', (tester) async {
@@ -738,6 +1087,71 @@ void main() {
       final back = await tester.runAsync(() => world.open(world.stored['c']!));
       expect(back!.memory.isArchived, isFalse);
       expect(find.text('Car insurance'), findsOneWidget);
+    });
+
+    testWidgets('a passport counts down to when it should be renewed', (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      // Late: a passport with under six months left, whatever the day is.
+      final late = DateTime(today.year, today.month, today.day + 120);
+      // Six months on from the first of the month after next.
+      final by = DateTime(today.year, today.month + 2);
+      final ahead = DateTime(by.year, by.month + 6);
+      await tester.runAsync(() async {
+        await world.addItem('p', 'Passport', expiry: ahead, category: MemoryCategory.expiryDoc);
+        await world.addItem('m', 'Mom’s passport', expiry: late, category: MemoryCategory.expiryDoc);
+        await world.addItem('l', 'Driving licence', expiry: late, category: MemoryCategory.expiryDoc);
+      });
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      expect(find.text('${daysBetween(today, by)}d to renew'), findsWidgets);
+      expect(find.text('Renew now'), findsNWidgets(2), reason: 'in Coming up, and in the list');
+      expect(find.text('120'), findsOneWidget, reason: 'the licence counts days');
+
+      await tester.tap(find.text('Passport').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Renew by ${webDate(by)}  ·  Expires ${webDate(ahead)}'), findsWidgets);
+      expect(find.text('Many countries want 6 months left on a passport.'), findsOneWidget);
+      expect(
+        find.text('Your phone reminds you 9 months before and 6 months before, and closer to the date.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Radar'));
+      await tester.pumpAndSettle();
+      expect(find.text('RENEW NOW'), findsOneWidget);
+      expect(find.text('LATER'), findsOneWidget, reason: 'the licence isn’t hurried');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('typing a passport shows when to renew it before it’s saved', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      final year = DateTime.now().year + 3;
+
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Passport expires 5 Oct $year');
+      await tester.pump();
+      expect(find.text('Renewal'), findsOneWidget);
+      expect(find.text('Renew by 5 Apr $year. Many countries want 6 months left on a passport.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('say')), 'Car insurance expires 5 Oct $year');
+      await tester.pump();
+      expect(find.text('Renewal'), findsNothing);
+    });
+
+    testWidgets('an example answers "type something first"', (tester) async {
+      final controller = await pump(tester);
+      await approve(tester, controller);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsOneWidget);
+      await tester.tap(find.text('Car insurance renews 4 Feb #car'));
+      await tester.pump();
+      expect(find.text('Type what you want to keep first.'), findsNothing);
     });
 
     testWidgets('fits a phone-sized window', (tester) async {
@@ -859,6 +1273,37 @@ class _Link {
   String? uid;
   Uint8List? approverKey;
   Uint8List? box;
+}
+
+/// Files dropped on the page, without a browser.
+class _DroppedFiles implements PageFiles {
+  ValueChanged<bool>? onHover;
+  ValueChanged<List<PageFile>>? onFiles;
+  final read = <String>[];
+
+  PageFile file(String name, {int? size, bool broken = false, Uint8List? bytes}) => PageFile(
+    name: name,
+    size: size ?? (bytes ?? _pixel).length,
+    read: () async {
+      read.add(name);
+      if (broken) throw StateError('not a file');
+      return bytes ?? _pixel;
+    },
+  );
+
+  @override
+  void start({required ValueChanged<bool> onHover, required ValueChanged<List<PageFile>> onFiles}) {
+    this.onHover = onHover;
+    this.onFiles = onFiles;
+  }
+
+  @override
+  void stop() => onHover = onFiles = null;
+
+  /// A real one, so it can be drawn.
+  static final _pixel = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  );
 }
 
 /// The server and one phone, in memory, following firestore.rules: a code is
@@ -1037,6 +1482,15 @@ class _Browser implements ViewerServer {
   bool configured = true;
   String? me;
 
+  /// The connection is down: nothing reaches the server.
+  bool offline = false;
+
+  /// The connection drops as soon as the next write is through.
+  bool offlineAfterPut = false;
+
+  /// Holds a write back until it completes.
+  Completer<void>? putGate;
+
   @override
   Future<String> signIn() async => me = world.nextId('web');
 
@@ -1059,14 +1513,21 @@ class _Browser implements ViewerServer {
 
   @override
   Future<List<RemoteItem>> items(String uid) async {
-    if (me == null || !world.sessionOpen(uid, me!)) throw StateError('permission-denied');
+    if (offline) throw const ViewerServerError('Couldn’t reach Vaulty. Check your connection and try again.');
+    if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
     return world.stored.values.toList();
   }
 
   @override
   Future<void> put(String uid, RemoteItem item, {required int? previousVersion}) async {
+    if (offline) throw const ViewerServerError('Couldn’t reach Vaulty. Check your connection and try again.');
     if (me == null || !world.sessionOpen(uid, me!)) throw const ViewerSessionGone();
-    world.write(item, previousVersion);
+    await putGate?.future;
+    try {
+      world.write(item, previousVersion);
+    } finally {
+      if (offlineAfterPut) offline = true;
+    }
   }
 
   @override

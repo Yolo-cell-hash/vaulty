@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/memory_repository.dart';
 import '../models/memory.dart';
 import '../services/analytics.dart';
+import '../state/today_state.dart';
 import '../state/vault_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -106,6 +107,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     ref.listen(vaultProvider, (_, _) {
       if (_controller.text.isNotEmpty) _run(_controller.text);
     });
+    // For the countdowns.
+    ref.watch(todayProvider);
     final items = ref.watch(vaultProvider).value ?? const <Memory>[];
     final byId = {for (final m in items) m.id: m};
     final results = _ids.map((id) => byId[id]).whereType<Memory>().toList();
@@ -332,7 +335,12 @@ class _AnswerCard extends ConsumerWidget {
                 children: [
                   CountdownTag(memory: memory),
                   const SizedBox(width: 10),
-                  Text(dateFmt.format(memory.nextDate!), style: context.type.caption),
+                  Flexible(
+                    child: Text(
+                      memory.renewalExpiry(dateFmt.format) ?? dateFmt.format(memory.nextDate!),
+                      style: context.type.caption,
+                    ),
+                  ),
                 ],
               ),
             ],

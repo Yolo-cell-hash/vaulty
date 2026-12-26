@@ -29,10 +29,15 @@ Tag resolveTag(String name, TagKind kind, List<Tag> known) {
   return known.where((t) => t.sameAs(draft)).firstOrNull ?? draft;
 }
 
-Memory memoryFromParsed(ParsedCapture p, {List<Attachment> attachments = const [], List<Tag> known = const []}) {
+Memory memoryFromParsed(
+  ParsedCapture p, {
+  String? id,
+  List<Attachment> attachments = const [],
+  List<Tag> known = const [],
+}) {
   final now = DateTime.now();
   return Memory(
-    id: newId(),
+    id: id ?? newId(),
     title: p.title.isEmpty ? 'Untitled memory' : p.title,
     rawContent: p.rawText,
     category: p.category,
@@ -106,7 +111,7 @@ Memory memoryFromEvent(CalendarEvent e, {List<Tag> known = const []}) {
   }
   // Contact-birthday calendars often title the event with just the name.
   if (e.fromBirthdayCalendar && !_occasionWordRe.hasMatch(title)) title = '$title’s birthday';
-  if (title.length > 80) title = '${title.substring(0, 79).trim()}…';
+  if (title.length > 80) title = '${cutText(title, 79).trim()}…';
 
   final category = SmartParser.categoryFor(title, hasDate: true);
   final recurrence = e.recurrence != Recurrence.none

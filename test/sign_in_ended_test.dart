@@ -14,6 +14,7 @@ import 'package:vaulty/data/vault_database.dart';
 import 'package:vaulty/data/vault_owner.dart';
 import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/account_screen.dart';
+import 'package:vaulty/screens/capture/quick_capture_screen.dart';
 import 'package:vaulty/screens/email_sign_in_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/memory_editor_screen.dart';
@@ -237,7 +238,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           itemSyncProvider.overrideWith(() => sync),
-          storageUsedProvider.overrideWith((ref) => Stream.value(null)),
+          storageProvider.overrideWith((ref) => Stream.value(null)),
           tagsProvider.overrideWith((ref) async => const <Tag>[]),
           archivedProvider.overrideWith((ref) async => const <Memory>[]),
           biometricProvider.overrideWith((ref) async => Biometric.faceId),
@@ -348,6 +349,32 @@ void main() {
       expectReturningGate();
       final kept = await tester.runAsync(() => container.read(vaultProvider.notifier).snapshot());
       expect(kept!.map((m) => m.title), ['Boiler service']);
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('waits through every step of adding a memory', (tester) async {
+      await pumpApp(tester);
+      unawaited(
+        presentFlow<void>(
+          tester.element(find.byType(HomeShell)),
+          AppScreen.quickCapture,
+          (_) => const QuickCaptureScreen(initialText: 'Boiler service on 3 March 2031'),
+        ),
+      );
+      await _settle(tester);
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(QuickCaptureScreen), findsOneWidget);
+      await tester.ensureVisible(find.text('Edit details'));
+      await tester.tap(find.text('Edit details'));
+      await _settle(tester);
+      expect(find.byType(QuickCaptureScreen), findsNothing);
+      expect(find.byType(MemoryEditorScreen), findsOneWidget, reason: 'the next step, not the gate');
+      await tester.tap(find.text('Save to vault'));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.byType(MemoryEditorScreen), findsNothing);
+      expectReturningGate();
       await _finish(tester);
     }, variant: _phones);
 

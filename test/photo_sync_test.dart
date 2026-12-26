@@ -70,7 +70,6 @@ void main() {
         isNull,
       );
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': 41}), isNull);
-      expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': key, 'size': PhotoSync.maxSealedBytes + 1}), isNull);
       expect(ref({'id': '', 'mimeType': 'image/jpeg', 'key': key, 'size': 100}), isNull);
       expect(ref({'id': p1, 'mimeType': 'image/jpeg', 'key': 'not base64!', 'size': 100}), isNull);
     });
@@ -212,6 +211,45 @@ void main() {
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), contains('too big'));
   });
 
+  test('a file kept here by a lower limit is backed up once it fits', () async {
+    a.put(memory('m1'), {p1: jpeg(1, 1000)});
+    await a.photoLedger.put(
+      uid,
+      PhotoRecord(
+        id: p1,
+        itemId: 'm1',
+        key: VaultCrypto.newKey(),
+        mimeType: 'image/jpeg',
+        size: 1000 + VaultCrypto.overhead,
+        localOnly: true,
+      ),
+    );
+    expect((await a.sync(uid)).up.uploaded, 1);
+    expect(photos.stored[uid]!.keys, [p1]);
+    await b.sync(uid);
+    expect(b.photoOf('m1', p1), jpeg(1, 1000));
+  });
+
+  test('a file too big for this version is never lost from its item', () async {
+    a.put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+    await a.photoSync.upload(uid, a.mine.values.toList());
+    // As a newer version with a higher limit would list it.
+    final big = (await a.photoLedger.entries(uid))[p1]!.copyWith(size: PhotoSync.maxSealedBytes + 1);
+    await a.photoLedger.put(uid, big);
+    await a.sync(uid);
+
+    final r = await b.sync(uid);
+    expect((r.down.downloaded, r.down.unreadable, r.down.stopped), (1, 1, null), reason: 'the others still arrive');
+    expect(b.mine['m1']!.attachments.map((x) => (x.id, x.isPending)), [(p1, true), (p2, false)]);
+
+    b.put(b.mine['m1']!.copyWith(title: 'Renamed here', updatedAt: DateTime.utc(2026, 7, 1)));
+    await b.sync(uid);
+    await a.sync(uid);
+    expect(a.mine['m1']!.title, 'Renamed here');
+    expect(a.mine['m1']!.attachments.map((x) => x.id), [p1, p2]);
+    expect(photos.stored[uid]!.keys, [p1, p2]);
+  });
+
   group('a PDF', () {
     Attachment pdf(String id, {String? name = 'Lease.pdf', String path = '/f/x'}) =>
         Attachment(id: id, filePath: path, mimeType: Attachment.pdfType, name: name);
@@ -326,6 +364,38 @@ void main() {
     expect(ItemSyncNotifier.photoNote(r.up, r.down, r.gone), startsWith('Your storage is full'));
   });
 
+  group('a paid plan', () {
+    const one = 3000 + VaultCrypto.overhead;
+    Map<String, Uint8List> three() => {p1: jpeg(1), p2: jpeg(2), p3: jpeg(3)};
+
+    test('makes room for photos the free limit held back', () async {
+      final phone = _Phone(items, photos, vaultKey, quota: one)..put(memory('m1'), three());
+      expect((await phone.sync(uid)).up.overQuota, 2);
+      photos.planQuota = 3 * one;
+      final r = await phone.sync(uid);
+      expect((r.up.uploaded, r.up.overQuota), (2, 0));
+    });
+
+    test('still counts when the server can’t say how full it is', () async {
+      photos.countOffline = true;
+      final phone = _Phone(items, photos, vaultKey, quota: one, planQuota: 3 * one)..put(memory('m1'), three());
+      expect((await phone.sync(uid)).up.uploaded, 3);
+    });
+
+    test('that ended takes nothing away, and new photos wait', () async {
+      photos.planQuota = 2 * one;
+      // This phone still thinks the plan is on; the server's answer wins.
+      final phone = _Phone(items, photos, vaultKey, quota: one, planQuota: 3 * one)
+        ..put(memory('m1'), {p1: jpeg(1), p2: jpeg(2)});
+      expect((await phone.sync(uid)).up.uploaded, 2);
+      photos.planQuota = null;
+      phone.put(memory('m2'), {p3: jpeg(3)});
+      final r = await phone.sync(uid);
+      expect((r.up.uploaded, r.up.overQuota), (0, 1));
+      expect(photos.stored[uid]!.keys, unorderedEquals([p1, p2]));
+    });
+  });
+
   test('without the server’s count, the phone’s own count stands', () async {
     const one = 3000 + VaultCrypto.overhead;
     final small = _Phone(items, photos, vaultKey, quota: 2 * one);
@@ -336,7 +406,7 @@ void main() {
   });
 
   test('storage shows as a percentage, never as bytes', () {
-    expect(PhotoSync.defaultQuota, 500 * 1024 * 1024);
+    expect(PhotoSync.defaultQuota, 250 * 1024 * 1024);
     expect(storageLabel(0), 'Nothing stored yet');
     expect(storageLabel(1 / PhotoSync.defaultQuota), 'Less than 1% used');
     expect(storageLabel(.0099), 'Less than 1% used');
@@ -469,6 +539,24 @@ void main() {
       expect(b.waits, isEmpty, reason: 'an open tries once; tapping tries again');
     });
 
+    test('one too big for this version waits in the account, not "on its way"', () async {
+      a.put(memory('m1'), {p1: jpeg(1)});
+      await a.photoSync.upload(uid, a.mine.values.toList());
+      final record = (await a.photoLedger.entries(uid))[p1]!;
+      await a.photoLedger.put(uid, record.copyWith(size: PhotoSync.maxSealedBytes + 1));
+      await a.sync(uid);
+
+      await b.sync(uid);
+      expect(cache.rows[p1]!.place, PhotoPlace.cloud);
+      final pending = b.mine['m1']!.attachments.single;
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.unreadable);
+
+      // This version is updated to one with a higher limit.
+      await b.photoLedger.put(uid, (await b.photoLedger.entries(uid))[p1]!.copyWith(size: record.size));
+      expect(await b.photoSync.fetchOne(uid, 'm1', pending), PhotoFetch.done);
+      expect(b.photoOf('m1', p1), jpeg(1));
+    });
+
     test('at most three photos download at once when opened', () async {
       final ids = [for (var i = 0; i < 6; i++) '0000000$i-1111-4111-8111-111111111111'];
       a.put(memory('m1'), {for (final (i, id) in ids.indexed) id: jpeg(i)});
@@ -582,6 +670,7 @@ class _Phone implements SyncLocal, PhotoLocal {
     this.photos,
     this.vaultKey, {
     this.quota = PhotoSync.defaultQuota,
+    this.planQuota,
     this.cache,
     this.cacheBytes,
   });
@@ -590,6 +679,9 @@ class _Phone implements SyncLocal, PhotoLocal {
   final PhotoServer photos;
   final Uint8List vaultKey;
   final int quota;
+
+  /// The paid room this phone last heard of.
+  final int? planQuota;
 
   /// The photo cache, and its cap; no cap without one.
   final MemoryPhotoCache? cache;
@@ -644,6 +736,7 @@ class _Phone implements SyncLocal, PhotoLocal {
     ledger: photoLedger,
     local: this,
     quotaBytes: quota,
+    lastRoomBytes: planQuota,
     cache: cache,
     cacheBytes: cacheBytes ?? PhotoCachePolicy.defaultCacheBytes,
     wait: (d) async => waits.add(d),
@@ -763,6 +856,9 @@ class _PhotoServer implements PhotoServer {
   /// The account's space, as storage.rules holds it; null for no limit.
   int? quota;
 
+  /// A paid plan's room, as the server reports it.
+  int? planQuota;
+
   /// Bytes the server counts beyond [stored]: another phone's photos.
   var elsewhere = 0;
 
@@ -775,14 +871,13 @@ class _PhotoServer implements PhotoServer {
   int _count(String uid) => elsewhere + (stored[uid]?.values.fold<int>(0, (n, b) => n + b.length) ?? 0);
 
   @override
-  Future<int> usedBytes(String uid) async {
+  Future<StorageUse> usage(String uid) async {
     if (countOffline) throw const PhotoServerException(PhotoFailure.offline);
-    if (staleCounts.isNotEmpty) return staleCounts.removeAt(0);
-    return _count(uid);
+    return StorageUse(staleCounts.isNotEmpty ? staleCounts.removeAt(0) : _count(uid), planQuota: planQuota);
   }
 
   @override
-  Stream<int> watchUsedBytes(String uid) => Stream.value(_count(uid));
+  Stream<StorageUse> watchUsage(String uid) => Stream.value(StorageUse(_count(uid), planQuota: planQuota));
 
   void _maybeFail() {
     if (failNext.isEmpty) return;

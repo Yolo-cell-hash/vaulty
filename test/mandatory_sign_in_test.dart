@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vaulty/app.dart';
 import 'package:vaulty/data/vault_database.dart';
@@ -17,6 +18,7 @@ import 'package:vaulty/screens/email_sign_in_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/onboarding/onboarding_flow.dart';
 import 'package:vaulty/screens/onboarding/personalizing_step.dart';
+import 'package:vaulty/screens/recovery_key_screen.dart';
 import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/attachment_store.dart';
@@ -32,6 +34,7 @@ import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/state/sync_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/app_lock.dart';
 import 'package:vaulty/widgets/read_only.dart';
 import 'package:vaulty/widgets/splash_intro.dart';
 
@@ -433,6 +436,7 @@ void main() {
     });
 
     testWidgets('isn’t there for someone signed in', (tester) async {
+      await tester.runAsync(() => existingVault('u1'));
       auth.signedIn = const Account(uid: 'u1', method: SignInMethod.google);
       await pumpApp(tester);
       expect(find.byType(SignInGateScreen), findsNothing);
@@ -502,15 +506,24 @@ void main() {
   group('onboarding', () {
     late _Sync sync;
 
-    Future<ProviderContainer> pumpOnboarding(WidgetTester tester, {bool startAtSignIn = false}) async {
+    Future<ProviderContainer> pumpOnboarding(
+      WidgetTester tester, {
+      bool startAtSignIn = false,
+      AppSettings settings = const AppSettings(),
+      Widget? app,
+    }) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      initialSettings = const AppSettings();
+      initialSettings = settings;
       sync = _Sync();
       final container = ProviderContainer(
         overrides: [
           itemSyncProvider.overrideWith(() => sync),
+          settingsProvider.overrideWith(_SlowToSave.new),
+          tagsProvider.overrideWith((ref) async => const <Tag>[]),
+          archivedProvider.overrideWith((ref) async => const <Memory>[]),
+          splashDoneProvider.overrideWith(() => _Splash(true)),
           biometricProvider.overrideWith((ref) async => Biometric.faceId),
         ],
       );
@@ -518,10 +531,12 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: MaterialApp(
-            theme: AppTheme.build(Brightness.light),
-            home: OnboardingFlow(startAtSignIn: startAtSignIn),
-          ),
+          child:
+              app ??
+              MaterialApp(
+                theme: AppTheme.build(Brightness.light),
+                home: OnboardingFlow(startAtSignIn: startAtSignIn),
+              ),
         ),
       );
       await _settle(tester);
@@ -550,6 +565,33 @@ void main() {
       expect(settings.goals, isEmpty, reason: 'never asked');
       expect(container.read(accountProvider).value?.uid, 'u1');
       expect(sync.nowCalls, greaterThan(0), reason: 'the vault comes down from the account');
+      await _finish(tester);
+    });
+
+    testWidgets('signing back in with the app lock on doesn’t ask to unlock straight after', (tester) async {
+      final prompts = AuthService.fake = _Unanswered();
+      addTearDown(() => AuthService.fake = null);
+      await tester.runAsync(() => existingVault('u1'));
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      final container = await pumpOnboarding(
+        tester,
+        settings: const AppSettings(name: 'Sam', signedOut: true, lockEnabled: true),
+        // The rest of the app too: finishing takes the sign-in screen away.
+        app: MaterialApp(
+          theme: AppTheme.build(Brightness.light),
+          builder: (_, page) => AppLock(child: page!),
+          home: const RootGate(),
+        ),
+      );
+      expect(find.textContaining('Sign in and your vault comes back'), findsOneWidget);
+      await signInWithGoogle(tester);
+      await _settle(tester);
+      await _settle(tester);
+
+      expect(find.byType(OnboardingFlow), findsNothing);
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(container.read(unlockedProvider), isTrue);
+      expect(prompts.asked, isEmpty);
       await _finish(tester);
     });
 
@@ -647,7 +689,6 @@ void main() {
           await _settle(tester);
           await signInWithGoogle(tester);
           await _settle(tester);
-          await tester.runAsync(tester.widget<PersonalizingStep>(find.byType(PersonalizingStep)).onDone);
           expect(container.read(settingsProvider).onboarded, isTrue);
           expect(container.read(settingsProvider).lockEnabled, !maybeLater);
           await _finish(tester);
@@ -655,8 +696,41 @@ void main() {
       );
     }
 
-    testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
+    testWidgets('signing up with an account they already have opens its vault, and makes nothing new', (tester) async {
       await tester.runAsync(() => existingVault('u1'));
+      final box = vaults.boxes['u1'];
+      auth.next = const Account(uid: 'u1', method: SignInMethod.google);
+      final container = await pumpOnboarding(
+        tester,
+        app: MaterialApp(theme: AppTheme.build(Brightness.light), home: const RootGate()),
+      );
+      for (final text in [
+        'Get started',
+        'Sounds good',
+        'Remember sizes & specs',
+        'Continue',
+        'Evening, around 7',
+        'About a week before',
+        'Skip',
+        'Maybe later',
+        'Not now',
+      ]) {
+        await tester.tap(find.text(text));
+        await _settle(tester);
+      }
+      await signInWithGoogle(tester);
+      await _settle(tester);
+      expect(find.byType(PersonalizingStep), findsNothing, reason: 'it says a vault is being made');
+      expect(find.byType(HomeShell), findsOneWidget);
+      expect(find.text('You already have an account. Welcome back.'), findsOneWidget);
+      expect(vaults.boxes, {'u1': box}, reason: 'the same vault');
+      // What they answered on the way still counts on this phone.
+      expect(container.read(settingsProvider).reminderMinutes, 19 * 60);
+      expect(container.read(settingsProvider).goals, hasLength(1));
+      await _finish(tester);
+    });
+
+    testWidgets('a new vault needs an account before it’s made, with no way to skip', (tester) async {
       auth.next = const Account(uid: 'u1', method: SignInMethod.google);
       final container = await pumpOnboarding(tester);
       Future<void> tap(String text) async {
@@ -686,7 +760,13 @@ void main() {
       await _settle(tester);
 
       await signInWithGoogle(tester);
+      // Making the vault's keys takes a while. The recovery key to save comes first.
+      for (var i = 0; i < 100 && find.byType(RecoveryKeyScreen).evaluate().isEmpty; i++) {
+        await _settle(tester);
+      }
       expect(container.read(accountProvider).value?.uid, 'u1');
+      expect(find.byType(RecoveryKeyScreen), findsOneWidget);
+      Navigator.of(tester.element(find.byType(RecoveryKeyScreen))).pop(true);
       // On to the personalizing step, which finishes onboarding (it needs the
       // notification plugin, which tests don't have).
       await _settle(tester);
@@ -707,6 +787,30 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _finish(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 5));
+}
+
+/// Saves as slowly as a busy phone, so the screen has moved on by then.
+class _SlowToSave extends SettingsNotifier {
+  @override
+  Future<void> change(AppSettings Function(AppSettings s) edit) async {
+    await super.change(edit);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+  }
+}
+
+/// Unlock prompts nobody answers.
+class _Unanswered implements LocalAuthentication {
+  final asked = <String>[];
+
+  @override
+  Future<bool> isDeviceSupported() async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    if (call.memberName != #authenticate) return super.noSuchMethod(call);
+    asked.add(call.namedArguments[#localizedReason] as String);
+    return Completer<bool>().future;
+  }
 }
 
 class _Auth implements AccountAuth {

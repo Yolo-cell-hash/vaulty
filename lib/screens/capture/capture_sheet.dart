@@ -8,6 +8,7 @@ import '../../services/ocr_service.dart';
 import '../../services/pdf_file.dart';
 import '../../services/pdf_service.dart';
 import '../../services/personalization.dart';
+import '../../services/picked_files.dart';
 import '../../services/settings.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/adaptive.dart';
@@ -50,7 +51,7 @@ class _CaptureSheet extends ConsumerWidget {
       final file = await OcrService.pickImage(source);
       if (!stillHere()) {
         // Nothing will take it into the vault, so its copy goes.
-        await file?.delete().then<void>((_) {}, onError: (Object e) => debugPrint('photo not cleared: $e'));
+        if (file != null) await PickedFiles.discard(file);
         return;
       }
       if (file == null) return nav.pop();
@@ -92,9 +93,13 @@ class _CaptureSheet extends ConsumerWidget {
                   title: 'Type it',
                   subtitle: 'Say it naturally. Dates and details get picked up.',
                   glyph: G.pen,
-                  onTap: () {
+                  onTap: () async {
                     Analytics.track(UsageEvent.captureStarted(CaptureSource.typed));
-                    open(AppScreen.quickCapture, (_) => const QuickCaptureScreen());
+                    // Anything left unsaved last time comes back first (#118).
+                    final draft = await waitingDraft(ref);
+                    if (!stillHere()) return;
+                    final (screen, page) = typeIt(draft);
+                    open(screen, page);
                   },
                 ),
                 ListRow(

@@ -17,7 +17,8 @@ class ReminderChoice {
   final int? minutes;
 }
 
-/// Per-item reminders (or, with [forDefaults], the app-wide defaults).
+/// Per-item reminders (or, with [forDefaults], the app-wide defaults). [early]
+/// are the lead times a passport or visa gets on top of the defaults.
 Future<ReminderChoice?> showReminderSheet(
   BuildContext context, {
   required ReminderDefaults defaults,
@@ -25,6 +26,7 @@ Future<ReminderChoice?> showReminderSheet(
   int? minutes,
   bool remind = true,
   Recurrence recurrence = Recurrence.none,
+  List<int> early = const [],
   bool forDefaults = false,
 }) {
   return showVSheet<ReminderChoice>(
@@ -35,6 +37,7 @@ Future<ReminderChoice?> showReminderSheet(
       minutes: minutes,
       remind: remind,
       recurrence: recurrence,
+      early: early,
       forDefaults: forDefaults,
     ),
     isScrollControlled: true,
@@ -49,6 +52,7 @@ class _ReminderSheet extends StatefulWidget {
     required this.minutes,
     required this.remind,
     required this.recurrence,
+    required this.early,
     required this.forDefaults,
   });
 
@@ -57,6 +61,7 @@ class _ReminderSheet extends StatefulWidget {
   final int? minutes;
   final bool remind;
   final Recurrence recurrence;
+  final List<int> early;
   final bool forDefaults;
 
   @override
@@ -70,7 +75,7 @@ class _ReminderSheetState extends State<_ReminderSheet> {
   /// What applies when nothing custom is set: the cadence default for
   /// repeating dates, the app default otherwise.
   List<int> get _defaultList => widget.forDefaults || widget.recurrence == Recurrence.none
-      ? widget.defaults.offsets
+      ? [...widget.early, ...widget.defaults.offsets]
       : widget.recurrence.reminderOffsets;
 
   late Set<int> _offsets = {...(widget.offsets ?? _defaultList)};
@@ -120,17 +125,14 @@ class _ReminderSheetState extends State<_ReminderSheet> {
               if (!widget.forDefaults) ...[
                 VCard(
                   padding: EdgeInsets.zero,
-                  child: ListRow(
+                  child: SwitchRow(
                     title: 'Remind me',
                     glyph: G.bell,
-                    chevron: false,
-                    trailing: Switch.adaptive(
-                      value: _remind,
-                      onChanged: (v) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _remind = v);
-                      },
-                    ),
+                    value: _remind,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _remind = v);
+                    },
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -150,9 +152,11 @@ class _ReminderSheetState extends State<_ReminderSheet> {
                           if (usingDefaults)
                             Expanded(
                               child: Text(
-                                widget.recurrence == Recurrence.none
+                                widget.recurrence != Recurrence.none
+                                    ? 'Using the repeat default'
+                                    : widget.early.isEmpty
                                     ? 'Using your defaults'
-                                    : 'Using the repeat default',
+                                    : 'Your defaults, plus earlier',
                                 textAlign: TextAlign.end,
                                 style: context.type.caption,
                               ),

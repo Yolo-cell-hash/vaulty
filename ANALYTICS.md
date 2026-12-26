@@ -41,7 +41,7 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `scan_finished` | `result`: nothing, text, date, failed | Whether scanning works |
 | `pdf_import_finished` | `result`: nothing, text, date, locked, failed; `is_scan` | Whether Vaulty can read the PDFs people start an item from, and how many are scans |
 | `pdf_added` | `is_new` (a new item, or one they already had) | How PDFs come in |
-| `pdf_refused` | `reason`: too_big, not_a_pdf | Whether 10 MB is enough |
+| `pdf_refused` | `reason`: too_big, not_a_pdf | Whether 25 MB is enough |
 | `pdf_opened` | `result`: shown, not_here_yet, offline, failed; `has_password`, `downloaded` | Whether people come back to their documents, and whether opening works |
 | `item_deleted`, `item_delete_undone`, `item_archived`, `item_unarchived` | | |
 | `item_renewed` | `from_reminder` | Whether reminders lead to a renewal |
@@ -64,6 +64,10 @@ Analytics, in the Firebase project **Vaulty** (`vaulty-e33af`).
 | `reminders_changed` | | |
 | `app_lock_changed`, `theme_changed` | `turned_on`, `theme` | |
 | `vault_deleted_all` | | Every memory deleted from You, on every phone and in the account |
+| `plan_picked` | `period` (monthly, yearly) | Which price people choose. Compare with `plan_started` for how many finish paying |
+| `plan_started` | `restored` | Paid plans that turned on. Never the price or the store's purchase number |
+| `invite_shared` | | The share sheet was opened from Invite a friend. Never the code |
+| `invite_entered` | | A friend's code was accepted. Never the code or whose it is |
 | `rate_tapped`, `update_check_tapped`, `update_put_off` | | |
 | `goal_picked` | `goal` | What people come for |
 | `onboarding_finished` | `goals`, `app_lock` | |
@@ -97,6 +101,8 @@ These were registered on 14 December 2026:
 |---|---|
 | User | `pdf_count` |
 | Event | `has_pdf`, `is_scan`, `reason`, `has_password`, `downloaded`, `button`, `days_left`, `is_snoozed`, `from_reminder` |
+
+Still to register, once the paid plan is on sale (BILLING.md): `period` and `restored`, both for events.
 
 Event data is kept for 2 months and user data for 14 (**Admin → Data retention**). PRIVACY.md quotes both, so change them
 together.

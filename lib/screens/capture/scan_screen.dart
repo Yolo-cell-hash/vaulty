@@ -9,6 +9,8 @@ import '../../services/analytics.dart';
 import '../../services/attachment_store.dart';
 import '../../services/ocr_service.dart';
 import '../../services/pdf_service.dart';
+import '../../services/picked_files.dart';
+import '../../services/share_inbox.dart';
 import '../../services/smart_parser.dart';
 import '../../state/vault_state.dart';
 import '../../theme/app_theme.dart';
@@ -21,13 +23,17 @@ import 'draft.dart';
 /// Reads a captured photo or a PDF on this phone, then opens the editor
 /// pre-filled.
 class ScanScreen extends ConsumerStatefulWidget {
-  const ScanScreen({super.key, required File this.image, required this.source}) : pdf = null;
+  const ScanScreen({super.key, required File this.image, required this.source}) : pdf = null, share = null;
 
-  const ScanScreen.pdf(PickedPdf this.pdf, {super.key}) : image = null, source = CaptureSource.pdf;
+  const ScanScreen.pdf(PickedPdf this.pdf, {super.key}) : image = null, share = null, source = CaptureSource.pdf;
 
-  /// One of the two, never both.
+  /// Everything in [share] goes onto one item.
+  const ScanScreen.shared(Share this.share, {super.key}) : image = null, pdf = null, source = CaptureSource.shared;
+
+  /// One of the three, never more.
   final File? image;
   final PickedPdf? pdf;
+  final Share? share;
   final CaptureSource source;
 
   @override
@@ -39,8 +45,30 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   int _stage = 0;
   String? _error;
 
-  late final _what = widget.pdf == null ? 'photo' : 'PDF';
-  late final _stages = ['Reading text on this phone', 'Finding dates', 'Picking out details', 'Encrypting the $_what'];
+  /// True once the person throws the share away. Set while they're asked.
+  Future<bool>? _discard;
+
+  late final _what = switch (widget.share?.files) {
+    null => widget.pdf == null ? 'photo' : 'PDF',
+    [] => 'text',
+    [final file] => file.isPdf ? 'PDF' : 'photo',
+    final files => '${files.length} files',
+  };
+  late final _stages = [
+    'Reading text on this phone',
+    'Finding dates',
+    'Picking out details',
+    _what == 'text' ? 'Getting it ready' : 'Encrypting ${widget.share == null ? 'the' : 'your'} $_what',
+  ];
+
+  /// The PDF being read, or the first of those shared.
+  late final String? _pdfName = switch (widget.share) {
+    final share? => switch (share.files.where((f) => f.isPdf).firstOrNull) {
+      final f? => Attachment.cleanName(f.name) ?? 'PDF',
+      null => null,
+    },
+    null => widget.pdf == null ? null : widget.pdf!.name ?? 'PDF',
+  };
 
   @override
   void initState() {
@@ -55,7 +83,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 240));
   }
 
-  Future<void> _run() => widget.pdf == null ? _runPhoto(widget.image!) : _runPdf(widget.pdf!);
+  Future<void> _run() {
+    if (widget.share case final share?) return _runShared(share);
+    if (widget.pdf case final pdf?) return _runPdf(pdf);
+    return _runPhoto(widget.image!);
+  }
 
   Future<void> _runPdf(PickedPdf pdf) async {
     try {
@@ -95,18 +127,160 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  /// Hands over to the editor, or takes the file back if this was closed.
+  /// Reads everything in a share as one document: its text, then each file.
+  Future<void> _runShared(Share share) async {
+    final kept = <Attachment>[];
+    try {
+      final photo = share.files.where((f) => !f.isPdf).firstOrNull;
+      if (photo != null) setState(() => _preview = photo.bytes);
+      final known = ref.read(tagsProvider).value ?? const <Tag>[];
+      final files = <SharedFile>[];
+      final words = [share.text], notes = [share.text];
+      var locked = false, scanned = false, damaged = false;
+      for (final f in share.files) {
+        try {
+          if (f.isPdf) {
+            final reading = await PdfService.read(f.bytes);
+            words.add(reading.text);
+            notes.add(reading.notes);
+            locked |= reading.locked;
+            scanned |= reading.scanned;
+          } else {
+            final text = await _photoText(f.bytes);
+            words.add(text);
+            notes.add(text);
+          }
+          files.add(f);
+        } on Object catch (e) {
+          // One damaged file doesn't lose the others.
+          debugPrint('shared file not read: ${e.runtimeType}');
+          damaged = true;
+        }
+      }
+      if (files.isEmpty && share.text.isEmpty) throw const FormatException('Nothing in the share could be read');
+      String join(List<String> parts) => parts.map((p) => p.trim()).where((p) => p.isNotEmpty).join('\n\n');
+      final text = join(words);
+      final blank = text.isEmpty;
+      await _advance(1);
+      final pdf = files.where((f) => f.isPdf).firstOrNull;
+      final parsed = blank
+          ? ParsedCapture(
+              title: pdf == null ? 'Shared item' : titleFromFile(pdf.name),
+              category: MemoryCategory.other,
+              fields: const [],
+              rawText: '',
+            )
+          : deviceParser(known: known).parseOcr(text);
+      await _advance(2);
+      await _advance(3);
+      for (final f in files) {
+        kept.add(
+          await AttachmentStore.importBytes(
+            f.bytes,
+            mimeType: f.type,
+            // As when one is picked: only a PDF keeps its name.
+            name: f.isPdf ? Attachment.cleanName(f.name) : null,
+          ),
+        );
+      }
+      await _advance(4);
+      if (pdf != null) {
+        Analytics.track(
+          UsageEvent.pdfImported(
+            !blank
+                ? (parsed.expiry == null ? PdfImportResult.text : PdfImportResult.date)
+                : locked
+                ? PdfImportResult.locked
+                : PdfImportResult.nothing,
+            scanned: scanned,
+          ),
+        );
+        for (final _ in files.where((f) => f.isPdf)) {
+          Analytics.track(UsageEvent.pdfAdded(isNew: true));
+        }
+      } else if (files.isNotEmpty) {
+        Analytics.track(
+          UsageEvent.scanFinished(
+            blank ? ScanResult.nothing : (parsed.expiry == null ? ScanResult.text : ScanResult.date),
+          ),
+        );
+      }
+      await _edit(
+        memoryFromParsed(parsed, attachments: kept, known: known).copyWith(rawContent: join(notes)),
+        notice:
+            share.notice ??
+            (damaged
+                ? 'Something you shared couldn’t be opened, so it was left out.'
+                : locked
+                ? 'A PDF has its own password, so Vaulty couldn’t read it. Add the details yourself.'
+                : blank
+                ? 'No text found in what you shared. Add the details yourself.'
+                : null),
+      );
+    } catch (e) {
+      for (final a in kept) {
+        await AttachmentStore.remove(a);
+      }
+      if (share.files.any((f) => f.isPdf)) {
+        Analytics.track(UsageEvent.pdfImported(PdfImportResult.failed));
+      } else if (share.files.isNotEmpty) {
+        Analytics.track(UsageEvent.scanFinished(ScanResult.failed));
+      }
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  /// The words in a shared photo. When reading them fails there are none: the
+  /// photo is still worth keeping, and the share is gone after this.
+  Future<String> _photoText(Uint8List photo) async {
+    try {
+      return await OcrService.recognizePhoto(photo);
+    } on Object catch (e) {
+      debugPrint('shared photo not read: ${e.runtimeType}');
+      return '';
+    }
+  }
+
+  /// A share is gone once this closes, as it is from the editor.
+  bool get _unsaved => widget.share != null && _error == null;
+
+  Future<void> _close() async {
+    if (_discard != null) return;
+    if (_unsaved) {
+      final discard = await (_discard = confirmDialog(
+        context,
+        title: 'Discard changes?',
+        message: 'What you shared won’t be saved.',
+        confirm: 'Discard',
+        destructive: true,
+      ));
+      if (!discard) {
+        _discard = null;
+        return;
+      }
+    }
+    if (mounted) closeFlow(context);
+  }
+
+  /// Hands over to the editor, or takes the files back if this was closed.
+  /// Waits for the answer when that's being asked.
   Future<void> _edit(Memory draft, {String? notice}) async {
-    if (!mounted) {
+    if (await (_discard ?? Future.value(false)) || !mounted) {
       for (final a in draft.attachments) {
         await AttachmentStore.remove(a);
       }
       return;
     }
-    Navigator.of(context).pushReplacement(
-      screenRoute<void>(
-        AppScreen.editor,
-        (_) => MemoryEditorScreen(initial: draft, isNew: true, source: widget.source, notice: notice),
+    nextStep(
+      context,
+      AppScreen.editor,
+      (_) => MemoryEditorScreen(
+        initial: draft,
+        isNew: true,
+        source: widget.source,
+        notice: notice,
+        // A share is gone once this closes, even one that's only text.
+        unsaved: widget.share != null,
       ),
     );
   }
@@ -136,6 +310,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       );
     } catch (e) {
       Analytics.track(UsageEvent.scanFinished(ScanResult.failed));
+      await PickedFiles.discard(image);
       if (mounted) setState(() => _error = '$e');
     }
   }
@@ -143,13 +318,19 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.vc;
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         // On iOS this is the first page of a sheet, which closes rather than goes back.
         leading: context.isCupertino
-            ? VIconButton(G.close, label: 'Close', onTap: () => closeFlow(context))
-            : VIconButton(G.chevronLeft, label: 'Back', onTap: () => closeFlow(context)),
-        title: Text(widget.pdf == null ? 'Scan' : 'Add a PDF'),
+            ? VIconButton(G.close, label: 'Close', onTap: _close)
+            : VIconButton(G.chevronLeft, label: 'Back', onTap: _close),
+        title: Text(
+          widget.share != null
+              ? 'Add to Vaulty'
+              : widget.pdf != null
+              ? 'Add a PDF'
+              : 'Scan',
+        ),
       ),
       body: SafeArea(
         child: Padding(
@@ -157,19 +338,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (widget.pdf case final pdf?)
+              if (_preview == null && _pdfName != null)
                 VCard(
                   child: Row(
                     children: [
                       VIcon(G.file, size: 26, color: c.inkSoft),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          pdf.name ?? 'PDF',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.type.item,
-                        ),
+                        child: Text(_pdfName, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.item),
                       ),
                     ],
                   ),
@@ -195,9 +371,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                 Text('Couldn’t read that one', style: context.type.headline),
                 const SizedBox(height: 8),
                 Text(
-                  widget.pdf == null
-                      ? 'Try again in better light, or type it in instead.'
-                      : 'The file may be damaged. Check it opens in another app, then try again.',
+                  widget.share != null
+                      ? 'The file may be damaged. Check it opens in the app it came from, then share it again.'
+                      : widget.pdf != null
+                      ? 'The file may be damaged. Check it opens in another app, then try again.'
+                      : 'Try again in better light, or type it in instead.',
                   style: context.type.bodySoft,
                 ),
                 const SizedBox(height: 8),
@@ -210,7 +388,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                   ),
                 ),
                 const Spacer(),
-                VButton(label: 'Go back', onPressed: () => closeFlow(context)),
+                VButton(label: 'Go back', onPressed: _close),
               ] else ...[
                 Text('Reading your $_what', style: context.type.headline),
                 const SizedBox(height: 20),
@@ -235,11 +413,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
                           ),
                         ),
                         const SizedBox(width: 14),
-                        Text(
-                          _stages[i],
-                          style: context.type.body.copyWith(
-                            color: i <= _stage ? c.ink : c.inkFaint,
-                            fontWeight: i == _stage ? FontWeight.w600 : FontWeight.w400,
+                        Expanded(
+                          child: Text(
+                            _stages[i],
+                            style: context.type.body.copyWith(
+                              color: i <= _stage ? c.ink : c.inkFaint,
+                              fontWeight: i == _stage ? FontWeight.w600 : FontWeight.w400,
+                            ),
                           ),
                         ),
                       ],
@@ -250,6 +430,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !_unsaved,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: DismissGuard(locked: _unsaved, child: page),
     );
   }
 }

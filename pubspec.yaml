@@ -62,7 +62,20 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
   firebase_storage: ^14.2.0
+  in_app_purchase: ^3.3.2
+  in_app_purchase_android: ^0.5.5
+  in_app_purchase_storekit: ^0.4.17+1
   pdfrx: ^3.0.0
+  share_plus: ^13.3.1
+  # Dropping and pasting files into the website.
+  web: ^1.1.1
+
+dependency_overrides:
+  # The website never signs in with Google, but the real package's web half adds
+  # Google's sign-in script to the page as soon as it starts (#102). The phones
+  # don't use this package.
+  google_sign_in_web:
+    path: packages/google_sign_in_web
 
 dev_dependencies:
   flutter_test:

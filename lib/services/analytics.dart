@@ -9,6 +9,7 @@ import 'account_service.dart' show SignInMethod;
 import 'firebase_app.dart';
 import 'pdf_file.dart' show PdfRefusal;
 import 'personalization.dart';
+import 'plan.dart' show PlanPeriod;
 
 /// Every screen, as it's named in reports.
 enum AppScreen {
@@ -44,6 +45,8 @@ enum AppScreen {
   approveDevices,
   webSessions,
   scanWebCode,
+  plan,
+  invite,
   // Onboarding, a screen per step.
   onboardingWelcome,
   onboardingBeforeAfter,
@@ -59,7 +62,7 @@ enum AppScreen {
 }
 
 /// Where a new item came from.
-enum CaptureSource { typed, camera, photos, pdf, template, example, personPage }
+enum CaptureSource { typed, camera, photos, pdf, template, example, personPage, shared }
 
 enum ScanResult { nothing, text, date, failed }
 
@@ -230,6 +233,14 @@ final class UsageEvent {
   UsageEvent.signedOut() : this._('signed_out');
 
   UsageEvent.accountDeleted() : this._('account_deleted');
+
+  UsageEvent.planPicked(PlanPeriod period) : this._('plan_picked', {'period': period});
+
+  UsageEvent.planStarted({required bool restored}) : this._('plan_started', {'restored': restored});
+
+  UsageEvent.inviteShared() : this._('invite_shared');
+
+  UsageEvent.inviteEntered() : this._('invite_entered');
 
   UsageEvent.rateTapped() : this._('rate_tapped');
 
@@ -436,6 +447,21 @@ class ScreenObserver extends NavigatorObserver {
   /// What was showing when each route opened, to go back to as it closes.
   static final _behind = Expando<AppScreen>();
 
+  /// The route that opened right on top of each one.
+  static final _above = Expando<Route<dynamic>>();
+
+  /// The first page, on [route], is ready and is called [screen]. A reminder
+  /// that opened Vaulty may have put its item on top by then: the item stays
+  /// what's on show, and goes back to [screen] when it closes (#135).
+  static void firstPage(Route<dynamic>? route, AppScreen screen) {
+    final above = route == null ? null : _above[route];
+    if (above != null && above.isActive) {
+      _behind[above] = screen;
+    } else {
+      Analytics.show(screen);
+    }
+  }
+
   static void _show(AppScreen? screen) {
     if (screen != null) Analytics.show(screen);
   }
@@ -443,11 +469,15 @@ class ScreenObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _behind[route] = Analytics.shown;
+    if (previousRoute != null) _above[previousRoute] = route;
     _show(_screens[route.settings.name]);
   }
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _show(_behind[route]);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) _above[previousRoute] = null;
+    _show(_behind[route]);
+  }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {

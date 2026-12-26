@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../screens/approve_this_phone_screen.dart';
 import '../screens/email_sign_in_screen.dart';
 import '../screens/recovery_key_screen.dart';
 import '../services/account_service.dart';
@@ -16,8 +15,15 @@ import 'glyphs.dart';
 
 /// How a sign-in went, for the screen that offered it.
 enum SignInOutcome {
-  /// Signed in. The vault's follow-up screens have been shown.
-  signedIn,
+  /// Signed in, with a new vault. Its recovery key has been shown.
+  newVault,
+
+  /// Signed in to an account that already has a vault, and it opened here.
+  opened,
+
+  /// Signed in to an account that already has a vault, which this phone can't
+  /// open yet. The app stays on the page that asks for approval (RootGate).
+  needsApproval,
 
   /// The person backed out.
   cancelled,
@@ -29,9 +35,8 @@ enum SignInOutcome {
   offline,
 }
 
-/// Signs in with [method], then walks through what the account's vault needs
-/// on this phone: a new recovery key to save, or approval from a phone that
-/// has the vault (or the recovery key). Problems are shown as toasts.
+/// Signs in with [method]. For a new vault, the recovery key to save comes
+/// next. Problems are shown as toasts.
 ///
 /// [newAccount] says who is most likely asking: someone without an account
 /// yet, so email opens on making one (signing in is a tap away there).
@@ -77,14 +82,12 @@ Future<SignInOutcome> signInWith(
             fullscreenDialog: true,
           ),
         );
+        return SignInOutcome.newVault;
       case VaultNeedsRecoveryKey():
-        await nav.push(
-          screenRoute<bool>(AppScreen.approveThisPhone, (_) => const ApproveThisPhoneScreen(), fullscreenDialog: true),
-        );
+        return SignInOutcome.needsApproval;
       case VaultReady():
-        break;
+        return SignInOutcome.opened;
     }
-    return SignInOutcome.signedIn;
   } on OtherAccountsVault catch (e) {
     toast(e.message, icon: G.warning);
     return SignInOutcome.failed;

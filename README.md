@@ -21,13 +21,21 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
   before 3-monthly ones, 3/1 before monthly ones and 1 before weekly ones. Tapping a reminder opens its item, whether or not the app was already running.
   Every load and save updates the waiting reminders one by one, never by clearing them all: Android may show one up to an hour
   after its time, so one that's due is shown straight away, and those on screen stay until their item is dealt with.
+  They ring at the hour that was picked in any time zone: `TimeZoneReceiver.kt` moves them on Android as soon as the phone
+  changes zone. iOS has nothing like it, so there Vaulty does it when it's next opened.
+- **Passports and visas**: many countries want six months left on a passport, so it counts down to the day to renew it
+  by, six months before it expires. A visa's is three months before. Both dates show everywhere, reminders start
+  earlier (9 and 6 months before for a passport, 6 and 3 for a visa, on top of your defaults), and one that's late
+  sits under *Renew now* on the Radar. Items are recognised by their title; a Visa bank card isn't one. "Renew
+  passport by 5 Oct" keeps the day it gives. Nothing extra is stored: `TravelDoc` in `lib/models/memory.dart` works it
+  out from the title and the expiry date.
 - **Reminder buttons**: *Renewed it* (on things that run out) opens the item and asks for the new date. *Remind me next
   week*, or *tomorrow* in the last week, brings the reminder back at the same time of day without opening the app. It's
   handled in an isolate of its own that never touches the vault: the reminder's payload carries its words, and
   [reminder_store.dart](lib/services/reminder_store.dart) leaves the app a note to plan it in.
   On iOS the tap starts the whole app out of sight as well, and freezes it a moment later:
   [reminder_wake.dart](lib/services/reminder_wake.dart) asks for time to finish, and holds the app back until someone opens it.
-- **PDFs**: add one from Files, up to 10 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
+- **PDFs**: add one from Files, up to 25 MB, on its own or to an item. Vaulty reads its text on the phone (pages that are
   scans go through the on-device OCR) to fill in the title and date. It's stored, synced and hidden like a photo, and
   opens inside the app from memory, never from a file on disk. PDFs with a password ask for it each time.
 - **Repeating dates**: birthdays and anniversaries repeat yearly, and anything can repeat weekly, monthly,
@@ -44,6 +52,8 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - **Personalised start**: onboarding goals order the capture templates and the "Try saying" examples.
 - **People & tags**: "Mom's shoe size" links to Mom automatically, and `#car` becomes a tag. Each person
   and tag has its own page, and you can rename, merge or remove them.
+- **Share to Vaulty**: photos, PDFs and text sent from another app's share sheet open as a new item to check and save,
+  once the vault is unlocked. See [Sharing from other apps](#sharing-from-other-apps).
 - **Zero-trust storage**: SQLCipher AES-256 database, AES-GCM encrypted photos and PDFs, and keys in iOS Keychain /
   Android Keystore. The app locks with Face ID / fingerprint / device PIN, and sensitive items stay blurred
   until you verify.
@@ -64,6 +74,31 @@ being built behind a switch; see [Accounts and sync](#accounts-and-sync-in-progr
 - A privacy cover hides the vault in the app switcher, and the app auto-locks after 20 seconds in the
   background.
 
+## Sharing from other apps
+
+"Vaulty" shows in the share sheet of apps like Mail, WhatsApp and Photos. The share sheet runs outside the app's lock, so
+it can put things in but never look inside: it leaves each share in a sealed inbox, and the app takes it out once the
+vault is open, signed in and not read-only. Everything in one share goes onto one new item, which opens to be checked.
+Closing it without saving throws the share away.
+
+| | Android | iPhone |
+|---|---|---|
+| Share sheet | `ShareActivity.kt`, on its own so a share never starts a second copy of the app over the same vault | The `ShareExtension` target |
+| Inbox | A private folder left out of backups | A folder in the App Group, left out of backups |
+| Lock | A fresh key per share, itself locked by a key in the Android Keystore | Sealed to a public key the app leaves there; the private key is in the app's own Keychain, so the extension can't open what it wrote |
+| Afterwards | Vaulty opens | iOS doesn't let an extension open its app, so a card says it's ready in Vaulty |
+
+Up to 10 files and 30 MB per share, 25 MB per PDF, and 20 shares waiting. Photos are made as small as the app makes its
+own, and lose the place and time they carry. Android only takes files the other app offers it, never a path, which could
+point at Vaulty's own. A share that closes the app twice, within seconds of opening, isn't opened again. Signing out
+clears the inbox. The layout they share with [share_inbox.dart](lib/services/share_inbox.dart) is described there.
+
+**Before a build for a real iPhone:** the App Group `group.com.apex.vaulty.vaulty` has to be registered with Apple and
+switched on for `com.apex.vaulty.vaulty` and `com.apex.vaulty.vaulty.ShareExtension`. Xcode does it once a team is picked
+for both targets under **Signing & Capabilities**.
+
+On the website, photos can be dropped on the page or pasted into it.
+
 ## Accounts and sync (in progress)
 
 Vaulty is moving from a phone-only vault to accounts that sync across devices, following the
@@ -82,7 +117,8 @@ SQLCipher database stays the source of truth.
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
   delete). Photos, once Cloud Storage is set up, go to `vaults/{uid}/photos/{photoId}`, each sealed on the phone
-  under its own key, up to 500 MiB per account, counted at `usage/{uid}` by [Cloud Functions](functions/README.md).
+  under its own key, up to 250 MiB per account (twice that after an invitation, [INVITES.md](INVITES.md), or 10 GiB with the paid plan,
+  [BILLING.md](BILLING.md)), counted at `usage/{uid}` by [Cloud Functions](functions/README.md).
   [firestore.rules](firestore.rules) and [storage.rules](storage.rules) are the source for the rules; deploy them
   with the functions (ACCOUNTS.md, item 7).
 
@@ -117,11 +153,13 @@ lib/
                  renew), iOS/Android system pieces (adaptive, flow_sheet, nav_bar, swipe_actions)
   theme/         design tokens: paper/ink palette, type scale, spacing (see DESIGN.md)
   widgets/glyphs.dart   Vaulty Glyphs, the app's own icon set
+packages/        google_sign_in_web, an empty stand-in that keeps Google's sign-in script off the website (see WEB.md)
 assets/fonts/    Instrument Serif + Instrument Sans + DM Mono (bundled, OFL; no runtime downloads)
 firestore.rules  Firestore security rules for the account records (accounts are off by default)
 storage.rules    Cloud Storage security rules for sealed photos, with the per-account quota
 firebase.json    Hosting for the website, the Cloud Functions, and the Firebase emulators
-functions/       Cloud Functions: each account's photo storage count, cleanup after deletion (see its README)
+functions/       Cloud Functions: each account's photo storage count, cleanup after deletion, account emails
+                 (off, see EMAILS.md)
 rules_test/      Emulator tests for storage.rules (`npm install && npm test`, needs Java)
 test_rules/      the rules' tests on the Firestore emulator
 web/             the website vault's page and icons
@@ -192,9 +230,17 @@ flutter test
 
 `test/smart_parser_test.dart` covers the natural-language and OCR parsing rules.
 `test/recurrence_test.dart` covers repeating dates: leap days, short months and parser cadence detection.
+`test/renew_by_test.dart` covers passports and visas: which items count, their renew-by dates, countdowns and reminders.
 `test/reminders_test.dart` covers reminder planning: defaults, per-item overrides, "don't remind me" and the
 iOS 64-pending cap. `test/reminder_queue_test.dart` checks, on a stand-in for each platform's plugin, that updating the
 phone's reminders never loses one that's due, shows it once, and leaves those on screen alone.
+`test/time_zone_test.dart` covers planning them again in another time zone, and fails if a new version of the notification
+plugin stores them in a way `TimeZoneReceiver.kt` doesn't know. `test/today_test.dart` checks that countdowns and the
+greeting follow the clock while the app stays open.
+`test/type_it_test.dart` covers closing "Type it" with something typed, and the encrypted draft kept while the app is in
+the background. `test/picked_files_test.dart` checks that no readable copy of a picked photo stays behind, and
+`test/private_clipboard_test.dart` that what's copied isn't put on show. The copying itself is native (`ClipboardBridge.kt`,
+`AppDelegate.swift`), so check it on a device.
 `test/database_test.dart` runs the schema migrations on desktop SQLite (`sqflite_common_ffi`): a v1
 database upgrades without data loss, migrations are safe to re-run, soft delete/undo/purge behave, the sync
 ledger keeps accounts apart, and conflict marks follow their item.
@@ -239,6 +285,9 @@ messages, and the password prompt for deleting an account. `test/change_password
 password: who is offered it, confirming the current one first, dropped connections, and the vault staying put on this
 phone and on one it signs out. `test/sign_in_ended_test.dart` covers a sign-in that ends by itself: the sign-in gate
 taking over while the app is open, everything staying on the phone, signing back in, and what must not count as one.
+
+`test/share_inbox_test.dart` covers sharing: damaged shares, limits that match in Kotlin, Swift and Dart, waiting for the
+lock, the launch intro and sign-in, several shares in a row, and one that keeps closing the app.
 
 ## Database upgrades
 

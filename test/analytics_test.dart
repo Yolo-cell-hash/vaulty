@@ -12,6 +12,7 @@ import 'package:vaulty/services/consent_region.dart';
 import 'package:vaulty/services/firebase_ios.dart';
 import 'package:vaulty/services/pdf_file.dart';
 import 'package:vaulty/services/personalization.dart';
+import 'package:vaulty/services/plan.dart';
 import 'package:vaulty/services/settings.dart';
 import 'package:vaulty/state/usage_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
@@ -120,6 +121,10 @@ List<UsageEvent> everyEvent() => [
   for (final m in SignInMethod.values) UsageEvent.signedIn(m),
   UsageEvent.signedOut(),
   UsageEvent.accountDeleted(),
+  for (final p in PlanPeriod.values) UsageEvent.planPicked(p),
+  UsageEvent.planStarted(restored: false),
+  UsageEvent.inviteShared(),
+  UsageEvent.inviteEntered(),
   UsageEvent.rateTapped(),
   UsageEvent.updateCheckTapped(),
   UsageEvent.updatePutOff(),
@@ -465,6 +470,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(sink.screens, ['vault', 'item', 'vault']);
     });
+
+    testWidgets('a first page that is ready under an open item waits its turn (#135)', (tester) async {
+      Analytics.reset(sink);
+      Analytics.setEnabled(true);
+      final key = GlobalKey<NavigatorState>();
+      final home = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build(Brightness.light),
+          navigatorKey: key,
+          navigatorObservers: [ScreenObserver()],
+          home: Scaffold(key: home),
+        ),
+      );
+      final nav = key.currentState!..push(screenRoute<void>(AppScreen.item, (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+      ScreenObserver.firstPage(ModalRoute.of(home.currentContext!), AppScreen.vault);
+      await tester.pumpAndSettle();
+      expect(sink.screens, ['item']);
+      nav.push(screenRoute<void>(AppScreen.photo, (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(sink.screens, ['item', 'photo', 'item']);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(sink.screens, ['item', 'photo', 'item', 'vault']);
+    }, variant: both);
 
     testWidgets('swapping one sheet for another is one move', (tester) async {
       final nav = await pumpHome(tester);

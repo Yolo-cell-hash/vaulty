@@ -287,9 +287,9 @@ class _PersonGroupsSheetState extends ConsumerState<PersonGroupsSheet> {
       await vault.setPersonGroups(widget.person, ids);
       HapticFeedback.mediumImpact();
       if (mounted) nav.pop();
-    } on ReadOnlyVault {
+    } on ReadOnlyVault catch (e) {
       if (mounted) setState(() => _saving = false);
-      toast('The vault is read-only until you sign in', icon: G.lock);
+      toast(e.message, icon: G.lock);
     }
   }
 
@@ -334,8 +334,8 @@ class GroupsSheet extends ConsumerWidget {
     final toast = toaster(context);
     try {
       await write();
-    } on ReadOnlyVault {
-      toast('The vault is read-only until you sign in', icon: G.lock);
+    } on ReadOnlyVault catch (e) {
+      toast(e.message, icon: G.lock);
     }
   }
 

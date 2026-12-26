@@ -122,6 +122,29 @@ void main() {
     await db.close();
   });
 
+  test('a vault from before v13 is indexed again, so "wifi" finds "Wi-Fi" (#86)', () async {
+    final path = '${dir.path}/v12.db';
+    var db = await factory.openDatabase(path, options: current());
+    VaultDatabase.useForTesting(db);
+    await repo.save(memory('a', title: 'Home Wi-Fi'));
+    await repo.save(memory('gone', title: 'Old Wi-Fi'));
+    // As v12 indexed it.
+    await db.execute("UPDATE memories_fts SET title = 'Home Wi-Fi' WHERE memory_id = 'a'");
+    expect(await repo.search('wifi'), ['gone']);
+    await db.setVersion(12);
+    await db.close();
+
+    db = await factory.openDatabase(path, options: current());
+    addTearDown(db.close);
+    VaultDatabase.useForTesting(db);
+    expect(await repo.search('wifi'), unorderedEquals(['a', 'gone']));
+    expect(await repo.search('passport'), hasLength(2), reason: 'details are indexed again too');
+    await repo.softDelete('gone');
+    await repo.finishDelete('gone');
+    expect(await db.query('memories'), hasLength(1));
+    expect(await repo.search('wifi'), ['a'], reason: 'deletes still leave the new index');
+  });
+
   test('migrations can run twice safely', () async {
     final db = await factory.openDatabase('${dir.path}/twice.db', options: current());
     await VaultDatabase.onUpgrade(db, 1, VaultDatabase.schemaVersion);
@@ -156,6 +179,28 @@ void main() {
       expect(byId['a']!.people.single.name, 'Mom');
       expect(byId['b']!.remind, isFalse);
       expect(byId['b']!.reminderOffsets, isEmpty);
+    });
+
+    test('a hyphen makes no difference to a search, either way (#86)', () async {
+      await repo.save(memory('hyphen', title: 'Wi-Fi at home'));
+      await repo.save(memory('joined', title: 'Office WiFi'));
+      await repo.save(
+        memory('other', title: 'Wife’s ring').copyWith(rawContent: 'Phone 98765-43210', metadata: const []),
+      );
+      Future<void> check() async {
+        for (final q in ['wifi', 'Wi-Fi', 'wi‑fi', 'WIFI']) {
+          expect(await repo.search(q), unorderedEquals(['hyphen', 'joined']), reason: q);
+        }
+        expect(await repo.search('home wifi'), ['hyphen']);
+        expect(await repo.search('9876543210'), ['other']);
+        expect(await repo.search('98765-43210'), ['other']);
+      }
+
+      await check();
+      // The way round for phones whose SQLite has no search index.
+      VaultDatabase.ftsAvailable = false;
+      addTearDown(() => VaultDatabase.ftsAvailable = true);
+      await check();
     });
 
     test('soft delete hides, undo restores, finish removes', () async {
