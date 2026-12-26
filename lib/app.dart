@@ -232,7 +232,7 @@ class _RootGateState extends ConsumerState<RootGate> {
   Type? _page, _before;
 
   /// Closes the pages over the sign-in gate once a sign-in ends, so it isn't
-  /// missed. A memory being added or changed stays, and so does a page that
+  /// missed. Anything being added or changed stays, and so does a page that
   /// can't be backed out of (a recovery key not saved yet). Saving still
   /// works there, on this phone; the rest closes when they're done with it.
   void _showGate(NavigatorState nav) {
@@ -240,7 +240,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     Route<dynamic>? kept;
     nav.popUntil((route) {
       if (route.isFirst) return true;
-      if (!isFlow(route) && route.popDisposition != RoutePopDisposition.doNotPop) return false;
+      if (!holdsEdits(route) && route.popDisposition != RoutePopDisposition.doNotPop) return false;
       kept = route;
       return true;
     });

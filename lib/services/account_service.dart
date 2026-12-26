@@ -129,12 +129,21 @@ abstract final class AccountService {
   static const _methodKey = 'account_method';
   static bool _googleReady = false;
 
+  /// Stand in for Firebase and Google, which tests can't start.
+  @visibleForTesting
+  static FirebaseAuth? firebaseForTesting;
+  @visibleForTesting
+  static GoogleSignIn? googleForTesting;
+
+  static FirebaseAuth get _firebase => firebaseForTesting ?? FirebaseAuth.instance;
+  static GoogleSignIn get _google => googleForTesting ?? GoogleSignIn.instance;
+
   /// The account on this phone, if someone signed in before.
   static Future<Account?> current() async {
     final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
     if (method == null) return null;
     await startFirebase();
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _firebase.currentUser;
     if (user == null) {
       // Signed out elsewhere, or the session was revoked.
       await SecureKeys.write(_methodKey, null);
@@ -159,7 +168,7 @@ abstract final class AccountService {
     await startFirebase();
     try {
       final user = switch (method) {
-        SignInMethod.apple => (await FirebaseAuth.instance.signInWithProvider(_apple())).user,
+        SignInMethod.apple => (await _firebase.signInWithProvider(_apple())).user,
         SignInMethod.google => (await _signInWithGoogle())?.user,
         SignInMethod.email => _verifiedEmailUser(),
       };
@@ -178,9 +187,26 @@ abstract final class AccountService {
   }
 
   static Future<void> signOut() async {
-    await FirebaseAuth.instance.signOut();
-    if (_googleReady) await GoogleSignIn.instance.signOut();
-    await SecureKeys.write(_methodKey, null);
+    await _firebase.signOut();
+    await _tidyUp(_google.signOut);
+  }
+
+  /// What's left once Firebase has signed out or deleted the account: Google's
+  /// own part, then how they signed in. The sign-in is over by then, so a step
+  /// that fails (Google's needs a connection) is only noted. Throwing would
+  /// keep the caller from erasing this phone's vault, with nobody signed in to
+  /// try again. A method left behind is forgotten by [current].
+  static Future<void> _tidyUp(Future<void> Function() google) async {
+    try {
+      if (_googleReady) await google();
+    } catch (e) {
+      debugPrint('google’s part of signing out failed: $e');
+    }
+    try {
+      await SecureKeys.write(_methodKey, null);
+    } catch (e) {
+      debugPrint('forgetting how they signed in failed: $e');
+    }
   }
 
   /// Deletes the account (AccountNotifier.delete then erases this phone). Asks the person to sign in
@@ -191,7 +217,7 @@ abstract final class AccountService {
     Future<void> Function(String uid)? beforeDelete,
     Future<String?> Function()? password,
   }) async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _firebase.currentUser;
     final method = SignInMethod.values.asNameMap()[await SecureKeys.read(_methodKey) ?? ''];
     if (user == null || method == null) {
       await SecureKeys.write(_methodKey, null);
@@ -215,8 +241,7 @@ abstract final class AccountService {
       }
       await beforeDelete?.call(user.uid);
       await user.delete();
-      if (_googleReady) await GoogleSignIn.instance.disconnect();
-      await SecureKeys.write(_methodKey, null);
+      await _tidyUp(_google.disconnect);
       return true;
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) return false;
@@ -234,11 +259,11 @@ abstract final class AccountService {
   static Future<void> _revokeApple(String? code) async {
     if (code == null) return;
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+      await _firebase.revokeTokenWithAuthorizationCode(code);
       return;
     }
     try {
-      await FirebaseAuth.instance.revokeTokenWithAuthorizationCode(code);
+      await _firebase.revokeTokenWithAuthorizationCode(code);
     } catch (e) {
       debugPrint('apple revoke skipped on this platform: $e');
     }
@@ -250,7 +275,7 @@ abstract final class AccountService {
 
   static Future<UserCredential?> _signInWithGoogle() async {
     final credential = await _googleCredential();
-    return credential == null ? null : FirebaseAuth.instance.signInWithCredential(credential);
+    return credential == null ? null : _firebase.signInWithCredential(credential);
   }
 
   static Future<OAuthCredential?> _googleCredential() async {
@@ -259,20 +284,20 @@ abstract final class AccountService {
       throw const AccountError('Google sign-in isn’t set up in this build yet.');
     }
     if (!_googleReady) {
-      await GoogleSignIn.instance.initialize(
+      await _google.initialize(
         clientId: defaultTargetPlatform == TargetPlatform.iOS ? iosClient : null,
         serverClientId: googleWebClientId,
       );
       _googleReady = true;
     }
-    final account = await GoogleSignIn.instance.authenticate();
+    final account = await _google.authenticate();
     final idToken = account.authentication.idToken;
     if (idToken == null) throw const AccountError('Google didn’t confirm the account. Try again.');
     return GoogleAuthProvider.credential(idToken: idToken);
   }
 
   static User _verifiedEmailUser() {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _firebase.currentUser;
     if (user == null) throw const AccountError('Sign in with your email again.');
     // An unverified address could belong to someone else, so it never gets a
     // vault. The email screens send the link and wait for it.

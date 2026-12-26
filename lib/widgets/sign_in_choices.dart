@@ -106,7 +106,8 @@ Future<bool> _askToErase(BuildContext context) => confirmDialog(
   title: 'Erase this phone’s vault?',
   message:
       'This phone holds another account’s vault. To sign in with a different account, it’s erased from this phone. '
-      'Anything that account hasn’t synced is lost.',
+      'Anything that account hasn’t synced is lost. If that account was deleted, this may be the only copy left, and '
+      'nobody can get it back.',
   confirm: 'Erase and sign in',
   destructive: true,
 );

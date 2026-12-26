@@ -24,22 +24,45 @@ abstract final class Haptics {
   static void error() => _ios ? HapticFeedback.errorNotification() : HapticFeedback.heavyImpact();
 }
 
+/// Closes [page] once a job started on it is done, handing back [result].
+///
+/// It may be gone by then: swiped away, or closed by the sign-in gate when a
+/// sign-in ends. A plain pop would then close whatever is on top instead, and
+/// a blank screen is all that's left if that's the app's first page.
+void closePage(NavigatorState nav, Route<Object?>? page, [Object? result]) {
+  if (page == null || !page.isActive) return;
+  page.isCurrent ? nav.pop(result) : nav.removeRoute(page, result);
+}
+
+/// For the route of a sheet, dialog or picker that someone is typing or
+/// choosing in. The sign-in gate leaves these open, as it does a memory being
+/// added (see `holdsEdits`), so whoever opens one must still be able to save
+/// what it returns once the page under it is gone.
+const editingRoute = RouteSettings(arguments: _Editing.inProgress);
+
+enum _Editing { inProgress }
+
+/// Whether [route] was opened with [editingRoute].
+bool isEditingRoute(Route<dynamic> route) => route.settings.arguments == _Editing.inProgress;
+
 /// A bottom sheet for a short task. On iOS it takes the system grabber and
 /// dim (see [AppTheme]) and is presented from the root, so one opened inside
 /// a flow sheet covers the screen like a native stacked sheet.
 ///
-/// One that counts as a [screen] of its own is reported as it opens.
+/// One that counts as a [screen] of its own is reported as it opens. One for
+/// typing or choosing something to save is [editing] (see [editingRoute]).
 Future<T?> showVSheet<T>(
   BuildContext context,
   WidgetBuilder builder, {
   bool isScrollControlled = false,
   AppScreen? screen,
+  bool editing = false,
 }) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: isScrollControlled,
     useRootNavigator: context.isCupertino,
-    routeSettings: RouteSettings(name: screen?.name),
+    routeSettings: RouteSettings(name: screen?.name, arguments: editing ? editingRoute.arguments : null),
     builder: builder,
   );
 }
@@ -55,7 +78,14 @@ Future<DateTime?> pickDate(
   required String title,
 }) async {
   if (!context.isCupertino) {
-    return showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last, helpText: title);
+    return showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      helpText: title,
+      routeSettings: editingRoute,
+    );
   }
   // The wheel asserts its start sits inside the range, to the second.
   final min = DateUtils.dateOnly(first), max = DateUtils.dateOnly(last);
@@ -78,7 +108,9 @@ Future<DateTime?> pickDate(
 
 /// Picks a time of day: the Material clock on Android, the time wheel on iOS.
 Future<TimeOfDay?> pickTime(BuildContext context, {required TimeOfDay initial, required String title}) async {
-  if (!context.isCupertino) return showTimePicker(context: context, initialTime: initial, helpText: title);
+  if (!context.isCupertino) {
+    return showTimePicker(context: context, initialTime: initial, helpText: title, routeSettings: editingRoute);
+  }
   var value = DateTime(2000, 1, 1, initial.hour, initial.minute);
   final done = await _showWheel(
     context,
@@ -97,6 +129,7 @@ Future<TimeOfDay?> pickTime(BuildContext context, {required TimeOfDay initial, r
 Future<bool> _showWheel(BuildContext context, {required String title, required Widget wheel}) async {
   final done = await showCupertinoModalPopup<bool>(
     context: context,
+    routeSettings: editingRoute,
     builder: (ctx) {
       final c = ctx.vc;
       final text = CupertinoTheme.of(ctx).textTheme;
@@ -170,6 +203,7 @@ Future<String?> showTextAlert(
 }) {
   return showCupertinoDialog<String>(
     context: context,
+    routeSettings: editingRoute,
     builder: (_) => _TextAlert(
       title: title,
       message: message,

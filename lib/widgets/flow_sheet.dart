@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../services/analytics.dart';
 import '../theme/app_theme.dart';
+import 'adaptive.dart';
 
 /// Opens a self-contained task (capture, scan, edit).
 ///
@@ -27,9 +28,11 @@ Future<T?> presentFlow<T>(BuildContext context, AppScreen screen, WidgetBuilder 
   );
 }
 
-/// Whether [route] is a flow, at any of its steps: a memory someone is adding
-/// or changing, which closing it for them would lose.
-bool isFlow(Route<dynamic> route) => route is _FlowSheetRoute || _flowScreens.contains(route.settings.name);
+/// Whether [route] holds something that closing it for someone would lose: a
+/// flow at any of its steps (a memory being added or changed), or a sheet,
+/// dialog or picker they're typing or choosing in ([editingRoute]).
+bool holdsEdits(Route<dynamic> route) =>
+    route is _FlowSheetRoute || _flowScreens.contains(route.settings.name) || isEditingRoute(route);
 
 final _flowScreens = {
   for (final s in const [AppScreen.quickCapture, AppScreen.scan, AppScreen.pdfImport, AppScreen.editor]) s.name,

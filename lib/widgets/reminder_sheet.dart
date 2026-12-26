@@ -42,6 +42,7 @@ Future<ReminderChoice?> showReminderSheet(
     ),
     isScrollControlled: true,
     screen: AppScreen.reminders,
+    editing: true,
   );
 }
 

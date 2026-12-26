@@ -21,15 +21,20 @@ them off with `AccountService.enabledForTesting`.
   notifier itself refuses, as well as the screens). Nobody is locked out.
 - **When a sign-in ends by itself**: Firebase signs a phone out when the password was changed or reset elsewhere, or
   when the account was turned off or deleted. While Vaulty is open, `AccountNotifier` hears of it from Firebase
-  (`AccountAuth.ended`), stops syncing and moves to the gate, closing the pages over it. A memory being added or
-  changed stays open and still saves on the phone, and so does a recovery key not saved yet; the gate shows once
-  they're done. While Vaulty is closed, the next start finds nobody signed in and shows the gate.
+  (`AccountAuth.ended`), stops syncing and moves to the gate, closing the pages over it. Anything being added or
+  changed stays open and still saves on the phone: a memory, and the sheets, dialogs and pickers people type or choose
+  in (opened with `editing`, see `holdsEdits` in [flow_sheet.dart](lib/widgets/flow_sheet.dart)). So does a recovery
+  key not saved yet. The gate shows once they're done. While Vaulty is closed, the next start finds nobody signed in
+  and shows the gate.
   - **Nothing on the phone is touched**: the items, their owner, the vault key and changes that haven't synced all
     stay. Signing back in to the same account opens the vault with no approval or recovery key, and sends what was
     waiting.
   - **The gate knows them** by the account recorded in the settings or as the vault's owner. It says their sign-in has
     ended and that their vault is still here, and "Continue with email" opens on Sign in. People from before accounts
     see it as before, with email on Create account.
+  - **The account may be gone.** Firebase doesn't say why a sign-in ended, so the gate allows for a deleted account,
+    which nobody can sign in to again. The same Google or Apple account then makes a new one, and the question before
+    erasing the old vault says this may be the only copy left.
   - **A phone still waiting for approval** meets the gate too, which then doesn't promise a vault that isn't there.
     Signing back in returns to the code, never past it.
   - **Reminders keep coming**, since the items are still on the phone. Tapping one opens nothing over the gate.
@@ -43,7 +48,8 @@ them off with `AccountService.enabledForTesting`.
 - **Signing out** (You → Account) syncs once more, then erases the vault from the phone: items, photos, PDFs, reminders, the
   sync records and the owner. If anything hasn't reached the account (the ledgers show unsent items, deletes or
   photos, or the last sync failed), it warns first. The app returns to onboarding's sign-in; the phone's settings
-  stay. Signing back in restores everything.
+  stay. Signing back in restores everything. Once Firebase has signed out (or deleted the account), Google's own step
+  failing doesn't stop the rest.
 - **You → Account** shows the account and opens a page to sync, approve phones, sign out or delete the account.
 - **Email and password** ([email_sign_in_screen.dart](lib/screens/email_sign_in_screen.dart),
   [email_auth.dart](lib/services/email_auth.dart)), the same Flutter code on Android and iPhone:

@@ -131,14 +131,14 @@ Future<Attachment?> pickPhoto(BuildContext context, {String? title}) async {
 /// Returns the person, or null when closed.
 Future<Tag?> showAddPersonSheet(BuildContext context) {
   if (blockedWhileReadOnly(context)) return Future.value();
-  return showVSheet<Tag>(context, (_) => const PersonSheet(), isScrollControlled: true);
+  return showVSheet<Tag>(context, (_) => const PersonSheet(), isScrollControlled: true, editing: true);
 }
 
 /// Changes a person's name and photo from their page. Returns the person as
 /// saved (another id when the new name merged them into someone), or null.
 Future<Tag?> showEditPersonSheet(BuildContext context, Tag person) {
   if (blockedWhileReadOnly(context)) return Future.value();
-  return showVSheet<Tag>(context, (_) => PersonSheet(person: person), isScrollControlled: true);
+  return showVSheet<Tag>(context, (_) => PersonSheet(person: person), isScrollControlled: true, editing: true);
 }
 
 /// Name and photo for a new person, or for [person] when editing.
@@ -254,6 +254,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
     // Still readable if the sheet closes while this saves.
     final container = ProviderScope.containerOf(context, listen: false);
     final nav = Navigator.of(context);
+    final sheet = ModalRoute.of(context);
     final toast = toaster(context);
     try {
       if (original == null) {
@@ -263,7 +264,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
         _dropUnused(keep: photo);
         HapticFeedback.mediumImpact();
         // Closed while saving: the page underneath stays where it is.
-        if (mounted) nav.pop(person);
+        closePage(nav, sheet, person);
         toast('Added $name', icon: G.people);
         return;
       }
@@ -287,7 +288,7 @@ class _PersonSheetState extends ConsumerState<PersonSheet> {
       _saved = true;
       _dropUnused(keep: photoChanged ? photo : null);
       HapticFeedback.mediumImpact();
-      if (mounted) nav.pop(Tag(id: id, name: name, kind: TagKind.person));
+      closePage(nav, sheet, Tag(id: id, name: name, kind: TagKind.person));
       if (id != original.id) toast('Merged into ${other?.name ?? name}', icon: G.people);
     } on ReadOnlyVault catch (e) {
       _saving = false;
