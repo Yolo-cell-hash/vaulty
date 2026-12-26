@@ -27,6 +27,14 @@ Future<T?> presentFlow<T>(BuildContext context, AppScreen screen, WidgetBuilder 
   );
 }
 
+/// Whether [route] is a flow, at any of its steps: a memory someone is adding
+/// or changing, which closing it for them would lose.
+bool isFlow(Route<dynamic> route) => route is _FlowSheetRoute || _flowScreens.contains(route.settings.name);
+
+final _flowScreens = {
+  for (final s in const [AppScreen.quickCapture, AppScreen.scan, AppScreen.pdfImport, AppScreen.editor]) s.name,
+};
+
 /// The page that took each one's place, for Android, where a flow is only
 /// pages and a replaced one counts as closed.
 final _next = Expando<Route<Object?>>();

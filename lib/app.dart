@@ -26,6 +26,7 @@ import 'state/usage_state.dart';
 import 'state/vault_state.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_lock.dart';
+import 'widgets/flow_sheet.dart';
 import 'widgets/splash_intro.dart';
 
 class VaultyApp extends ConsumerStatefulWidget {
@@ -87,7 +88,7 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
   }
 
   Future<void> _openFromNotification(ReminderTap tap) async {
-    if (!ref.read(settingsProvider).onboarded || await _awaitingApproval() || !mounted) return;
+    if (!ref.read(settingsProvider).onboarded || await _atTheDoor() || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = rootNavigatorKey.currentState;
       if (nav == null) return;
@@ -108,12 +109,14 @@ class _VaultyAppState extends ConsumerState<VaultyApp> {
     });
   }
 
-  /// Whether the app is on [ApproveThisPhoneScreen]. Nothing opens over that.
-  Future<bool> _awaitingApproval() async {
+  /// Whether the app is on [SignInGateScreen] or [ApproveThisPhoneScreen].
+  /// Nothing opens over those.
+  Future<bool> _atTheDoor() async {
     if (!AccountService.enabled) return false;
     try {
-      await ref.read(accountProvider.future);
-      return !await ref.read(vaultUnlockedProvider.future) && !ref.read(readOnlyProvider);
+      final signedIn = await ref.read(accountProvider.future) != null;
+      final unlocked = await ref.read(vaultUnlockedProvider.future);
+      return !(signedIn && unlocked) && !ref.read(readOnlyProvider);
     } catch (e) {
       debugPrint('checking the vault is unlocked failed: ${e.runtimeType}');
       return false;
@@ -228,6 +231,22 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// The kind of page that's up, and the one it took over from.
   Type? _page, _before;
 
+  /// Closes the pages over the sign-in gate once a sign-in ends, so it isn't
+  /// missed. A memory being added or changed stays, and so does a page that
+  /// can't be backed out of (a recovery key not saved yet). Saving still
+  /// works there, on this phone; the rest closes when they're done with it.
+  void _showGate(NavigatorState nav) {
+    if (!mounted || !nav.mounted || ref.read(accountProvider).value != null) return;
+    Route<dynamic>? kept;
+    nav.popUntil((route) {
+      if (route.isFirst) return true;
+      if (!isFlow(route) && route.popDisposition != RoutePopDisposition.doNotPop) return false;
+      kept = route;
+      return true;
+    });
+    kept?.popped.then((_) => _showGate(nav));
+  }
+
   @override
   Widget build(BuildContext context) {
     final onboarded = ref.watch(settingsProvider.select((s) => s.onboarded));
@@ -240,6 +259,13 @@ class _RootGateState extends ConsumerState<RootGate> {
       child = const HomeShell();
     } else {
       final account = ref.watch(accountProvider);
+      ref.listen(accountProvider, (before, now) {
+        // Signing out and deleting the account go back to onboarding first,
+        // and close their own pages.
+        if (before?.value == null || now.value != null || !ref.read(settingsProvider).onboarded) return;
+        final nav = Navigator.of(context);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showGate(nav));
+      });
       if (!account.hasValue && account.isLoading) {
         // A moment at launch, under the intro.
         child = const SizedBox.shrink(key: ValueKey('account'));

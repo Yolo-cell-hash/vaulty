@@ -781,6 +781,9 @@ class _Auth implements AccountAuth {
       signedIn ? Account(uid: uid, method: SignInMethod.google, email: 'sam@example.com') : null;
 
   @override
+  Stream<void> ended() => const Stream.empty();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

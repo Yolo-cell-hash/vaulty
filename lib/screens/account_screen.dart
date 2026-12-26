@@ -101,17 +101,19 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       confirm: 'Make new key',
     );
     if (!ok || !mounted) return;
+    final uid = ref.read(accountProvider).value?.uid;
+    if (uid == null) return;
     final nav = Navigator.of(context);
     final toast = toaster(context);
+    final notifier = ref.read(accountProvider.notifier);
     final RecoveryKey recovery;
     try {
-      recovery = await ref.read(accountProvider.notifier).newRecoveryKey();
+      recovery = await notifier.newRecoveryKey();
     } on AccountError catch (e) {
       toast(e.message, icon: G.warning);
       return;
     }
-    final uid = ref.read(accountProvider).value?.uid;
-    final keychainCopy = uid != null && await VaultKeyStore.hasKeychainCopy(uid);
+    final keychainCopy = await VaultKeyStore.hasKeychainCopy(uid);
     if (!mounted) return;
     await nav.push(
       screenRoute<bool>(
@@ -119,7 +121,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         (_) => RecoveryKeyScreen(
           recovery: recovery,
           keychainCopy: keychainCopy,
-          onSaved: ref.read(accountProvider.notifier).recoveryKeySaved,
+          onSaved: () => notifier.recoveryKeySaved(uid),
         ),
         fullscreenDialog: true,
       ),

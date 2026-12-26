@@ -428,6 +428,7 @@ void main() {
       await pumpApp(tester);
       expect(find.byType(SignInGateScreen), findsOneWidget);
       expect(find.byType(HomeShell), findsNothing);
+      expect(find.textContaining('Vaulty now keeps an encrypted copy'), findsOneWidget);
       expect(find.text('Continue with email'), findsOneWidget);
       // Online: signing in is the way in.
       expect(find.text('Open my vault read-only'), findsNothing);
@@ -839,6 +840,9 @@ class _Auth implements AccountAuth {
     Future<void> Function(String uid)? beforeDelete,
     Future<String?> Function()? password,
   }) async => true;
+
+  @override
+  Stream<void> ended() => const Stream.empty();
 }
 
 /// Sync, counted rather than run.

@@ -175,6 +175,24 @@ void main() {
       await _finish(tester);
     }, variant: both);
 
+    testWidgets('the sign-in ending there, and signing in again', (tester) async {
+      final container = await relaunch(tester);
+      expectStillAsking(tester);
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(SignInGateScreen), findsOneWidget);
+      expect(find.byType(HomeShell, skipOffstage: false), findsNothing);
+      expect(find.textContaining('to finish opening your vault on this phone'), findsOneWidget);
+      expect(find.textContaining('Your vault is still on this phone'), findsNothing, reason: 'it never was');
+
+      auth.next = account;
+      await tester.runAsync(() => container.read(accountProvider.notifier).signIn(SignInMethod.google));
+      await _settle(tester);
+      expect(container.read(accountProvider).value, account);
+      expectStillAsking(tester);
+      await _finish(tester);
+    }, variant: both);
+
     testWidgets('a button', (tester) async {
       await signIn(tester);
       expect(find.bySemanticsLabel('Not now'), findsNothing);
@@ -421,6 +439,20 @@ void main() {
       await _finish(tester);
     });
 
+    testWidgets('is told when the sign-in ends while looking at them', (tester) async {
+      await addMine(tester);
+      final container = await relaunch(tester);
+      container.read(readOnlyProvider.notifier).set(true);
+      await _settle(tester);
+      expect(find.byType(HomeShell), findsOneWidget);
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(container.read(accountProvider).value, isNull);
+      expect(find.byType(SignInGateScreen), findsOneWidget);
+      expect(find.byType(HomeShell), findsNothing);
+      await _finish(tester);
+    });
+
     testWidgets('isn’t offered that when there’s nothing here to look at', (tester) async {
       await relaunch(tester);
       expect(find.text('Open this phone’s items read-only'), findsNothing);
@@ -428,11 +460,9 @@ void main() {
     });
   });
 
-  // The tap comes right as the app starts, before it knows who is signed in.
-  for (final approved in [false, true]) {
-    testWidgets('a tapped reminder ${approved ? 'opens its item once approved' : 'opens nothing over the code'}', (
-      tester,
-    ) async {
+  group('a tapped reminder', () {
+    /// The tap comes right as the app starts, before it knows who's signed in.
+    Future<void> tapReminder(WidgetTester tester, Future<ProviderContainer> Function() launch) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       FlutterLocalNotificationsPlatform.instance = AndroidFlutterLocalNotificationsPlugin();
       const channel = MethodChannel('dexterous.com/flutter/local_notifications');
@@ -440,9 +470,7 @@ void main() {
       messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'initialize' ? true : null);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await tester.runAsync(NotificationService.init);
-      if (approved) await tester.runAsync(() => VaultKeyStore.saveDeviceKey('u1', vaultKey));
-
-      await relaunch(tester, app: const VaultyApp(), settle: false);
+      await launch();
       await messenger.handlePlatformMessage(
         channel.name,
         const StandardMethodCodec().encodeMethodCall(
@@ -455,12 +483,44 @@ void main() {
         (_) {},
       );
       await _settle(tester);
-      expect(find.byType(MemoryDetailScreen), approved ? findsOneWidget : findsNothing);
-      if (!approved) expectStillAsking(tester);
       debugDefaultTargetPlatformOverride = null;
+    }
+
+    testWidgets('opens nothing over the code', (tester) async {
+      await tapReminder(tester, () => relaunch(tester, app: const VaultyApp(), settle: false));
+      expect(find.byType(MemoryDetailScreen), findsNothing);
+      expectStillAsking(tester);
       await _finish(tester);
     });
-  }
+
+    testWidgets('opens its item once approved', (tester) async {
+      await tester.runAsync(() => VaultKeyStore.saveDeviceKey('u1', vaultKey));
+      await tapReminder(tester, () => relaunch(tester, app: const VaultyApp(), settle: false));
+      expect(find.byType(MemoryDetailScreen), findsOneWidget);
+      await _finish(tester);
+    });
+
+    // Reminders keep coming after a sign-in ends: the items are still here.
+    for (final readOnly in [false, true]) {
+      testWidgets(readOnly ? 'opens its item in the read-only vault' : 'opens nothing over the sign-in gate', (
+        tester,
+      ) async {
+        await tapReminder(tester, () async {
+          final container = await open(
+            tester,
+            const AppSettings(onboarded: true, owner: 'u1'),
+            app: const VaultyApp(),
+            settle: readOnly,
+          );
+          if (readOnly) container.read(readOnlyProvider.notifier).set(true);
+          return container;
+        });
+        expect(find.byType(MemoryDetailScreen), readOnly ? findsOneWidget : findsNothing);
+        expect(find.byType(SignInGateScreen), readOnly ? findsNothing : findsOneWidget);
+        await _finish(tester);
+      });
+    }
+  });
 
   group('something shared from another app waits', () {
     late _Inbox inbox;
@@ -527,6 +587,17 @@ class _Auth implements AccountAuth {
 
   @override
   Future<Account?> signIn(SignInMethod method) async => signedIn = next;
+
+  final _nobody = StreamController<void>.broadcast();
+
+  /// The password was changed on another phone, and Firebase just found out.
+  void endElsewhere() {
+    signedIn = null;
+    _nobody.add(null);
+  }
+
+  @override
+  Stream<void> ended() => _nobody.stream;
 
   /// Holds signing out up until it completes.
   Completer<void>? signingOut;

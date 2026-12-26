@@ -110,8 +110,9 @@ SQLCipher database stays the source of truth.
   another of the person's phones, from the phone maker's encrypted keychain, or from the recovery key, never from us.
   Lose all three and nobody, us included, can get it back.
 - **Required.** Everyone signs in: new people during onboarding, people from before accounts at a sign-in gate on
-  their next open (offline, they can open the vault read-only). Signing out erases the phone; the account keeps the
-  encrypted vault. A build can leave accounts out with `--dart-define=ACCOUNTS=false` (`AccountService.enabled`).
+  their next open (offline, they can open the vault read-only). The same gate shows when a sign-in ends by itself,
+  after a password change on another phone, say; the vault stays on the phone. Signing out erases the phone; the
+  account keeps the encrypted vault. A build can leave accounts out with `--dart-define=ACCOUNTS=false` (`AccountService.enabled`).
 - **What the server holds today:** one Firestore record per account at `vaults/{uid}` (in `asia-south1`) with the
   vault key sealed under the recovery key, short-lived device approval requests, and each item sealed on the phone
   at `vaults/{uid}/items/{itemId}` (a version number, an update time and two sealed boxes, or a tombstone for a
@@ -282,7 +283,8 @@ providers each platform offers. `test/email_sign_in_test.dart` covers email sign
 sign-in, confirming the email, resending the link, password reset that never reveals who has an account, error
 messages, and the password prompt for deleting an account. `test/change_password_test.dart` covers changing the
 password: who is offered it, confirming the current one first, dropped connections, and the vault staying put on this
-phone and on one it signs out.
+phone and on one it signs out. `test/sign_in_ended_test.dart` covers a sign-in that ends by itself: the sign-in gate
+taking over while the app is open, everything staying on the phone, signing back in, and what must not count as one.
 
 `test/share_inbox_test.dart` covers sharing: damaged shares, limits that match in Kotlin, Swift and Dart, waiting for the
 lock, the launch intro and sign-in, several shares in a row, and one that keeps closing the app.

@@ -24,6 +24,7 @@ class ChangePasswordSheet extends ConsumerStatefulWidget {
 class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
   final _current = TextEditingController();
   final _next = TextEditingController();
+  final _nextFocus = FocusNode();
   String? _currentProblem;
   String? _nextProblem;
   String? _problem;
@@ -33,6 +34,7 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
   void dispose() {
     _current.dispose();
     _next.dispose();
+    _nextFocus.dispose();
     super.dispose();
   }
 
@@ -51,6 +53,7 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
     if (_busy || !_checkFields()) return;
     final auth = ref.read(emailAuthProvider);
     final nav = Navigator.of(context);
+    final sheet = ModalRoute.of(context);
     final toast = toaster(context);
     setState(() {
       _busy = true;
@@ -65,18 +68,18 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
       debugPrint('changing the password failed: $e');
       problem = 'Something went wrong. Try again in a moment.';
     }
+    // Not once it's been swiped away, even if it's still sliding off: closing
+    // it again would close the page underneath.
+    final open = sheet?.isCurrent ?? false;
     if (problem == null) {
       Haptics.success();
-      // Swiped away meanwhile: the page underneath stays where it is.
-      if (mounted) {
-        TextInput.finishAutofillContext();
-        nav.pop();
-      }
+      if (mounted) TextInput.finishAutofillContext();
+      if (open) nav.pop();
       toast('Password changed');
       return;
     }
     Haptics.error();
-    if (mounted) {
+    if (mounted && open) {
       setState(() {
         _busy = false;
         _problem = problem;
@@ -93,6 +96,9 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
       child: SafeArea(
         child: SingleChildScrollView(
           child: AutofillGroup(
+            // Closed without changing it: a password manager would otherwise
+            // offer to save one that was never used.
+            onDisposeAction: AutofillContextAction.cancel,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -125,12 +131,15 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
                   readOnly: _busy,
                   autofocus: true,
                   action: TextInputAction.next,
+                  // On its own, Next would stop at the eye button.
+                  onEditingComplete: _nextFocus.requestFocus,
                   onChanged: () => _currentProblem != null ? setState(() => _currentProblem = null) : null,
                 ),
                 const SizedBox(height: 12),
                 _PasswordField(
                   key: const Key('new-password-field'),
                   controller: _next,
+                  focusNode: _nextFocus,
                   label: 'New password',
                   hint: AutofillHints.newPassword,
                   helper: 'At least $minPasswordLength characters',
@@ -164,6 +173,8 @@ class _PasswordField extends StatefulWidget {
     required this.onChanged,
     this.helper,
     this.autofocus = false,
+    this.focusNode,
+    this.onEditingComplete,
     this.onSubmitted,
   });
 
@@ -176,6 +187,8 @@ class _PasswordField extends StatefulWidget {
   final bool autofocus;
   final TextInputAction action;
   final VoidCallback onChanged;
+  final FocusNode? focusNode;
+  final VoidCallback? onEditingComplete;
   final VoidCallback? onSubmitted;
 
   @override
@@ -188,6 +201,7 @@ class _PasswordFieldState extends State<_PasswordField> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: widget.controller,
+    focusNode: widget.focusNode,
     autofocus: widget.autofocus,
     readOnly: widget.readOnly,
     obscureText: !_show,
@@ -207,6 +221,7 @@ class _PasswordFieldState extends State<_PasswordField> {
       ),
     ),
     onChanged: (_) => widget.onChanged(),
+    onEditingComplete: widget.onEditingComplete,
     onSubmitted: widget.onSubmitted == null ? null : (_) => widget.onSubmitted!(),
   );
 }
