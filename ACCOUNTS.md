@@ -30,6 +30,9 @@ them off with `AccountService.enabledForTesting`.
   - **The gate knows them** by the account recorded in the settings or as the vault's owner. It says their sign-in has
     ended and that their vault is still here, and "Continue with email" opens on Sign in. People from before accounts
     see it as before, with email on Create account.
+  - **A phone still waiting for approval** meets the gate too, which then doesn't promise a vault that isn't there.
+    Signing back in returns to the code, never past it.
+  - **Reminders keep coming**, since the items are still on the phone. Tapping one opens nothing over the gate.
   - **What doesn't count**: being offline, App Check or the rules refusing a sync, and the person's own sign-in,
     sign-out or account deletion. Only Firebase having nobody signed in does.
 - **Whose vault it is**: the phone's database records the account that owns it (`vault_meta`, schema v9,
