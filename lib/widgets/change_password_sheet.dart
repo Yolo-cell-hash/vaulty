@@ -51,6 +51,7 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
     if (_busy || !_checkFields()) return;
     final auth = ref.read(emailAuthProvider);
     final nav = Navigator.of(context);
+    final sheet = ModalRoute.of(context);
     final toast = toaster(context);
     setState(() {
       _busy = true;
@@ -65,18 +66,18 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
       debugPrint('changing the password failed: $e');
       problem = 'Something went wrong. Try again in a moment.';
     }
+    // Not once it's been swiped away, even if it's still sliding off: closing
+    // it again would close the page underneath.
+    final open = sheet?.isCurrent ?? false;
     if (problem == null) {
       Haptics.success();
-      // Swiped away meanwhile: the page underneath stays where it is.
-      if (mounted) {
-        TextInput.finishAutofillContext();
-        nav.pop();
-      }
+      if (mounted) TextInput.finishAutofillContext();
+      if (open) nav.pop();
       toast('Password changed');
       return;
     }
     Haptics.error();
-    if (mounted) {
+    if (mounted && open) {
       setState(() {
         _busy = false;
         _problem = problem;
@@ -93,6 +94,9 @@ class _ChangePasswordSheetState extends ConsumerState<ChangePasswordSheet> {
       child: SafeArea(
         child: SingleChildScrollView(
           child: AutofillGroup(
+            // Closed without changing it: a password manager would otherwise
+            // offer to save one that was never used.
+            onDisposeAction: AutofillContextAction.cancel,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

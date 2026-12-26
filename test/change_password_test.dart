@@ -205,6 +205,50 @@ void main() {
       });
     }
 
+    for (final fails in [false, true]) {
+      testWidgets('still sliding away when it ${fails ? 'fails' : 'works'}, says so, and closes nothing else', (
+        tester,
+      ) async {
+        auth.hold = Completer<void>();
+        if (fails) auth.failWith = const AccountError('That isn’t your current password.');
+        await open(tester);
+        await _fill(tester, current: 'old password', next: 'new password');
+        await tester.tap(_button);
+        await tester.pump();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.byType(ChangePasswordSheet), findsOneWidget, reason: 'on its way out');
+        auth.hold!.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(ChangePasswordSheet), findsNothing);
+        expect(find.text('go'), findsOneWidget);
+        expect(find.text(fails ? 'That isn’t your current password.' : 'Password changed'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a password manager is offered the new password only once it’s in place', (tester) async {
+      List<Object?> offered() => [
+        for (final call in tester.testTextInput.log)
+          if (call.method == 'TextInput.finishAutofillContext') call.arguments,
+      ];
+      await open(tester);
+      await _fill(tester, current: 'old password', next: 'new password');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChangePasswordSheet), findsNothing);
+      expect(offered(), [false], reason: 'closed without changing it');
+
+      tester.testTextInput.log.clear();
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      await _fill(tester, current: 'old password', next: 'new password');
+      await _submit(tester);
+      expect(offered().first, isTrue);
+    });
+
     testWidgets('each password shows only when its own eye is tapped', (tester) async {
       await open(tester);
       bool hidden(String key) => tester
