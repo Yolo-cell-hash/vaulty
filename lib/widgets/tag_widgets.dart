@@ -118,7 +118,12 @@ class PeopleStrip extends StatelessWidget {
 
 /// Pick an existing person/tag or create one.
 Future<Tag?> pickTag(BuildContext context, {required TagKind kind, List<Tag> exclude = const []}) {
-  return showVSheet<Tag>(context, (_) => _TagPickerSheet(kind: kind, exclude: exclude), isScrollControlled: true);
+  return showVSheet<Tag>(
+    context,
+    (_) => _TagPickerSheet(kind: kind, exclude: exclude),
+    isScrollControlled: true,
+    editing: true,
+  );
 }
 
 class _TagPickerSheet extends ConsumerStatefulWidget {

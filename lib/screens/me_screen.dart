@@ -377,6 +377,8 @@ class MeScreen extends ConsumerWidget {
   }
 
   Future<void> _editName(BuildContext context, WidgetRef ref, String current) async {
+    // Read now: the sign-in gate can take this page's place meanwhile.
+    final settings = ref.read(settingsProvider.notifier);
     if (context.isCupertino) {
       final name = await showTextAlert(
         context,
@@ -387,13 +389,14 @@ class MeScreen extends ConsumerWidget {
         maxLength: 24,
         allowEmpty: true,
       );
-      if (name != null) await ref.read(settingsProvider.notifier).change((s) => s.copyWith(name: name.trim()));
+      if (name != null) await settings.change((s) => s.copyWith(name: name.trim()));
       return;
     }
     final ctrl = TextEditingController(text: current);
     final name = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      routeSettings: editingRoute,
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(Space.page, 0, Space.page, MediaQuery.viewInsetsOf(ctx).bottom + 16),
         child: SafeArea(
@@ -422,7 +425,7 @@ class MeScreen extends ConsumerWidget {
       ),
     );
     if (name != null) {
-      await ref.read(settingsProvider.notifier).change((s) => s.copyWith(name: name.trim()));
+      await settings.change((s) => s.copyWith(name: name.trim()));
     }
   }
 

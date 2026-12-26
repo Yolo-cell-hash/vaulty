@@ -178,9 +178,11 @@ class _SwipeToArchive extends ConsumerWidget {
 
   Future<void> _renew(BuildContext context, WidgetRef ref) async {
     final toast = toaster(context);
+    // Read now: the sign-in gate can take this page's place meanwhile.
+    final vault = ref.read(vaultProvider.notifier);
     final date = await showRenewSheet(context, memory);
     if (date != null) {
-      await ref.read(vaultProvider.notifier).renew(memory, date);
+      await vault.renew(memory, date);
       toast('Renewed until ${dateFmt.format(date)}');
       if (context.mounted) ReviewService.maybeAsk(ref);
     }

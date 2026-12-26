@@ -52,6 +52,7 @@ class _TagScreenState extends ConsumerState<TagScreen> {
         : await showModalBottomSheet<String>(
             context: context,
             isScrollControlled: true,
+            routeSettings: editingRoute,
             builder: (_) => _RenameSheet(tag: tag),
           );
     if (name == null || !mounted) return;
@@ -86,8 +87,9 @@ class _TagScreenState extends ConsumerState<TagScreen> {
     );
     if (!ok || !mounted) return;
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     await ref.read(vaultProvider.notifier).deleteTag(tag.id);
-    nav.pop();
+    closePage(nav, page);
   }
 
   void _add(Tag tag) {

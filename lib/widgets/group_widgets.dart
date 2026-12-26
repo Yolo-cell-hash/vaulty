@@ -102,6 +102,7 @@ Future<String?> askGroupName(
       : await showModalBottomSheet<String>(
           context: context,
           isScrollControlled: true,
+          routeSettings: editingRoute,
           builder: (_) => _GroupNameSheet(title: title, initial: initial, message: message, confirm: confirm),
         );
   if (raw == null) return null;
@@ -260,7 +261,7 @@ Set<String> currentPicks(WidgetRef ref, String personId) => {
 /// Sets which groups [person] is in, from their page.
 Future<void> showPersonGroupsSheet(BuildContext context, Tag person) {
   if (blockedWhileReadOnly(context)) return Future.value();
-  return showVSheet<void>(context, (_) => PersonGroupsSheet(person: person), isScrollControlled: true);
+  return showVSheet<void>(context, (_) => PersonGroupsSheet(person: person), isScrollControlled: true, editing: true);
 }
 
 class PersonGroupsSheet extends ConsumerStatefulWidget {
@@ -281,12 +282,13 @@ class _PersonGroupsSheetState extends ConsumerState<PersonGroupsSheet> {
     setState(() => _saving = true);
     final vault = ref.read(vaultProvider.notifier);
     final nav = Navigator.of(context);
+    final sheet = ModalRoute.of(context);
     final toast = toaster(context);
     try {
       final ids = await resolveGroupPicks(vault, _picked);
       await vault.setPersonGroups(widget.person, ids);
       HapticFeedback.mediumImpact();
-      if (mounted) nav.pop();
+      closePage(nav, sheet);
     } on ReadOnlyVault catch (e) {
       if (mounted) setState(() => _saving = false);
       toast(e.message, icon: G.lock);

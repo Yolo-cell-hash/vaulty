@@ -136,11 +136,12 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
                     const SizedBox(height: 10),
                     Text(
                       _unapproved
-                          ? 'This can happen after your password is changed or reset. Sign in to the same account to '
-                                'finish opening your vault on this phone.'
+                          ? 'This can happen after your password is changed or reset, or your account is deleted. If '
+                                'you still have the account, sign in to it to finish opening your vault on this phone.'
                           : _returning
-                          ? 'This can happen after your password is changed or reset. Your vault is still on this '
-                                'phone. Sign in to the same account to open it again.'
+                          ? 'This can happen after your password is changed or reset, or your account is deleted. Your '
+                                'vault is still on this phone. If you still have the account, sign in to it to open '
+                                'your vault again.'
                           : 'Vaulty now keeps an encrypted copy of your vault in your account, so losing this phone '
                                 'doesn’t mean losing it. Everything already here stays, and goes up once you sign in.',
                       style: context.type.bodySoft,
@@ -149,7 +150,10 @@ class _SignInGateScreenState extends ConsumerState<SignInGateScreen> {
                     if (_returning) ...[
                       const FeatureLine(glyph: G.phone, text: 'Nothing was erased from this phone'),
                       if (!_unapproved)
-                        const FeatureLine(glyph: G.upload, text: 'Changes that haven’t synced go up once you sign in'),
+                        const FeatureLine(
+                          glyph: G.upload,
+                          text: 'Changes that haven’t synced go up once you’re back in',
+                        ),
                     ] else ...const [
                       FeatureLine(glyph: G.lock, text: 'Encrypted on this phone first, so we can’t read it'),
                       FeatureLine(glyph: G.phone, text: 'Use it on more than one phone'),

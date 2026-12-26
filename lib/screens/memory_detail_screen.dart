@@ -131,9 +131,10 @@ class _MemoryDetailScreenState extends ConsumerState<MemoryDetailScreen> {
     if (!mounted || blockedWhileReadOnly(context)) return;
     final notifier = ref.read(vaultProvider.notifier);
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     final toast = toaster(context);
     await notifier.setArchived(m.id, !m.isArchived);
-    nav.pop();
+    closePage(nav, page);
     toast(m.isArchived ? 'Restored “${m.title}”' : 'Archived “${m.title}”', icon: G.archive);
   }
 

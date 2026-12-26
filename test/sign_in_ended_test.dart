@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,7 @@ import 'package:vaulty/models/memory.dart';
 import 'package:vaulty/screens/account_screen.dart';
 import 'package:vaulty/screens/capture/quick_capture_screen.dart';
 import 'package:vaulty/screens/email_sign_in_screen.dart';
+import 'package:vaulty/screens/enter_recovery_key_screen.dart';
 import 'package:vaulty/screens/home_shell.dart';
 import 'package:vaulty/screens/memory_editor_screen.dart';
 import 'package:vaulty/screens/recovery_key_screen.dart';
@@ -35,7 +38,11 @@ import 'package:vaulty/state/account_state.dart';
 import 'package:vaulty/state/sync_state.dart';
 import 'package:vaulty/state/vault_state.dart';
 import 'package:vaulty/theme/app_theme.dart';
+import 'package:vaulty/widgets/adaptive.dart';
+import 'package:vaulty/widgets/common.dart';
 import 'package:vaulty/widgets/flow_sheet.dart';
+import 'package:vaulty/widgets/group_widgets.dart';
+import 'package:vaulty/widgets/person_widgets.dart';
 import 'package:vaulty/widgets/splash_intro.dart';
 
 /// Firebase ends this phone's sign-in from elsewhere, as it does within an
@@ -378,6 +385,190 @@ void main() {
       await _finish(tester);
     }, variant: _phones);
 
+    /// Reads the vault as it is on this phone.
+    Future<List<Memory>> onThisPhone(WidgetTester tester, ProviderContainer c) async =>
+        (await tester.runAsync(() => c.read(vaultProvider.notifier).snapshot()))!;
+
+    for (final right in [true, false]) {
+      testWidgets('stays when a ${right ? 'right' : 'wrong'} recovery key is checked after it took over', (
+        tester,
+      ) async {
+        // This phone isn't approved yet, so it asks for the key.
+        await tester.runAsync(() => VaultKeyStore.forgetDeviceKey('u1'));
+        final key = RecoveryKey.generate();
+        vaults.boxes['u1'] = (await tester.runAsync(() => VaultCrypto.sealVaultKey(vaultKey, key, uid: 'u1')))!;
+        await pumpApp(tester);
+        unawaited(
+          navigator(tester).push(screenRoute<bool>(AppScreen.enterRecoveryKey, (_) => const EnterRecoveryKeyScreen())),
+        );
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), (right ? key : RecoveryKey.generate()).formatted);
+        vaults.hold = Completer<void>();
+        await tester.tap(find.text('Unlock'));
+        await tester.pump();
+
+        auth.endElsewhere();
+        await _settle(tester);
+        expect(find.byType(EnterRecoveryKeyScreen), findsNothing);
+        expect(find.byType(SignInGateScreen), findsOneWidget);
+        vaults.hold!.complete();
+        await _settle(tester);
+        await _settle(tester);
+        expect(find.byType(SignInGateScreen), findsOneWidget, reason: 'closing it would leave a blank screen');
+        expect(find.text('Vault unlocked'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await _finish(tester);
+      });
+    }
+
+    testWidgets('waits for a person being added, who still saves', (tester) async {
+      await pumpApp(tester);
+      unawaited(showAddPersonSheet(tester.element(find.byType(HomeShell))));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField).last, 'Grandma Rose');
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(PersonSheet), findsOneWidget);
+      expect(find.text('Grandma Rose'), findsWidgets);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.byType(PersonSheet), findsNothing);
+      expectReturningGate();
+      final people = await tester.runAsync(() => repository.loadTags());
+      expect(people!.map((t) => t.name), ['Grandma Rose']);
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('waits for a person being added over a memory, and then for the memory', (tester) async {
+      await pumpApp(tester);
+      unawaited(
+        presentFlow<void>(
+          tester.element(find.byType(HomeShell)),
+          AppScreen.editor,
+          (_) => MemoryEditorScreen(initial: item('n'), isNew: true),
+        ),
+      );
+      await _settle(tester);
+      unawaited(showAddPersonSheet(tester.element(find.byType(MemoryEditorScreen))));
+      await _settle(tester);
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(PersonSheet), findsOneWidget);
+      navigator(tester).pop();
+      await _settle(tester);
+      expect(find.byType(PersonSheet), findsNothing);
+      expect(find.byType(MemoryEditorScreen), findsOneWidget);
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('waits for a renewal, which still saves with the page under it gone', (tester) async {
+      final container = await pumpApp(tester);
+      final soon = DateUtils.dateOnly(DateTime.now().add(const Duration(days: 20)));
+      await tester.runAsync(
+        () => container.read(vaultProvider.notifier).save(item('a').copyWith(title: 'Car insurance', expiryDate: soon)),
+      );
+      await _settle(tester);
+      await tester.tap(find.text('Radar'));
+      await _settle(tester);
+      await tester.drag(find.text('Car insurance').last, const Offset(400, 0));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.text('Save new date'), findsOneWidget);
+
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(HomeShell), findsNothing);
+      expect(find.text('Save new date'), findsOneWidget);
+      await tester.tap(find.text('+ 2 years'));
+      await tester.pump();
+      await tester.tap(find.text('Save new date'));
+      await _settle(tester);
+      await _settle(tester);
+      expectReturningGate();
+      expect((await onThisPhone(tester, container)).single.expiryDate!.year, soon.year + 2);
+      expect(tester.takeException(), isNull);
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('waits for their name being changed, which still saves', (tester) async {
+      final container = await pumpApp(tester);
+      await tester.tap(find.text('You'));
+      await _settle(tester);
+      await tester.tap(find.byWidgetPredicate((w) => w is VIconButton && w.label == 'Edit name'));
+      await _settle(tester);
+      final field = defaultTargetPlatform == TargetPlatform.iOS
+          ? find.byType(CupertinoTextField)
+          : find.byType(TextField);
+      await tester.enterText(field.last, 'Samira');
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.text('Samira'), findsWidgets);
+      await tester.tap(find.text('Save'));
+      await _settle(tester);
+      await _settle(tester);
+      expectReturningGate();
+      expect(container.read(settingsProvider).name, 'Samira');
+      expect(tester.takeException(), isNull);
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('waits for a date being picked', (tester) async {
+      await pumpApp(tester);
+      DateTime? picked;
+      final day = DateTime(2031, 3, 3);
+      unawaited(
+        pickDate(
+          tester.element(find.byType(HomeShell)),
+          initial: day,
+          first: DateTime(2030),
+          last: DateTime(2032),
+          title: 'Pick a date',
+        ).then((d) => picked = d),
+      );
+      await _settle(tester);
+      auth.endElsewhere();
+      await _settle(tester);
+      await tester.tap(find.text(defaultTargetPlatform == TargetPlatform.iOS ? 'Done' : 'OK'));
+      await _settle(tester);
+      expect(picked, day);
+      expectReturningGate();
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('doesn’t wait for a sheet with nothing typed in it', (tester) async {
+      await pumpApp(tester);
+      unawaited(showGroupsSheet(tester.element(find.byType(HomeShell))));
+      await _settle(tester);
+      expect(find.byType(GroupsSheet), findsOneWidget);
+      auth.endElsewhere();
+      await _settle(tester);
+      expect(find.byType(GroupsSheet), findsNothing);
+      expectReturningGate();
+      await _finish(tester);
+    }, variant: _phones);
+
+    testWidgets('promises the vault back only to someone who still has the account', (tester) async {
+      final container = await pumpApp(tester);
+      await tester.runAsync(() => container.read(vaultProvider.notifier).save(item('a')));
+      auth.endElsewhere();
+      await _settle(tester);
+      expectReturningGate();
+      expect(find.textContaining('or your account is deleted'), findsOneWidget);
+      expect(find.textContaining('If you still have the account'), findsOneWidget);
+
+      // Deleted on another phone: the same Google account makes a new one.
+      auth.next = const Account(uid: 'u9', method: SignInMethod.google, email: 'sam@example.com');
+      await tester.tap(find.text('Continue with Google'));
+      await _settle(tester);
+      expect(find.textContaining('this may be the only copy left'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await _settle(tester);
+      expect(await onThisPhone(tester, container), hasLength(1));
+      await _finish(tester);
+    });
+
     testWidgets('waits for a recovery key to be saved, since it’s shown only once', (tester) async {
       // An account with no vault yet: signing in makes one, and its key.
       auth.signedIn = null;
@@ -509,11 +700,20 @@ class _VaultServer extends Fake implements VaultServer {
   final boxes = <String, Uint8List>{};
   bool offline = false;
 
+  /// Holds the answer about the vault up until it completes.
+  Completer<void>? hold;
+
   @override
   Future<Uint8List?> recoveryBox(String uid) async {
+    await hold?.future;
     if (offline) throw StateError('offline');
     return boxes[uid];
   }
+
+  /// Nobody to approve this phone: only the recovery key opens the vault.
+  @override
+  Future<String> requestApproval(String uid, {required Uint8List publicKey, required String device}) async =>
+      throw const AccountError('No connection.');
 
   @override
   Future<bool> createVault(String uid, Uint8List recoveryBox) async {

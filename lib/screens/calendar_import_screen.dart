@@ -110,13 +110,15 @@ class _CalendarImportScreenState extends ConsumerState<CalendarImportScreen> {
         if (_picked.contains(c.event.id)) c.memory,
     ];
     if (memories.isEmpty) return;
+    final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     setState(() => _busy = true);
     await ref.read(vaultProvider.notifier).saveAll(memories);
     Analytics.track(UsageEvent.calendarImported(picked: memories.length));
     if (!mounted) return;
     Haptics.success();
     final toast = toaster(context);
-    Navigator.pop(context);
+    closePage(nav, page);
     toast('Imported ${memories.length} ${memories.length == 1 ? 'date' : 'dates'}', icon: G.calendar);
   }
 

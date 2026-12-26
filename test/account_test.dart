@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:vaulty/screens/sign_in_gate_screen.dart';
 import 'package:vaulty/services/account_service.dart';
 import 'package:vaulty/services/firebase_ios.dart';
@@ -47,6 +49,49 @@ void main() {
     expect(await AccountService.ended(_Firebase([user, user, null])).length, 1);
     // Already ended by the time anyone listens.
     expect(await AccountService.ended(_Firebase([null])).length, 1);
+  });
+
+  group('once Firebase is done, Google’s own step failing', () {
+    late _SignedIn firebase;
+    late _Google google;
+
+    setUp(() async {
+      FlutterSecureStorage.setMockInitialValues({'account_method': 'google'});
+      AccountService.firebaseForTesting = firebase = _SignedIn();
+      AccountService.googleForTesting = google = _Google();
+      addTearDown(() => AccountService.firebaseForTesting = AccountService.googleForTesting = null);
+      // Google only has something to undo once it was used on this phone.
+      google.backsOut = true;
+      expect(await AccountService.deleteAccount(), isFalse);
+      google.backsOut = false;
+      expect(firebase.currentUser, isNotNull);
+    });
+
+    Future<String?> method() => const FlutterSecureStorage().read(key: 'account_method');
+
+    test('doesn’t stop a sign-out', () async {
+      await AccountService.signOut();
+      expect(google.asked, ['signOut']);
+      expect(firebase.currentUser, isNull);
+      expect(await method(), isNull);
+    });
+
+    test('doesn’t stop a deletion', () async {
+      final removed = <String>[];
+      expect(await AccountService.deleteAccount(beforeDelete: (uid) async => removed.add(uid)), isTrue);
+      expect(google.asked, ['disconnect']);
+      expect(removed, ['u1']);
+      expect(firebase.currentUser, isNull);
+      expect(await method(), isNull);
+    });
+
+    test('but Firebase refusing does: nothing is over yet', () async {
+      firebase.refuses = true;
+      await expectLater(AccountService.signOut(), throwsA(isA<FirebaseAuthException>()));
+      await expectLater(AccountService.deleteAccount(), throwsA(isA<AccountError>()));
+      expect(google.asked, isEmpty);
+      expect(await method(), 'google');
+    });
   });
 
   testWidgets('iPhone offers Apple, and Google once its iOS client is set', (tester) async {
@@ -163,3 +208,66 @@ class _Firebase extends Fake implements FirebaseAuth {
 }
 
 class _User extends Fake implements User {}
+
+/// Firebase with someone signed in through Google.
+class _SignedIn extends Fake implements FirebaseAuth {
+  bool refuses = false;
+
+  @override
+  late User? currentUser = _GoogleUser(this);
+
+  @override
+  Future<void> signOut() async => over();
+
+  void over() {
+    if (refuses) throw FirebaseAuthException(code: 'network-request-failed');
+    currentUser = null;
+  }
+}
+
+class _GoogleUser extends Fake implements User {
+  _GoogleUser(this.firebase);
+  final _SignedIn firebase;
+
+  @override
+  String get uid => 'u1';
+
+  @override
+  Future<UserCredential> reauthenticateWithCredential(AuthCredential credential) async => _Credential();
+
+  @override
+  Future<void> delete() async => firebase.over();
+}
+
+class _Credential extends Fake implements UserCredential {}
+
+/// Google, which confirms who they are but then has no connection.
+class _Google extends Fake implements GoogleSignIn {
+  bool backsOut = false;
+  final asked = <String>[];
+
+  @override
+  Future<void> initialize({String? clientId, String? serverClientId, String? nonce, String? hostedDomain}) async {}
+
+  @override
+  Future<GoogleSignInAccount> authenticate({List<String> scopeHint = const []}) async {
+    if (backsOut) throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
+    return _GoogleAccount();
+  }
+
+  @override
+  Future<void> signOut() => _fail('signOut');
+
+  @override
+  Future<void> disconnect() => _fail('disconnect');
+
+  Future<void> _fail(String step) async {
+    asked.add(step);
+    throw PlatformException(code: 'network');
+  }
+}
+
+class _GoogleAccount extends Fake implements GoogleSignInAccount {
+  @override
+  GoogleSignInAuthentication get authentication => const GoogleSignInAuthentication(idToken: 'token');
+}

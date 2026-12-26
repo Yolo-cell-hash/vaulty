@@ -36,19 +36,30 @@ class _EnterRecoveryKeyScreenState extends ConsumerState<EnterRecoveryKeyScreen>
       return;
     }
     final nav = Navigator.of(context);
+    final page = ModalRoute.of(context);
     final toast = toaster(context);
     setState(() => _busy = true);
+    String? problem;
     try {
       await ref.read(accountProvider.notifier).restore(key);
-      Haptics.success();
-      nav.pop(true);
-      toast('Vault unlocked', icon: G.unlock);
+      // The sign-in ending, or another phone's approval, may have closed this
+      // page meanwhile. What's there now says how things stand.
+      if (page?.isActive ?? false) {
+        Haptics.success();
+        closePage(nav, page, true);
+        toast('Vault unlocked', icon: G.unlock);
+      }
     } on SealError {
-      setState(() => _problem = 'That key doesn’t open this vault. Check each group.');
+      problem = 'That key doesn’t open this vault. Check each group.';
     } on AccountError catch (e) {
-      setState(() => _problem = e.message);
+      problem = e.message;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _problem = problem;
+        });
+      }
     }
   }
 

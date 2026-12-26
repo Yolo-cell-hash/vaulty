@@ -284,7 +284,8 @@ sign-in, confirming the email, resending the link, password reset that never rev
 messages, and the password prompt for deleting an account. `test/change_password_test.dart` covers changing the
 password: who is offered it, confirming the current one first, dropped connections, and the vault staying put on this
 phone and on one it signs out. `test/sign_in_ended_test.dart` covers a sign-in that ends by itself: the sign-in gate
-taking over while the app is open, everything staying on the phone, signing back in, and what must not count as one.
+taking over while the app is open, what stays open until it's saved, everything staying on the phone, signing back in,
+and what must not count as one.
 
 `test/share_inbox_test.dart` covers sharing: damaged shares, limits that match in Kotlin, Swift and Dart, waiting for the
 lock, the launch intro and sign-in, several shares in a row, and one that keeps closing the app.

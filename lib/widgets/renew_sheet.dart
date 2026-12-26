@@ -58,6 +58,7 @@ Future<DateTime?> showRenewSheet(BuildContext context, Memory memory) {
     (_) => _RenewSheet(memory: memory),
     isScrollControlled: true,
     screen: AppScreen.renew,
+    editing: true,
   );
 }
 
